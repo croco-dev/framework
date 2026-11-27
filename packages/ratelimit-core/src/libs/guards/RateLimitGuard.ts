@@ -32,14 +32,7 @@ export class RateLimitGuard {
   constructor(private readonly rateLimiter: RateLimiter) {}
 
   async canActivate(context: GuardContext): Promise<boolean> {
-    const handler = context.getHandler();
-    const target =
-      typeof handler !== "function" && "getClass" in context
-        ? Reflect.get(context.getClass().prototype, handler)
-        : handler;
-    const metadata = Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, target) as
-      | RateLimitMetadata
-      | undefined;
+    const metadata = readRateLimitMetadata(context);
 
     if (!metadata) {
       return true;
@@ -120,4 +113,26 @@ function apiKeyId(value: unknown): string | undefined {
   if (!isIdentified(value)) return undefined;
   if (value.keyId === undefined) return value.id;
   return typeof value.keyId === "string" ? value.keyId : undefined;
+}
+
+function readRateLimitMetadata(context: GuardContext): RateLimitMetadata | undefined {
+  const handler = context.getHandler();
+  if (typeof handler === "function" || !("getClass" in context)) {
+    return Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, handler) as RateLimitMetadata | undefined;
+  }
+
+  const prototype = context.getClass().prototype;
+  return (Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, Reflect.get(prototype, handler)) ??
+    declaredMetadata(prototype, handler)) as RateLimitMetadata | undefined;
+}
+
+// Another method decorator may replace the decorated function, so the limit is also read from the
+// prototype that declares the handler. Stopping there keeps an undecorated override unlimited.
+function declaredMetadata(prototype: object, handler: string | symbol): unknown {
+  for (let owner: object | null = prototype; owner; owner = Object.getPrototypeOf(owner)) {
+    if (Object.prototype.hasOwnProperty.call(owner, handler)) {
+      return Reflect.getOwnMetadata(RATE_LIMIT_METADATA_KEY, owner, handler);
+    }
+  }
+  return undefined;
 }

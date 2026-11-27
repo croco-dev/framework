@@ -64,6 +64,7 @@ export function RateLimit(options: RateLimitDecoratorOptions = {}): MethodDecora
     };
 
     Reflect.defineMetadata(RATE_LIMIT_METADATA_KEY, metadata, descriptor.value);
+    Reflect.defineMetadata(RATE_LIMIT_METADATA_KEY, metadata, _target, propertyKey);
 
     const existingGuards =
       (Reflect.getMetadata(

@@ -276,6 +276,51 @@ describe("RateLimitGuard", () => {
     expect(mockRateLimiter.check).not.toHaveBeenCalled();
   });
 
+  it("enforces the limit when an outer decorator replaces the handler method", async () => {
+    class Controller {
+      @replaceMethod()
+      @RateLimit({ policy: "wrapped-handler", limit: 1, window: "1m" })
+      wrapped() {}
+    }
+    const context = {
+      ...createContext(() => {}),
+      getClass: () => Controller,
+      getHandler: () => "wrapped",
+    };
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(mockRateLimiter.check).toHaveBeenCalledWith(
+      context,
+      expect.objectContaining({ name: "wrapped-handler", limit: 1, windowMs: 60000 }),
+    );
+    vi.mocked(mockRateLimiter.check).mockResolvedValue(failedResult);
+    await expect(guard.canActivate(context)).rejects.toThrow(RateLimitExceededProblem);
+  });
+
+  it("enforces an inherited limit on a replaced handler without applying it to an undecorated override", async () => {
+    class Parent {
+      @replaceMethod()
+      @RateLimit({ policy: "wrapped-inherited-handler", limit: 1 })
+      limited() {}
+    }
+    class Child extends Parent {}
+    class Override extends Parent {
+      @replaceMethod()
+      override limited() {}
+    }
+    const context = {
+      ...createContext(() => {}),
+      getClass: () => Child,
+      getHandler: () => "limited",
+    };
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(mockRateLimiter.check).toHaveBeenCalledOnce();
+    vi.mocked(mockRateLimiter.check).mockClear();
+    await expect(guard.canActivate({ ...context, getClass: () => Override })).resolves.toBe(true);
+    expect(mockRateLimiter.check).not.toHaveBeenCalled();
+  });
+
   it("should allow an undecorated named handler without consuming quota", async () => {
     class Controller {
       plain() {}
@@ -299,3 +344,13 @@ describe("RateLimitGuard", () => {
     expect(getClass).not.toHaveBeenCalled();
   });
 });
+
+function replaceMethod(): MethodDecorator {
+  return (_target, _propertyKey, descriptor) => {
+    const original = descriptor.value as (...args: unknown[]) => unknown;
+    const replaced = function (this: unknown, ...args: unknown[]) {
+      return original.apply(this, args);
+    };
+    return { ...descriptor, value: replaced as typeof descriptor.value };
+  };
+}
