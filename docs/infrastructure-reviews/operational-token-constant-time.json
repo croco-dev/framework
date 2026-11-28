@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "transports-http",
+      "classification": "pure-contract",
+      "reason": "The diagnostics and dev inspector token checks compare the supplied header with the configured token in constant time instead of with string equality. The comparison encodes both strings with TextEncoder and folds every configured byte and the length difference into one integer, so it uses no Node, Lambda or Workers API. Accepted and rejected requests, options, exports and route registration are unchanged.",
+      "files": {
+        "packages/transports-http/src/libs/devInspectorEndpoint.ts": "185ef4ebbf9e6eb61020fa602dda7e6d4270983cb8cf286037e75ea79a5f4a12",
+        "packages/transports-http/src/libs/operationalEndpoints.ts": "4609bb7fe6a04d1a90628238c664410e909561e531f6432ffcd3dd5e8cc03165"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The token comparison works on strings with TextEncoder and integer operations and needs no Node Host API, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/transports-http/src/libs/operationalEndpoints.ts",
+            "packages/transports-http/src/libs/devInspectorEndpoint.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The token comparison works on strings with TextEncoder and integer operations and needs no Lambda Host API, storage, or invocation lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/transports-http/src/libs/operationalEndpoints.ts",
+            "packages/transports-http/src/libs/CrocoLambdaAdapter.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The token comparison adds no node: import and uses only TextEncoder and integer operations, so it needs no Workers binding, storage, or lifecycle integration when the Workers adapter runs a CrocoApp.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/transports-http/src/libs/operationalEndpoints.ts",
+            "packages/transports-cloudflare-workers/src/libs/adapters/WorkersAdapter.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        }
+      }
+    }
+  ]
+}

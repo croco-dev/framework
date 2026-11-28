@@ -174,7 +174,7 @@ export async function authorizeDiagnosticsRequest(
   }
 
   if (policy.exposure === "token") {
-    return Boolean(policy.token) && context.req.header(policy.tokenHeader) === policy.token;
+    return matchesConfiguredToken(context.req.header(policy.tokenHeader), policy.token);
   }
 
   if (!policy.guard) {
@@ -416,4 +416,24 @@ function consumeString(value: string, budget: RedactionBudget | undefined): stri
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+const tokenEncoder = new TextEncoder();
+
+// Every byte of the configured token is visited and the length difference is folded into the same accumulator,
+// so the comparison never stops early at the first differing byte or on a length mismatch.
+export function matchesConfiguredToken(
+  supplied: string | undefined,
+  configured: string | undefined,
+): boolean {
+  if (!configured) {
+    return false;
+  }
+  const suppliedBytes = tokenEncoder.encode(supplied ?? "");
+  const configuredBytes = tokenEncoder.encode(configured);
+  let difference = suppliedBytes.length ^ configuredBytes.length;
+  for (let index = 0; index < configuredBytes.length; index += 1) {
+    difference |= (configuredBytes[index] ?? 0) ^ (suppliedBytes[index] ?? 0);
+  }
+  return difference === 0;
 }

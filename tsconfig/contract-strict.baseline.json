@@ -645,7 +645,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 34,
+      "line": 35,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'CROCO_DEV_INSPECTOR_TOKEN' comes from an index signature, so it must be accessed with ['CROCO_DEV_INSPECTOR_TOKEN']."
@@ -653,7 +653,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 35,
+      "line": 36,
       "column": 53,
       "code": "TS4111",
       "message": "Property 'CROCO_DEV_INSPECTOR_EXPOSURE' comes from an index signature, so it must be accessed with ['CROCO_DEV_INSPECTOR_EXPOSURE']."
@@ -661,7 +661,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 36,
+      "line": 37,
       "column": 26,
       "code": "TS4111",
       "message": "Property 'CROCO_DEV_INSPECTOR_ENABLED' comes from an index signature, so it must be accessed with ['CROCO_DEV_INSPECTOR_ENABLED']."
@@ -669,7 +669,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 42,
+      "line": 43,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ exposure: DevInspectorExposureMode; token: string | undefined; tokenHeader: string; guard: DiagnosticsGuard | undefined; inspector: RuntimeInspector | undefined; ... 4 more ...; maxStringLength: number | undefined; }' is not assignable to type 'DevInspectorEndpointPolicy' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -677,7 +677,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 59,
+      "line": 60,
       "column": 26,
       "code": "TS2379",
       "message": "Argument of type '{ maxRequests: number | undefined; maxEventsPerRequest: number | undefined; sensitiveKeyPattern: RegExp | undefined; maxStringLength: number | undefined; }' is not assignable to parameter of type 'RuntimeInspectorOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -685,7 +685,7 @@
     {
       "packageName": "@croco/transports-http",
       "file": "packages/transports-http/src/libs/devInspectorEndpoint.ts",
-      "line": 98,
+      "line": 99,
       "column": 11,
       "code": "TS4111",
       "message": "Property 'NODE_ENV' comes from an index signature, so it must be accessed with ['NODE_ENV']."

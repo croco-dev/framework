@@ -13,7 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../libs/CrocoApp";
 import { ErrorHandler } from "../libs/ErrorHandler";
 import { HealthCheckRegistry } from "../libs/HealthCheckRegistry";
-import { createDefaultDiagnosticsCollector } from "../libs/operationalEndpoints";
+import {
+  createDefaultDiagnosticsCollector,
+  matchesConfiguredToken,
+} from "../libs/operationalEndpoints";
 import { DiagnosticsConfigurationProblem } from "../libs/problems/DiagnosticsEndpointProblems";
 import type { AppConfig } from "../libs/types";
 import type { DiagnosticsEndpointOptions } from "../libs/operationalEndpoints";
@@ -808,6 +811,78 @@ describe("Operational endpoints", () => {
     expect(missingTokenResponse.headers.get("cache-control")).toBe("no-store");
     expect(validTokenResponse.status).toBe(200);
     expect(validTokenResponse.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each([
+    { path: "/diagnostics", header: "X-Diagnostics-Token", token: "ops-secret" },
+    { path: "/health/diagnostics", header: "X-Diagnostics-Token", token: "ops-secret" },
+    { path: "/dev/inspector", header: "X-Dev-Inspector-Token", token: "dev-secret" },
+  ])("accepts only the exact configured token on $path", async ({ path, header, token }) => {
+    const app = createApp({
+      controllers: [],
+      securityValidation: "off",
+      diagnostics: createDiagnosticsOptions({ exposure: "token", token: "ops-secret" }),
+      devInspector: { exposure: "token", token: "dev-secret" },
+    });
+    const requestWith = async (value: string | undefined) =>
+      (
+        await app.fetch(
+          new Request(`http://localhost${path}`, {
+            headers: value === undefined ? {} : { [header]: value },
+          }),
+        )
+      ).status;
+    const sameLengthWrongToken = `${token.slice(0, -1)}X`;
+
+    expect(await requestWith(token)).toBe(200);
+    expect(
+      await Promise.all(
+        [
+          sameLengthWrongToken,
+          token.slice(0, 3),
+          `${token}-extra`,
+          `${token.slice(0, -1)}\u00e9`,
+          "",
+          undefined,
+        ].map(requestWith),
+      ),
+    ).toEqual([403, 403, 403, 403, 403, 403]);
+  });
+
+  it("denies token exposure when the configured token is empty, even for an empty header", async () => {
+    const app = createApp({
+      controllers: [],
+      securityValidation: "off",
+      diagnostics: createDiagnosticsOptions({ exposure: "token", token: "" }),
+      devInspector: { exposure: "token", token: "" },
+    });
+
+    const statuses = await Promise.all(
+      [
+        { path: "/diagnostics", header: "X-Diagnostics-Token" },
+        { path: "/dev/inspector", header: "X-Dev-Inspector-Token" },
+      ].map(
+        async ({ path, header }) =>
+          (await app.fetch(new Request(`http://localhost${path}`, { headers: { [header]: "" } })))
+            .status,
+      ),
+    );
+
+    expect(statuses).toEqual([403, 403]);
+  });
+
+  it("compares configured tokens by their UTF-8 bytes without failing on length differences", () => {
+    expect(matchesConfiguredToken("ops-secret", "ops-secret")).toBe(true);
+    expect(matchesConfiguredToken("토큰-secret", "토큰-secret")).toBe(true);
+    expect(matchesConfiguredToken("ops-secreT", "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken("ops", "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken("ops-secret-and-more", "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken("", "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken(undefined, "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken("토큰", "ab")).toBe(false);
+    expect(matchesConfiguredToken("ops-secret\u0000", "ops-secret")).toBe(false);
+    expect(matchesConfiguredToken("", "")).toBe(false);
+    expect(matchesConfiguredToken(undefined, undefined)).toBe(false);
   });
 
   it("serves diagnostics from the canonical and legacy endpoint paths", async () => {
