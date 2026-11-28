@@ -771,10 +771,21 @@ export class CrocoApp {
     const securityHeaderMiddlewares = (this.config.middlewares ?? []).filter((middleware) =>
       hasSecurityMiddlewareCapability(middleware, "security-headers"),
     );
-    const withSecurityHeaders = (c: Context, respond: () => Promise<Response>) =>
-      securityHeaderMiddlewares.length === 0
-        ? respond()
-        : runMiddlewaresAroundResponse(new HttpContext(c), securityHeaderMiddlewares, respond);
+    const withSecurityHeaders = (c: Context, respond: () => Promise<Response>) => {
+      if (securityHeaderMiddlewares.length === 0) {
+        return respond();
+      }
+
+      const ctx = new HttpContext(c);
+      return runMiddlewaresAroundResponse(ctx, securityHeaderMiddlewares, {
+        respond,
+        handleMiddlewareError: (error) => {
+          const response = this.errorHandler.handleError(error, ctx);
+          this.recordDiagnosticsError(error, response.status);
+          return response;
+        },
+      });
+    };
 
     this.hono.get("*", async (c, next) => {
       const requestPath = this.normalizeRequestPath(c.req.path);

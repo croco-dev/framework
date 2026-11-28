@@ -598,6 +598,11 @@ type MiddlewareShortCircuitRecord = {
   readonly diagnosticCode?: string;
 };
 
+type ResponseOutsideRoute = {
+  readonly respond: () => Promise<Response>;
+  readonly handleMiddlewareError: (error: unknown) => Response;
+};
+
 /**
  * Runs middlewares around a response produced outside a compiled route, such as a static file, and
  * applies the headers they set on the context to that response.
@@ -605,11 +610,33 @@ type MiddlewareShortCircuitRecord = {
 export async function runMiddlewaresAroundResponse(
   ctx: HttpContext,
   middlewares: readonly MiddlewareFunction[],
-  respond: () => Promise<Response>,
+  { respond, handleMiddlewareError }: ResponseOutsideRoute,
 ): Promise<Response> {
-  const response = await executeMiddlewares(ctx, middlewares, respond, () => undefined);
+  let respondFailure: { readonly error: unknown } | undefined;
+  const respondTracked = async () => {
+    try {
+      return await respond();
+    } catch (error) {
+      respondFailure = { error };
+      throw error;
+    }
+  };
 
-  return withContextResponseHeaders(ctx, response);
+  try {
+    const response = await executeMiddlewares(ctx, middlewares, respondTracked, () => undefined);
+    return withContextResponseHeaders(ctx, response);
+  } catch (error) {
+    // Failures from producing the response keep the caller's error path, which does not depend on
+    // whether middleware is configured; only middleware failures follow the controller-route model.
+    if (respondFailure && respondFailure.error === error) {
+      throw error;
+    }
+
+    return withContextResponseHeaders(
+      ctx,
+      error instanceof Response ? error : handleMiddlewareError(error),
+    );
+  }
 }
 
 async function executeMiddlewares(

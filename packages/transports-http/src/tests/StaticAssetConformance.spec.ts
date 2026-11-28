@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Container } from "@croco/framework-context";
 import { Logger } from "@croco/framework-logger";
+import { ProblemFactory } from "@croco/problems-core";
 import { createAdaptorServer } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp as createCrocoApp } from "../libs/CrocoApp";
@@ -731,6 +732,45 @@ describe("Static asset and SPA fallback conformance", () => {
       expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
       expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
       expect(response.headers.get("x-unrelated-middleware")).toBeNull();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("answers Problems and Responses thrown by security header middleware like controller routes", async () => {
+    const securityHeaders = securityHeadersMiddleware();
+    const guardedSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        if (ctx.req.path === "/blocked") {
+          throw ProblemFactory.forbidden("static/blocked");
+        }
+        if (ctx.req.path === "/moved") {
+          throw new Response(null, { status: 302, headers: { Location: "/" } });
+        }
+        return securityHeaders(ctx, next);
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp({ "index.html": SPA_SHELL }, true, {
+      middlewares: [securityHeaders, guardedSecurityHeaders],
+    });
+
+    try {
+      const blocked = await app.fetch(
+        new Request("http://localhost/blocked", { headers: { Accept: "text/html" } }),
+      );
+      const moved = await app.fetch(
+        new Request("http://localhost/moved", { headers: { Accept: "text/html" } }),
+      );
+
+      expect(blocked.status).toBe(403);
+      expect(blocked.headers.get("content-type")).toContain("application/problem+json");
+      expect(await blocked.json()).toMatchObject({ code: "static/blocked", status: 403 });
+      expect(moved.status).toBe(302);
+      expect(moved.headers.get("location")).toBe("/");
+      for (const response of [blocked, moved]) {
+        expect(response.headers.get("x-frame-options")).toBe("DENY");
+      }
     } finally {
       await fixture.cleanup();
     }

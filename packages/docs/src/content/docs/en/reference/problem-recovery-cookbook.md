@@ -1932,7 +1932,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:730:10` (problem-factory)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:757:10` (problem-factory)
 
 <a id="croco-http-middleware-002"></a>
 
@@ -1950,7 +1950,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:635:13` (problem-factory)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:662:13` (problem-factory)
 
 <a id="croco-http-security-001"></a>
 
