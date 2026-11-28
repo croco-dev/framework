@@ -4,10 +4,10 @@
     {
       "package": "transports-http",
       "classification": "runtime-adapter",
-      "reason": "Node listen static serving runs the configured middleware that declares the security-headers capability around static file and SPA fallback responses, so the headers it sets reach HTML documents and assets; Problems and Responses thrown by that middleware are answered like controller routes. Other global middleware, missing-path fall-through and operational routes are unchanged; the middleware chain and header merge used by controller routes moved to module functions and are reused unchanged. No option, export or host lifecycle changes.",
+      "reason": "Node listen static serving runs the configured middleware that declares the security-headers capability around static file and SPA fallback responses, so the headers it sets reach HTML documents and assets; Problems and Responses thrown by that middleware are answered like controller routes, the middleware sees the static response status after next(), and a streamed file that the middleware replaces is cancelled. Other global middleware, missing-path fall-through and operational routes are unchanged; the middleware chain and header merge used by controller routes moved to module functions and are reused unchanged. No option, export or host lifecycle changes.",
       "files": {
         "packages/transports-http/src/libs/CrocoApp.ts": "78ebff1077da399bfb4d0b96b625b479373ed4f7db50841b39db41db34776db6",
-        "packages/transports-http/src/libs/CrocoRouteRegistrar.ts": "c4bc8460124148ff40e004811e314be538ea56cadb2dc506dcf039e7b238be2e"
+        "packages/transports-http/src/libs/CrocoRouteRegistrar.ts": "d78f45d748152e65a1cf4581c2f14318a01ed3da1c53b241fb0c8c0192ca12cb"
       },
       "catalogRuntimes": ["node", "lambda"],
       "profiles": {

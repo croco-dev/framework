@@ -1196,7 +1196,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 757,
+          "line": 771,
           "column": 10,
           "kind": "problem-factory"
         }
@@ -1226,7 +1226,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 662,
+          "line": 676,
           "column": 13,
           "kind": "problem-factory"
         }

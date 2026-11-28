@@ -612,31 +612,45 @@ export async function runMiddlewaresAroundResponse(
   middlewares: readonly MiddlewareFunction[],
   { respond, handleMiddlewareError }: ResponseOutsideRoute,
 ): Promise<Response> {
-  let respondFailure: { readonly error: unknown } | undefined;
+  const produced: { response?: Response; failure?: { readonly error: unknown } } = {};
   const respondTracked = async () => {
     try {
-      return await respond();
+      produced.response = await respond();
     } catch (error) {
-      respondFailure = { error };
+      produced.failure = { error };
       throw error;
     }
+    ctx.res.status = produced.response.status;
+    return produced.response;
   };
 
+  let response: Response;
   try {
-    const response = await executeMiddlewares(ctx, middlewares, respondTracked, () => undefined);
-    return withContextResponseHeaders(ctx, response);
+    response = await executeMiddlewares(ctx, middlewares, respondTracked, () => undefined);
   } catch (error) {
     // Failures from producing the response keep the caller's error path, which does not depend on
     // whether middleware is configured; only middleware failures follow the controller-route model.
-    if (respondFailure && respondFailure.error === error) {
+    if (produced.failure && produced.failure.error === error) {
       throw error;
     }
 
-    return withContextResponseHeaders(
-      ctx,
-      error instanceof Response ? error : handleMiddlewareError(error),
-    );
+    response = error instanceof Response ? error : handleMiddlewareError(error);
   }
+
+  await cancelUnsentBody(produced.response, response);
+  return withContextResponseHeaders(ctx, response);
+}
+
+// A streamed file keeps its descriptor open until the stream is read or cancelled, so a produced
+// body that middleware replaced is cancelled instead of being left unread.
+async function cancelUnsentBody(produced: Response | undefined, sent: Response): Promise<void> {
+  const body = produced?.body;
+  if (!body || body === sent.body || body.locked) {
+    return;
+  }
+
+  // cancel() rejects only for a stream that already failed, which has released its source.
+  await body.cancel().catch(() => undefined);
 }
 
 async function executeMiddlewares(

@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import { Container } from "@croco/framework-context";
 import { Logger } from "@croco/framework-logger";
 import { ProblemFactory } from "@croco/problems-core";
@@ -772,6 +773,82 @@ describe("Static asset and SPA fallback conformance", () => {
         expect(response.headers.get("x-frame-options")).toBe("DENY");
       }
     } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("lets security header middleware read the static response status after next()", async () => {
+    const statusAwareSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        await next();
+        ctx.res.headers["X-Observed-Status"] = String(ctx.res.status);
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp({ "index.html": SPA_SHELL }, true, {
+      middlewares: [statusAwareSecurityHeaders],
+    });
+
+    try {
+      const fresh = await app.fetch(new Request("http://localhost/"));
+      const notModified = await app.fetch(
+        new Request("http://localhost/", { headers: { "if-none-match": "*" } }),
+      );
+
+      expect(fresh.status).toBe(200);
+      expect(fresh.headers.get("x-observed-status")).toBe("200");
+      expect(notModified.status).toBe(304);
+      expect(notModified.headers.get("x-observed-status")).toBe("304");
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("closes a streamed static file that security header middleware replaces after next()", async () => {
+    // Larger than the stream buffers, so an unread file stays open until its stream is cancelled.
+    const largeAsset = "a".repeat(4 * 1024 * 1024);
+    const toWeb = vi.spyOn(Readable, "toWeb");
+    const replacingSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        await next();
+        if (ctx.req.path === "/assets/blocked.js") {
+          throw ProblemFactory.forbidden("static/blocked");
+        }
+        if (ctx.req.path === "/assets/replaced.js") {
+          return new Response("replaced", { status: 200 });
+        }
+        return undefined;
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp(
+      {
+        "index.html": SPA_SHELL,
+        "assets/blocked.js": largeAsset,
+        "assets/replaced.js": largeAsset,
+        "assets/served.js": largeAsset,
+      },
+      true,
+      { middlewares: [replacingSecurityHeaders], listen: { staticStreamThresholdBytes: 0 } },
+    );
+
+    try {
+      const blocked = await app.fetch(new Request("http://localhost/assets/blocked.js"));
+      const replaced = await app.fetch(new Request("http://localhost/assets/replaced.js"));
+      const served = await app.fetch(new Request("http://localhost/assets/served.js"));
+
+      expect(blocked.status).toBe(403);
+      expect(await replaced.text()).toBe("replaced");
+      expect(await served.text()).toBe(largeAsset);
+
+      const [blockedFile, replacedFile] = toWeb.mock.calls.map(([file]) => file);
+      expect(toWeb).toHaveBeenCalledTimes(3);
+      await vi.waitFor(() => {
+        expect(blockedFile?.destroyed).toBe(true);
+        expect(replacedFile?.destroyed).toBe(true);
+      });
+    } finally {
+      toWeb.mockRestore();
       await fixture.cleanup();
     }
   });
