@@ -250,6 +250,167 @@ describe("createIsrMiddleware", () => {
     },
   );
 
+  describe.each([
+    { name: "memory store", createCache: () => new InMemoryCacheStore<Response>() },
+    { name: "adapter", createCache: () => new TestAdapter() },
+  ])("incomplete fill bodies with $name", ({ createCache }) => {
+    it.each([
+      "the body fails after the owner disconnects",
+      "the body fails while the owner is connected",
+      "the owner disconnects before the body closes",
+    ] as const)("does not publish a fill when %s", async (ending) => {
+      const bodyStarted = createLatch();
+      const finishBody = createLatch();
+      const owner = new AbortController();
+      const encoder = new TextEncoder();
+      const render = vi.fn(async () => {
+        if (render.mock.calls.length > 1) return new Response("complete page");
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode("partial "));
+            bodyStarted.release();
+            void finishBody.promise.then(() => {
+              if (ending === "the owner disconnects before the body closes") {
+                controller.enqueue(encoder.encode("page"));
+                controller.close();
+              } else {
+                controller.error(new Error("render stream failed"));
+              }
+            });
+          },
+        });
+        return new Response(body);
+      });
+      const middleware = createIsrMiddleware({ cache: createCache(), ttlMs: 60_000, render });
+      const url = "https://example.test/streamed";
+
+      const first = middleware(new Request(url, { signal: owner.signal }));
+      await bodyStarted.promise;
+      const waiter = middleware(new Request(url));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (ending !== "the body fails while the owner is connected") owner.abort();
+      finishBody.release();
+      const [ownerResponse, waiterResponse] = await Promise.all([first, waiter]);
+
+      expect(ownerResponse.status).toBe(503);
+      expect(ownerResponse.headers.get("cache-control")).toBe("no-store");
+      await expect(ownerResponse.text()).resolves.toBe("");
+      expect(waiterResponse.status).toBe(200);
+      await expect(waiterResponse.text()).resolves.toBe("complete page");
+      const later = await middleware(new Request(url));
+      await expect(later.text()).resolves.toBe("complete page");
+      expect(render).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps serving the complete page after the first visitor disconnects from its response", async () => {
+      const url = "https://example.com/reviews";
+      const owner = new AbortController();
+      const server = new RenderServer([
+        {
+          path: "/reviews",
+          mode: "isr",
+          componentLoader: async () => ({ default: () => createElement("main", null, "Shell") }),
+          regions: [
+            {
+              id: "reviews",
+              loader: async () => {
+                await new Promise<void>((resolve) => setTimeout(resolve, 50));
+                return "Reviews region";
+              },
+            },
+          ],
+        },
+      ]);
+      const render = vi.fn((request: Request) => server.handle(request, { platform: "node" }));
+      const middleware = createIsrMiddleware({ cache: createCache(), ttlMs: 60_000, render });
+
+      const first = await middleware(new Request(url, { signal: owner.signal }));
+      const reader = first.body?.getReader();
+      await reader?.read();
+      owner.abort();
+      // Cancelling one branch of a cloned body settles only after its other branches end.
+      void reader?.cancel();
+
+      const later = await middleware(new Request(url));
+      expect(later.status).toBe(200);
+      await expect(later.text()).resolves.toContain("Reviews region");
+      expect(render).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("keeps a streamed page out of the cache when its owner disconnects mid-body", async () => {
+    const url = "https://example.com/reviews";
+    const owner = new AbortController();
+    const regionStarted = createLatch();
+    const regionLoader = vi.fn(async (input?: { readonly signal: AbortSignal }) => {
+      if (regionLoader.mock.calls.length === 1) {
+        regionStarted.release();
+        await new Promise<never>((_resolve, reject) => {
+          input?.signal.addEventListener("abort", () => reject(input.signal.reason), {
+            once: true,
+          });
+        });
+      }
+      return "Reviews region";
+    });
+    const server = new RenderServer([
+      {
+        path: "/reviews",
+        mode: "isr",
+        componentLoader: async () => ({ default: () => createElement("main", null, "Shell") }),
+        regions: [{ id: "reviews", loader: regionLoader }],
+      },
+    ]);
+    const middleware = createIsrMiddleware({
+      cache,
+      ttlMs: 60_000,
+      render: (request) => server.handle(request, { platform: "node" }),
+    });
+
+    const first = middleware(new Request(url, { signal: owner.signal }));
+    await regionStarted.promise;
+    const waiter = middleware(new Request(url));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    owner.abort();
+    const [cancelled, live] = await Promise.all([first, waiter]);
+
+    expect(cancelled.status).toBe(503);
+    expect(live.status).toBe(200);
+    await expect(live.text()).resolves.toContain("Reviews region");
+    const later = await middleware(new Request(url));
+    expect(later.status).toBe(200);
+    await expect(later.text()).resolves.toContain("Reviews region");
+    expect(regionLoader).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns a response it will not store before that response's body finishes", async () => {
+    const finishBody = createLatch();
+    const encoder = new TextEncoder();
+    const middleware = createIsrMiddleware({
+      cache,
+      ttlMs: 60_000,
+      render: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode("private "));
+              void finishBody.promise.then(() => {
+                controller.enqueue(encoder.encode("page"));
+                controller.close();
+              });
+            },
+          }),
+          { headers: { "Set-Cookie": "session=fixture" } },
+        ),
+    });
+
+    const response = await middleware(new Request("https://example.com/account"));
+    finishBody.release();
+
+    expect(response.headers.get("set-cookie")).toBe("session=fixture");
+    await expect(response.text()).resolves.toBe("private page");
+  });
+
   it("checks the signal again before a waiter actually owns the replacement fill", async () => {
     const start = createLatch();
     const replacementLookups = createLatch();

@@ -44,6 +44,16 @@ export function createIsrMiddleware(options: IsrMiddlewareOptions): IsrMiddlewar
               throw ownNonCacheableResponse;
             }
 
+            // A stored entry is replayed until its TTL expires, so a body that fails
+            // or outlives its owner's connection must not be published.
+            if (!(await bodyCompletes(rendered)) || signal.aborted) {
+              ownNonCacheableResponse = new NonCacheableResponseError(
+                createCancelledFillResponse(),
+                replacingCancelledFill ? "replacement" : "cancelled",
+              );
+              throw ownNonCacheableResponse;
+            }
+
             return rendered.clone();
           },
           { ttlMs },
@@ -94,6 +104,15 @@ export function createIsrMiddleware(options: IsrMiddlewareOptions): IsrMiddlewar
 function createCancelledFillResponse(): Response {
   // A fill owner's response may contain request-specific headers or content.
   return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+}
+
+async function bodyCompletes(response: Response): Promise<boolean> {
+  try {
+    await response.clone().arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isCacheableRequest(request: Request): boolean {

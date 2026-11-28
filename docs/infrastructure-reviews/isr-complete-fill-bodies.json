@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "meta-vite",
+      "classification": "protocol-render",
+      "reason": "The ISR middleware reads a cacheable fill body to the end before handing the response to the cache store, and treats a body that fails, or that does not finish before the starting request disconnects, as a cancelled fill that is never stored. The check uses Fetch Response bodies and the existing cache contract on every host; responses that ISR does not store are returned unchanged.",
+      "files": {
+        "packages/meta-vite/src/libs/isr/isrMiddleware.ts": "561fba4566314fbb88c6ef742e7c6b952fac344711ffb4bf187c737830c7b2ca"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "Node composition uses the common ISR fill policy with the selected cache store, including streamed RenderServer pages.",
+          "providers": ["createNodeComposedHandler", "RedisCacheStoreAdapter"],
+          "constraints": [
+            "A cache miss holds the whole response body in memory until it completes. Cross-process durability requires a durable store. Local tests do not verify a Kubernetes deployment."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/runtimeSupport.ts",
+            "packages/meta-vite/src/tests/isr-middleware.spec.ts",
+            "packages/meta-vite/src/tests/isr-runtime-support.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "Lambda composition uses the common ISR fill policy before serializing its invocation response, which already waits for the complete body.",
+          "providers": ["createLambdaComposedHandler", "RedisCacheStoreAdapter"],
+          "constraints": [
+            "In-memory caching is scoped to warm instances. Local handler tests do not verify a deployed Lambda or live Redis."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/runtimeSupport.ts",
+            "packages/meta-vite/src/tests/RedisCacheStoreAdapter.spec.ts",
+            "packages/meta-vite/src/tests/isr-runtime-support.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "conditional",
+          "host": "workers",
+          "reason": "Workers composition uses the common Fetch body policy with no additional runtime binding.",
+          "providers": ["createCloudflareComposedHandler", "IsrCacheStore"],
+          "constraints": [
+            "A cache miss holds the whole response body in isolate memory until it completes. The in-memory store is isolate-local; durable caching requires a Worker-safe store. Local handler tests do not verify a deployed Worker or durable Worker store."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/runtimeSupport.ts",
+            "packages/meta-vite/src/tests/isr-runtime-support.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
