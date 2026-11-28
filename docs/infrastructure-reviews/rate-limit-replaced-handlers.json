@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "ratelimit-core",
+      "classification": "pure-contract",
+      "reason": "Record the @RateLimit policy on the declaring prototype and handler name as well as on the decorated function, and read it from the declaring prototype when another method decorator replaced the function. Metadata lookup only; limiter, store and host code are unchanged.",
+      "files": {
+        "packages/ratelimit-core/src/libs/decorators/RateLimit.ts": "8a9758293ee8b171a5e7e901d51f3dca441e05003e0991d68966cdb20b802100",
+        "packages/ratelimit-core/src/libs/guards/RateLimitGuard.ts": "3e9e1515b8dd698119aabf2af61bfe20f64435b0d412be2be01ac64c0f360b5a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Decorator metadata resolution inside the guard. It adds no cluster, storage, network or shutdown requirement; the Node Host keeps using the existing RateLimiter and store contracts.",
+          "providers": ["@croco/ratelimit-core/RateLimitGuard"],
+          "constraints": [],
+          "references": [
+            "packages/ratelimit-core/src/libs/guards/RateLimitGuard.ts",
+            "packages/ratelimit-core/src/libs/decorators/RateLimit.ts",
+            "packages/ratelimit-core/src/tests/RateLimitGuard.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Decorator metadata resolution inside the guard. It runs synchronously before the existing limiter call and changes no Lambda invocation, flush or store lifecycle.",
+          "providers": ["@croco/ratelimit-core/RateLimitGuard"],
+          "constraints": [],
+          "references": [
+            "packages/ratelimit-core/src/libs/guards/RateLimitGuard.ts",
+            "packages/ratelimit-core/src/libs/decorators/RateLimit.ts",
+            "packages/ratelimit-core/src/tests/RateLimitGuard.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Decorator metadata resolution inside the guard. It uses no Workers bindings or Node-only APIs and adds no isolate or Node Container claim; the package catalog runtimes stay unclaimed.",
+          "providers": ["@croco/ratelimit-core/RateLimitGuard"],
+          "constraints": [],
+          "references": [
+            "packages/ratelimit-core/src/libs/guards/RateLimitGuard.ts",
+            "packages/ratelimit-core/src/libs/decorators/RateLimit.ts",
+            "packages/ratelimit-core/src/tests/RateLimitGuard.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

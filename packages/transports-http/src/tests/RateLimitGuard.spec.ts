@@ -45,6 +45,13 @@ class GuardedController {
   resource() {
     return { ok: true };
   }
+
+  @Get("/wrapped")
+  @replaceMethod()
+  @RateLimit({ policy: "guarded-wrapped", limit: 1, window: "1m", key: () => "guarded-wrapped" })
+  wrapped() {
+    return { ok: true };
+  }
 }
 
 describe("RateLimitGuard HTTP integration", () => {
@@ -118,6 +125,14 @@ describe("RateLimitGuard HTTP integration", () => {
     expect((await request("bob")).status).toBe(200);
     expect(handleResource).toHaveBeenCalledTimes(2);
     expect((await request("alice", "/limited/plain")).status).toBe(200);
+  });
+
+  it("returns 429 when an outer decorator replaces the rate-limited handler", async () => {
+    const app = createApp({ controllers: [GuardedController], securityValidation: "off" });
+    const request = () => app.fetch(new Request("http://localhost/guarded/wrapped"));
+
+    expect((await request()).status).toBe(200);
+    expect((await request()).status).toBe(429);
   });
 
   it("includes retry and quota headers only when a guarded route rejects", async () => {
@@ -253,3 +268,13 @@ describe("RateLimitGuard principal key segments", () => {
     expect((await app.fetch(exportWith({ "x-api-key": "key-1" }))).status).toBe(429);
   });
 });
+
+function replaceMethod(): MethodDecorator {
+  return (_target, _propertyKey, descriptor) => {
+    const original = descriptor.value as (...args: unknown[]) => unknown;
+    const replaced = function (this: unknown, ...args: unknown[]) {
+      return original.apply(this, args);
+    };
+    return { ...descriptor, value: replaced as typeof descriptor.value };
+  };
+}

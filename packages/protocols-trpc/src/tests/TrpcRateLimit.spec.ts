@@ -63,6 +63,13 @@ class ReportController {
     return { ok: true };
   }
 
+  @Get("/wrapped")
+  @replaceMethod()
+  @RateLimit({ limit: 1, window: "1m" })
+  wrapped(): { ok: boolean } {
+    return { ok: true };
+  }
+
   @Get("/shared")
   @UseGuards(ContextWritingGuard)
   @UseInterceptors(ContextReadingInterceptor)
@@ -75,6 +82,7 @@ type ReportClient = {
   readonly report: {
     readonly summary: { query: () => Promise<{ ok: boolean }> };
     readonly export: { query: () => Promise<{ ok: boolean }> };
+    readonly wrapped: { query: () => Promise<{ ok: boolean }> };
     readonly shared: { query: () => Promise<{ fromGuard: number; response: string }> };
   };
 };
@@ -143,8 +151,28 @@ describe("tRPC procedures decorated with @RateLimit", () => {
     });
   });
 
+  it("rejects the second call when an outer decorator replaces the rate-limited procedure", async () => {
+    await expect(client.report.wrapped.query()).resolves.toEqual({ ok: true });
+    await expect(client.report.wrapped.query()).rejects.toMatchObject({
+      meta: { response: { status: 429 } },
+      data: expect.objectContaining({
+        croco: expect.objectContaining({ code: "RATE_LIMIT_EXCEEDED", status: 429 }),
+      }),
+    });
+  });
+
   it("shares context values from a guard with an interceptor in the same call", async () => {
     await expect(client.report.shared.query()).resolves.toEqual({ fromGuard: 1, response: "ok" });
     await expect(client.report.shared.query()).resolves.toEqual({ fromGuard: 2, response: "ok" });
   });
 });
+
+function replaceMethod(): MethodDecorator {
+  return (_target, _propertyKey, descriptor) => {
+    const original = descriptor.value as (...args: unknown[]) => unknown;
+    const replaced = function (this: unknown, ...args: unknown[]) {
+      return original.apply(this, args);
+    };
+    return { ...descriptor, value: replaced as typeof descriptor.value };
+  };
+}
