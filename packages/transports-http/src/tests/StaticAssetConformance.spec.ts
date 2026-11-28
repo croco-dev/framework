@@ -4,13 +4,18 @@ import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import { Container } from "@croco/framework-context";
 import { Logger } from "@croco/framework-logger";
+import { ProblemFactory } from "@croco/problems-core";
 import { createAdaptorServer } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp as createCrocoApp } from "../libs/CrocoApp";
 import { ErrorHandler } from "../libs/ErrorHandler";
 import { HealthCheckRegistry } from "../libs/HealthCheckRegistry";
+import { securityHeadersMiddleware } from "../libs/middleware/SecurityHeadersMiddleware";
+import { declareSecurityMiddlewareCapabilities } from "../libs/middleware/SecurityMiddlewareMarker";
+import type { ListenOptions, MiddlewareFunction } from "../libs/types";
 
 vi.mock("@hono/node-server", () => ({
   createAdaptorServer: vi.fn((_options: unknown) => {
@@ -74,14 +79,42 @@ async function createStaticFixture(files: Record<string, string>): Promise<Stati
   };
 }
 
-async function createStaticApp(files: Record<string, string>, spaFallback = true) {
-  const app = createApp({ controllers: [] });
+type StaticAppOptions = {
+  readonly middlewares?: MiddlewareFunction[];
+  readonly listen?: Omit<ListenOptions, "staticDir" | "spaFallback">;
+};
+
+async function createStaticApp(
+  files: Record<string, string>,
+  spaFallback = true,
+  options: StaticAppOptions = {},
+) {
+  const app = createApp({
+    controllers: [],
+    ...(options.middlewares ? { middlewares: options.middlewares } : {}),
+  });
   const fixture = await createStaticFixture(files);
 
-  await app.listen(3000, { staticDir: fixture.directory, spaFallback });
+  await app.listen(3000, { ...options.listen, staticDir: fixture.directory, spaFallback });
 
   return { app, fixture };
 }
+
+function readSecurityHeaders(response: Response) {
+  return {
+    frameOptions: response.headers.get("x-frame-options"),
+    contentTypeOptions: response.headers.get("x-content-type-options"),
+    strictTransportSecurity: response.headers.get("strict-transport-security"),
+    contentSecurityPolicy: response.headers.get("content-security-policy"),
+  };
+}
+
+const CONFIGURED_SECURITY_HEADERS = {
+  frameOptions: "DENY",
+  contentTypeOptions: "nosniff",
+  strictTransportSecurity: "max-age=31536000; includeSubDomains",
+  contentSecurityPolicy: "default-src 'self'",
+};
 
 async function readStaticResponseContract(
   path: string,
@@ -588,4 +621,235 @@ describe("Static asset and SPA fallback conformance", () => {
       }
     },
   );
+
+  it("applies configured security headers to static files and the SPA shell without changing static headers", async () => {
+    const files = {
+      "index.html": SPA_SHELL,
+      "assets/app.js": 'console.log("asset app");',
+    };
+    const secured = await createStaticApp(files, true, {
+      middlewares: [securityHeadersMiddleware({ contentSecurityPolicy: true })],
+    });
+    const plain = await createStaticApp(files);
+    const requests = [
+      ["/", "text/html"],
+      ["/index.html", "text/html"],
+      ["/assets/app.js", "*/*"],
+      ["/settings/billing", "text/html,application/xhtml+xml"],
+    ] as const;
+
+    try {
+      for (const [path, accept] of requests) {
+        const request = () =>
+          new Request(`http://localhost${path}`, { headers: { Accept: accept } });
+        const securedResponse = await secured.app.fetch(request());
+        const plainResponse = await plain.app.fetch(request());
+
+        expect({ path, ...readSecurityHeaders(securedResponse) }).toEqual({
+          path,
+          ...CONFIGURED_SECURITY_HEADERS,
+        });
+        expect({ path, ...readSecurityHeaders(plainResponse) }).toEqual({
+          path,
+          frameOptions: null,
+          contentTypeOptions: null,
+          strictTransportSecurity: null,
+          contentSecurityPolicy: null,
+        });
+        expect(await readStaticResponseContract(path, securedResponse)).toEqual(
+          await readStaticResponseContract(path, plainResponse),
+        );
+      }
+    } finally {
+      await Promise.all([secured.fixture.cleanup(), plain.fixture.cleanup()]);
+    }
+  });
+
+  it("applies configured security headers to conditional, HEAD and streamed static responses", async () => {
+    const { app, fixture } = await createStaticApp(
+      { "index.html": SPA_SHELL, "assets/app.js": 'console.log("asset app");' },
+      true,
+      {
+        middlewares: [securityHeadersMiddleware({ contentSecurityPolicy: true })],
+        listen: { staticStreamThresholdBytes: 0 },
+      },
+    );
+
+    try {
+      const streamed = await app.fetch(new Request("http://localhost/assets/app.js"));
+      const etag = streamed.headers.get("etag") ?? "*";
+      const notModified = await app.fetch(
+        new Request("http://localhost/dashboard", {
+          headers: { Accept: "text/html", "if-none-match": "*" },
+        }),
+      );
+      const head = await app.fetch(
+        new Request("http://localhost/assets/app.js", { method: "HEAD" }),
+      );
+      const conditionalAsset = await app.fetch(
+        new Request("http://localhost/assets/app.js", { headers: { "if-none-match": etag } }),
+      );
+
+      expect(await streamed.text()).toBe('console.log("asset app");');
+      expect(streamed.headers.get("content-length")).toBe("25");
+      expect(notModified.status).toBe(304);
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-length")).toBe("25");
+      expect(await head.text()).toBe("");
+      expect(conditionalAsset.status).toBe(304);
+      expect(conditionalAsset.headers.get("etag")).toBe(etag);
+
+      for (const response of [streamed, notModified, head, conditionalAsset]) {
+        expect(readSecurityHeaders(response)).toEqual(CONFIGURED_SECURITY_HEADERS);
+      }
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("applies headers from wrapped security header middleware but not other global middleware", async () => {
+    const securityHeaders = securityHeadersMiddleware({ frameOptions: "SAMEORIGIN" });
+    const wrappedSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        ctx.res.headers["Cross-Origin-Opener-Policy"] = "same-origin";
+        return securityHeaders(ctx, next);
+      },
+      ["security-headers"],
+    );
+    const unrelated: MiddlewareFunction = async (ctx, next) => {
+      ctx.res.headers["X-Unrelated-Middleware"] = "applied";
+      await next();
+    };
+    const { app, fixture } = await createStaticApp({ "index.html": SPA_SHELL }, true, {
+      middlewares: [unrelated, wrappedSecurityHeaders],
+    });
+
+    try {
+      const response = await app.fetch(
+        new Request("http://localhost/settings/billing", { headers: { Accept: "text/html" } }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+      expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+      expect(response.headers.get("x-unrelated-middleware")).toBeNull();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("answers Problems and Responses thrown by security header middleware like controller routes", async () => {
+    const securityHeaders = securityHeadersMiddleware();
+    const guardedSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        if (ctx.req.path === "/blocked") {
+          throw ProblemFactory.forbidden("static/blocked");
+        }
+        if (ctx.req.path === "/moved") {
+          throw new Response(null, { status: 302, headers: { Location: "/" } });
+        }
+        return securityHeaders(ctx, next);
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp({ "index.html": SPA_SHELL }, true, {
+      middlewares: [securityHeaders, guardedSecurityHeaders],
+    });
+
+    try {
+      const blocked = await app.fetch(
+        new Request("http://localhost/blocked", { headers: { Accept: "text/html" } }),
+      );
+      const moved = await app.fetch(
+        new Request("http://localhost/moved", { headers: { Accept: "text/html" } }),
+      );
+
+      expect(blocked.status).toBe(403);
+      expect(blocked.headers.get("content-type")).toContain("application/problem+json");
+      expect(await blocked.json()).toMatchObject({ code: "static/blocked", status: 403 });
+      expect(moved.status).toBe(302);
+      expect(moved.headers.get("location")).toBe("/");
+      for (const response of [blocked, moved]) {
+        expect(response.headers.get("x-frame-options")).toBe("DENY");
+      }
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("lets security header middleware read the static response status after next()", async () => {
+    const statusAwareSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        await next();
+        ctx.res.headers["X-Observed-Status"] = String(ctx.res.status);
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp({ "index.html": SPA_SHELL }, true, {
+      middlewares: [statusAwareSecurityHeaders],
+    });
+
+    try {
+      const fresh = await app.fetch(new Request("http://localhost/"));
+      const notModified = await app.fetch(
+        new Request("http://localhost/", { headers: { "if-none-match": "*" } }),
+      );
+
+      expect(fresh.status).toBe(200);
+      expect(fresh.headers.get("x-observed-status")).toBe("200");
+      expect(notModified.status).toBe(304);
+      expect(notModified.headers.get("x-observed-status")).toBe("304");
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("closes a streamed static file that security header middleware replaces after next()", async () => {
+    // Larger than the stream buffers, so an unread file stays open until its stream is cancelled.
+    const largeAsset = "a".repeat(4 * 1024 * 1024);
+    const toWeb = vi.spyOn(Readable, "toWeb");
+    const replacingSecurityHeaders = declareSecurityMiddlewareCapabilities(
+      async (ctx, next) => {
+        await next();
+        if (ctx.req.path === "/assets/blocked.js") {
+          throw ProblemFactory.forbidden("static/blocked");
+        }
+        if (ctx.req.path === "/assets/replaced.js") {
+          return new Response("replaced", { status: 200 });
+        }
+        return undefined;
+      },
+      ["security-headers"],
+    );
+    const { app, fixture } = await createStaticApp(
+      {
+        "index.html": SPA_SHELL,
+        "assets/blocked.js": largeAsset,
+        "assets/replaced.js": largeAsset,
+        "assets/served.js": largeAsset,
+      },
+      true,
+      { middlewares: [replacingSecurityHeaders], listen: { staticStreamThresholdBytes: 0 } },
+    );
+
+    try {
+      const blocked = await app.fetch(new Request("http://localhost/assets/blocked.js"));
+      const replaced = await app.fetch(new Request("http://localhost/assets/replaced.js"));
+      const served = await app.fetch(new Request("http://localhost/assets/served.js"));
+
+      expect(blocked.status).toBe(403);
+      expect(await replaced.text()).toBe("replaced");
+      expect(await served.text()).toBe(largeAsset);
+
+      const [blockedFile, replacedFile] = toWeb.mock.calls.map(([file]) => file);
+      expect(toWeb).toHaveBeenCalledTimes(3);
+      await vi.waitFor(() => {
+        expect(blockedFile?.destroyed).toBe(true);
+        expect(replacedFile?.destroyed).toBe(true);
+      });
+    } finally {
+      toWeb.mockRestore();
+      await fixture.cleanup();
+    }
+  });
 });
