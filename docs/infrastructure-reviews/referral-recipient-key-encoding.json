@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "referral-drizzle",
+      "classification": "durable-provider",
+      "reason": "Give each distinct recipient its own first-valid ownership key. Subjects whose joined identity has exactly four delimiters keep the stored key byte for byte; other subjects use a delimiter-free JSON key that cannot equal any joined key. No schema migration, backfill or index change.",
+      "files": {
+        "packages/referral-drizzle/src/libs/PostgresReferralStore.ts": "63916e5ff23edb9e5cdc06dacfc2087c92ec89593cc2479b026fb6f35907e89a"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "Reuses the existing Node PostgreSQL provider and partial unique index. Unit tests cover the bound key parameters, not a Node Host or Kubernetes deployment.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Requires a PostgreSQL connection and an application-owned pool; no live Kubernetes deployment verified.",
+            "Rows stored earlier for recipients with a delimiter in an identifier keep their old key, which no current writer produces, so those rows no longer establish first-valid ownership."
+          ],
+          "references": [
+            "packages/referral-drizzle/src/libs/PostgresReferralStore.ts",
+            "packages/referral-drizzle/migrations/0001_referrals.up.sql",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Lambda-compatible Node provider computes the key in process and reuses the same SQL statements.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Bound pool connections and await COMMIT/ROLLBACK before invocation returns. No live Lambda execution verified.",
+            "Rows stored earlier for recipients with a delimiter in an identifier keep their old key, which no current writer produces, so those rows no longer establish first-valid ownership."
+          ],
+          "references": [
+            "packages/referral-drizzle/src/libs/PostgresReferralStore.ts",
+            "packages/referral-drizzle/migrations/0001_referrals.up.sql",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The provider has no claimed Workers runtime or isolate-compatible PostgreSQL driver.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": ["No Workers implementation or support expansion in this change."],
+          "references": [
+            "packages/referral-drizzle/src/libs/PostgresReferralStore.ts",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

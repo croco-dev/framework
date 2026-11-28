@@ -171,7 +171,12 @@ function assertLimit(limit: number | undefined, fallback: number): number {
 
 function recipientKey(recipient: ReferralSubject | undefined): string | null {
   if (!recipient) return null;
-  return `${recipient.appId}|${recipient.environment}|${recipient.tenantId}|${recipient.kind}|${recipient.id}`;
+  const { appId, environment, tenantId, kind, id } = recipient;
+  const joined = `${appId}|${environment}|${tenantId}|${kind}|${id}`;
+  // Joined keys stay unambiguous only with exactly four delimiters. Every other subject gets a
+  // delimiter-free JSON key, so it can never equal a joined key already stored for another subject.
+  if (joined.split("|").length === 5) return joined;
+  return JSON.stringify([appId, environment, tenantId, kind, id]).replaceAll("|", "\\u007c");
 }
 
 function scopeIdentity({

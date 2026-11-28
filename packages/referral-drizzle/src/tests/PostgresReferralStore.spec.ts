@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { PostgresReferralStore } from "../index";
 import type { ReferralPgDatabase } from "../index";
-import { ReferralProgramConflictProblem } from "@croco/referral-core";
-import type { ReferralProgramDefinition } from "@croco/referral-core";
+import { ReferralProgramConflictProblem, sameReferralSubject } from "@croco/referral-core";
+import type {
+  ReferralAttribution,
+  ReferralProgramDefinition,
+  ReferralSubject,
+} from "@croco/referral-core";
 
 const dialect = new PgDialect();
 
@@ -155,6 +159,99 @@ describe("PostgresReferralStore", () => {
     expect(total).toBe(2);
     expect(seen.at(-1)?.sql).toContain("croco_referral_attributions");
     expect(seen.at(-1)?.sql).toContain("COUNT(*)");
+  });
+
+  describe("recipient ownership key", () => {
+    function recording(seen: { sql: string; params: unknown[] }[]): ReferralPgDatabase {
+      const db: ReferralPgDatabase = {
+        execute: async (statement) => {
+          const query = dialect.sqlToQuery(statement);
+          seen.push({ sql: query.sql, params: query.params });
+          return { rows: query.sql.includes("INSERT") ? [{ attribution_id: "stored" }] : [] };
+        },
+        transaction: async (work) => work({ execute: db.execute }),
+      };
+      return db;
+    }
+
+    function attributionFor(recipient: ReferralSubject): ReferralAttribution {
+      const scope = {
+        appId: recipient.appId,
+        environment: recipient.environment,
+        tenantId: recipient.tenantId,
+      };
+      return {
+        id: `attribution-${recipient.tenantId}-${recipient.id}`,
+        linkId: "link-1",
+        programId: "referral-welcome",
+        programVersion: 1,
+        familyId: "referral-welcome",
+        benefitCycleId: "cycle-1",
+        scope,
+        referrer: { ...scope, kind: "customer", id: "referrer-1" },
+        recipient,
+        claimedAt: new Date("2026-02-01T00:00:00Z"),
+        expiresAt: new Date("2026-03-01T00:00:00Z"),
+        state: "claimed",
+        cycleIndex: 1,
+        createdAt: new Date("2026-02-01T00:00:00Z"),
+        updatedAt: new Date("2026-02-01T00:00:00Z"),
+      };
+    }
+
+    async function ownershipKeys(recipient: ReferralSubject): Promise<unknown[]> {
+      const seen: { sql: string; params: unknown[] }[] = [];
+      const store = new PostgresReferralStore(recording(seen));
+      await store.transact(async (tx) => {
+        await tx.getFirstAttributionForRecipient("referral-welcome", recipient);
+        await tx.listAttributionsForRecipient("referral-welcome", recipient);
+        await tx.saveAttribution(attributionFor(recipient), "fingerprint");
+      });
+      const [first, list, insert] = seen.filter(({ sql }) => sql.includes("recipient_key"));
+      const insertParams = insert?.params ?? [];
+      return [
+        first?.params[1],
+        list?.params[1],
+        insertParams[insertParams.indexOf(JSON.stringify(recipient)) + 1],
+      ];
+    }
+
+    it("keeps the stored key for identifiers without the delimiter", async () => {
+      const keys = await ownershipKeys({
+        appId: "shop",
+        environment: "production",
+        tenantId: "tenant-a",
+        kind: "customer",
+        id: "customer-1",
+      });
+      expect(keys).toEqual(Array(3).fill("shop|production|tenant-a|customer|customer-1"));
+    });
+
+    it("gives distinct recipients distinct keys when identifiers contain the delimiter", async () => {
+      const shared = { appId: "app", environment: "production", kind: "user" };
+      const first = { ...shared, tenantId: "acme", id: "team|user|42" };
+      const second = { ...shared, tenantId: "acme|user|team", id: "42" };
+      expect(sameReferralSubject(first, second)).toBe(false);
+
+      const firstKeys = await ownershipKeys(first);
+      const secondKeys = await ownershipKeys(second);
+      expect(new Set(firstKeys).size).toBe(1);
+      expect(new Set(secondKeys).size).toBe(1);
+      expect(firstKeys[0]).not.toBe(secondKeys[0]);
+      for (const [key, subject] of [
+        [firstKeys[0], first],
+        [secondKeys[0], second],
+      ] as const) {
+        expect(key).not.toContain("|");
+        expect(JSON.parse(String(key))).toEqual([
+          subject.appId,
+          subject.environment,
+          subject.tenantId,
+          subject.kind,
+          subject.id,
+        ]);
+      }
+    });
   });
 
   it("resolves link lookups by token hash without leaking the raw token", async () => {
