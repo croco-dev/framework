@@ -20,17 +20,33 @@ function formatDiff(actual, expected) {
   return `${sign}${percent}%`;
 }
 
+const ASCII_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g;
+const ZERO_WIDTH_SPACE = "\u200b";
+
 /**
+ * GitHub links mentions, emails and issue references after decoding character references,
+ * so their sigils also need an invisible break.
+ * @param {string} char
+ * @param {string} preceding
+ */
+function startsGitHubReference(char, preceding) {
+  return char === "#" || char === "@" || (char === "-" && /gh$/i.test(preceding));
+}
+
+/**
+ * Renders untrusted text as plain text: CommonMark never treats a numeric character
+ * reference as Markdown syntax, which also keeps GFM autolinks from matching.
  * @param {unknown} value
  */
 function escapeMarkdownCell(value) {
   return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("@", "&#64;")
-    .replaceAll("|", "&#124;")
-    .replaceAll(/\r?\n/g, " ");
+    .replaceAll(/\s+/g, " ")
+    .replaceAll(ASCII_PUNCTUATION, (char, offset, text) => {
+      const reference = `&#${char.charCodeAt(0)};`;
+      return startsGitHubReference(char, text.slice(0, offset))
+        ? `${reference}${ZERO_WIDTH_SPACE}`
+        : reference;
+    });
 }
 
 /**
