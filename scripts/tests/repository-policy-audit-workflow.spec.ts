@@ -10,10 +10,10 @@ const WORKFLOW = readFileSync(
 );
 
 describe("repository policy audit workflow", () => {
-  it("runs the live audit on both schedule and manual dispatch", () => {
+  it("runs the security audits on both schedule and manual dispatch", () => {
     expect(findRepositoryPolicyAuditWorkflowViolations(WORKFLOW)).toEqual([]);
     expect(WORKFLOW).toContain("permissions:\n  contents: read");
-    expect(WORKFLOW).toContain("GH_TOKEN: ${{ github.token }}");
+    expect(WORKFLOW).not.toContain("GH_TOKEN");
     expect(WORKFLOW).not.toContain("environment:");
     expect(WORKFLOW).not.toContain("actions/create-github-app-token");
     expect(WORKFLOW).not.toContain("RELEASE_APP_");
@@ -23,17 +23,12 @@ describe("repository policy audit workflow", () => {
     ["schedule", WORKFLOW.replace('  schedule:\n    - cron: "17 3 * * *"\n', "")],
     ["manual trigger", WORKFLOW.replace("  workflow_dispatch:\n", "")],
     ["audit job", WORKFLOW.replace("  audit:\n", "  audit-renamed:\n")],
-    [
-      "blocking command",
-      WORKFLOW.replace("run: pnpm branch-protection:check", "run: echo audit omitted"),
-    ],
     ["read-only permissions", WORKFLOW.replace("contents: read", "contents: write")],
-    ["GitHub token binding", WORKFLOW.replace("github.token", "secrets.GITHUB_TOKEN")],
     [
       "destructive command",
       WORKFLOW.replace(
-        "      - name: Audit effective trunk protection",
-        "      - name: Delete protection\n        run: gh api --method DELETE repos/croco-dev/framework/rulesets/1\n        env:\n          GH_TOKEN: ${{ github.token }}\n      - name: Audit effective trunk protection",
+        "      - name: Audit security exception reviews",
+        "      - name: Delete protection\n        run: gh api --method DELETE repos/croco-dev/framework/rulesets/1\n        env:\n          GH_TOKEN: ${{ github.token }}\n      - name: Audit security exception reviews",
       ),
     ],
     [
@@ -79,7 +74,7 @@ describe("repository policy audit workflow", () => {
       ),
     ],
     [
-      "dependency audit after a protection failure",
+      "dependency audit after an exception review failure",
       WORKFLOW.replace(
         "      - name: Enforce dependency audit policy\n        if: ${{ !cancelled() }}\n",
         "      - name: Enforce dependency audit policy\n",
@@ -107,6 +102,18 @@ describe("repository policy audit workflow", () => {
 
     expect(findRepositoryPolicyAuditWorkflowViolations(mutation)).toContainEqual(
       expect.stringContaining("BRANCH_POLICY_AUDIT_JOB_SKIPPABLE"),
+    );
+  });
+
+  it("rejects a trunk protection step the workflow token cannot run", () => {
+    const mutation = WORKFLOW.replace(
+      "      - name: Audit security exception reviews",
+      "      - name: Audit effective trunk protection\n        run: pnpm branch-protection:check\n        env:\n          GH_TOKEN: ${{ github.token }}\n      - name: Audit security exception reviews",
+    );
+
+    expect(mutation).not.toBe(WORKFLOW);
+    expect(findRepositoryPolicyAuditWorkflowViolations(mutation)).toContainEqual(
+      expect.stringContaining("BRANCH_POLICY_AUDIT_JOB_SHAPE_DRIFT"),
     );
   });
 });

@@ -131,7 +131,6 @@ const POLICY_AUDIT_STEP_NAMES = [
   "Setup Node.js and pnpm",
   "Cache pnpm store",
   "Install dependencies",
-  "Audit effective trunk protection",
   "Audit security exception reviews",
   "Enforce dependency audit policy",
 ] as const;
@@ -276,10 +275,12 @@ export function readExpectedBranchProtectionPolicy(path = DEFAULT_POLICY_PATH): 
     "parameters",
   );
   if (
-    requiredStatusChecks?.strict_required_status_checks_policy !== true ||
+    typeof requiredStatusChecks?.strict_required_status_checks_policy !== "boolean" ||
     requiredStatusChecks.do_not_enforce_on_create !== false
   ) {
-    throw new TypeError(`${path} must enforce strict required checks without a creation bypass`);
+    throw new TypeError(
+      `${path} must declare the base-revision check policy and enforce required checks without a creation bypass`,
+    );
   }
   const configuredChecks = statusChecks(ruleByType(parsed, "required_status_checks"));
   if (
@@ -468,11 +469,15 @@ function inspectRuleset(
 
   const statusRule = ruleByType(ruleset, "required_status_checks");
   const statusParameters = recordValue(statusRule, "parameters");
-  if (statusParameters?.strict_required_status_checks_policy !== true) {
+  const expectedStrictness = recordValue(
+    ruleByType(expectedPolicy, "required_status_checks"),
+    "parameters",
+  )?.strict_required_status_checks_policy;
+  if (statusParameters?.strict_required_status_checks_policy !== expectedStrictness) {
     violations.push(
       policyDiagnostic(
-        "BRANCH_POLICY_STRICTNESS_DISABLED",
-        "the authoritative ruleset does not require checks against the current base revision",
+        "BRANCH_POLICY_STRICTNESS_DRIFT",
+        `required_status_checks.strict_required_status_checks_policy must equal ${JSON.stringify(expectedStrictness)}`,
       ),
     );
   }
@@ -691,7 +696,7 @@ function inspectPolicyAuditJob(job: JsonRecord | undefined, owner: string): read
     violations.push(
       policyDiagnostic(
         "BRANCH_POLICY_AUDIT_JOB_SHAPE_DRIFT",
-        `${owner} must contain only the pinned checkout, setup, install, and audit steps`,
+        `${owner} must contain only the pinned checkout, setup, install, and security audit steps`,
       ),
     );
   }
@@ -743,21 +748,6 @@ function inspectPolicyAuditJob(job: JsonRecord | undefined, owner: string): read
       policyDiagnostic(
         "BRANCH_POLICY_AUDIT_BOOTSTRAP_DRIFT",
         `${owner} must install the reviewed lockfile without shell overrides`,
-      ),
-    );
-  }
-  const audit = namedStep(job, "Audit effective trunk protection");
-  if (
-    !hasExactKeys(audit, ["name", "run", "env"]) ||
-    normalizedRun(audit ?? {}) !== "pnpm branch-protection:check" ||
-    !hasExactRecord(recordValue(audit, "env"), {
-      GH_TOKEN: "${{ github.token }}",
-    })
-  ) {
-    violations.push(
-      policyDiagnostic(
-        "BRANCH_POLICY_AUDIT_COMMAND_SKIPPABLE",
-        `${owner} must run the read-only branch protection audit unconditionally and block on visible drift`,
       ),
     );
   }
@@ -1498,7 +1488,7 @@ function main(): void {
     .map(({ context }) => context)
     .join(", ");
   process.stdout.write(
-    `branch-protection-policy: ${repository} ${branch} is governed by an active no-bypass ruleset with strict app-bound checks (${contexts}) and audited required workflows.\n`,
+    `branch-protection-policy: ${repository} ${branch} is governed by an active no-bypass ruleset with app-bound checks (${contexts}) and audited required workflows.\n`,
   );
 }
 

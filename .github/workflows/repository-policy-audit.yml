@@ -31,12 +31,10 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Audit effective trunk protection
-        run: pnpm branch-protection:check
-        env:
-          GH_TOKEN: ${{ github.token }}
       # CI only warns about these. Failing here two weeks before a review date gives the
       # owner time to act before the Release workflow refuses to publish.
+      # An administrator audits trunk protection with the branch-protection:check package
+      # script: the workflow token cannot read classic branch protection (HTTP 403).
       - name: Audit security exception reviews
         if: ${{ !cancelled() }}
         run: pnpm tracked-files:guard --recovery 'Fix the reported security allowlist metadata' -- pnpm security-allowlists:check -- --today "$(date -u -d '+14 days' +%F)"
