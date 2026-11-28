@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { argv, exit, stdout } from "node:process";
 import { fileURLToPath } from "node:url";
+import { isChangesetFileName } from "./changeset-files.mts";
 import { findPackageJsonFiles } from "./package-manifest-contracts.mjs";
 
 type Options = {
@@ -112,7 +113,7 @@ function pendingChangesetPackages(rootDir: string): ReadonlySet<string> {
 
 function readChangesetFiles(changesetsDir: string): string[] {
   return readdirSync(changesetsDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md")
+    .filter((entry) => entry.isFile() && isChangesetFileName(entry.name))
     .map((entry) => join(changesetsDir, entry.name))
     .sort();
 }

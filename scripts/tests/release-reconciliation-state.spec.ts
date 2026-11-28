@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   allowsPendingReleaseMetadata,
+  hasPendingChangesets,
   hasPreReleaseState,
   readPublishableWorkspacePackages,
+  resolvePendingReleaseMetadataAllowance,
   resolveReleaseReconciliationState,
 } from "../release-reconciliation-state.mts";
 import { classifyVerificationChanges } from "../verification-change-classifier.mts";
@@ -186,6 +188,40 @@ describe("release reconciliation state", () => {
           preReleaseState: false,
         }),
       ).toBe(true);
+    });
+
+    it("resolves the allowance from the changeset files Changesets actually reads", () => {
+      const workspace = mkdtempSync(join(tmpdir(), "croco-release-allowance-"));
+      const changesetDir = join(workspace, ".changeset");
+      const push = { classifiedAllowPending: false, event: "push" } as const;
+      try {
+        mkdirSync(changesetDir);
+        for (const ignored of [
+          ".storage-x.md",
+          "readme.md",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "GEMINI.md",
+        ]) {
+          writeFileSync(join(changesetDir, ignored), '---\n"@croco/storage-x": minor\n---\n');
+        }
+        expect(hasPendingChangesets(workspace)).toBe(false);
+        expect(resolvePendingReleaseMetadataAllowance(workspace, push)).toBe(false);
+
+        writeFileSync(join(changesetDir, "storage-x.md"), '---\n"@croco/storage-x": minor\n---\n');
+        expect(resolvePendingReleaseMetadataAllowance(workspace, push)).toBe(true);
+        expect(
+          resolvePendingReleaseMetadataAllowance(workspace, {
+            classifiedAllowPending: false,
+            event: "workflow_dispatch",
+          }),
+        ).toBe(false);
+
+        writeFileSync(join(changesetDir, "pre.json"), '{"mode":"pre"}\n');
+        expect(resolvePendingReleaseMetadataAllowance(workspace, push)).toBe(false);
+      } finally {
+        rmSync(workspace, { force: true, recursive: true });
+      }
     });
 
     it("detects pre mode from .changeset/pre.json", () => {

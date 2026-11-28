@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { compareStrings } from "../tooling/compareStrings.mjs";
+import { isChangesetFileName } from "./changeset-files.mts";
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
@@ -209,7 +210,7 @@ export async function findUnpublishedPackages(
 
 export function hasPendingChangesets(rootDir: string): boolean {
   return readdirSync(resolve(rootDir, ".changeset"), { withFileTypes: true }).some(
-    (entry) => entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md",
+    (entry) => entry.isFile() && isChangesetFileName(entry.name),
   );
 }
 
@@ -223,6 +224,17 @@ export function allowsPendingReleaseMetadata(input: ReleaseMetadataStrictnessInp
   if (input.preReleaseState) return false;
   if (input.classifiedAllowPending) return true;
   return input.event === "push" && input.pendingChangesets;
+}
+
+export function resolvePendingReleaseMetadataAllowance(
+  rootDir: string,
+  input: Pick<ReleaseMetadataStrictnessInput, "classifiedAllowPending" | "event">,
+): boolean {
+  return allowsPendingReleaseMetadata({
+    ...input,
+    pendingChangesets: hasPendingChangesets(rootDir),
+    preReleaseState: hasPreReleaseState(rootDir),
+  });
 }
 
 export async function resolveReleaseReconciliationState(
@@ -264,11 +276,9 @@ async function main(): Promise<void> {
     pendingChangesets,
     packages,
   );
-  const allowPendingReleaseMetadata = allowsPendingReleaseMetadata({
+  const allowPendingReleaseMetadata = resolvePendingReleaseMetadataAllowance(process.cwd(), {
     classifiedAllowPending: options.classifiedAllowPendingReleaseMetadata,
     event: options.event,
-    pendingChangesets,
-    preReleaseState: hasPreReleaseState(process.cwd()),
   });
   const outputs = [
     `allow_pending_release_metadata=${allowPendingReleaseMetadata}`,
