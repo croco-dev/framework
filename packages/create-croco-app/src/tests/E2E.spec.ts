@@ -763,6 +763,31 @@ describe("E2E: generate()", () => {
     expect(existsSync(outsideDir)).toBe(false);
   });
 
+  it("rejects a package scope that is not an npm scope before creating any directory", async () => {
+    const options: GeneratorOptions = {
+      projectName: "scoped-app",
+      scope: "@acme;echo",
+      preset: "blank",
+      webApps: [],
+      apiHosting: "standalone",
+      db: [],
+      agentRules: false,
+      installDeps: false,
+      initGit: false,
+    };
+
+    const error = await generate(join(testDir, "workspace"), options).catch(
+      (cause: unknown) => cause,
+    );
+
+    expect(error).toBeInstanceOf(InvalidCliOptionProblem);
+    expect(error).toMatchObject({
+      code: "create-croco-app/invalid-cli-option",
+      extensions: { option: "--scope" },
+    });
+    expect(existsSync(testDir)).toBe(false);
+  });
+
   it("runs generated SaaS profile checks with explicit runtime stubs", async () => {
     await generate(testDir, {
       projectName: "profile-check-fixture",

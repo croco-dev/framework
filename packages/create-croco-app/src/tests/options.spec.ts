@@ -518,6 +518,117 @@ describe("noninteractive CLI option validation", () => {
     expect(() => validateCliOptions(cliOptions)).toThrow("Package scope is required");
   });
 
+  const invalidScopes = [
+    "@acme;echo",
+    "@acme echo",
+    "@acme&&echo",
+    "@acme|echo",
+    "@acme$(echo)",
+    "@acme`echo`",
+    "@acme\necho",
+    "@acme/api",
+    "@Acme",
+    "@",
+    "@.acme",
+    "@_acme",
+    "@-acme",
+  ];
+
+  it.each(invalidScopes)("rejects package scope %j on the CLI option path", (scope) => {
+    const cliOptions = parseCliOptions("my-api", {
+      preset: "ddd-api",
+      scope,
+      api: "trpc",
+      install: false,
+      git: false,
+    });
+
+    expect(() => validateCliOptions(cliOptions)).toThrow(
+      expect.objectContaining({
+        code: "create-croco-app/invalid-cli-option",
+        extensions: expect.objectContaining({ option: "--scope" }),
+      }),
+    );
+  });
+
+  it.each(invalidScopes)("rejects package scope %j on the programmatic path", (scope) => {
+    const options = {
+      projectName: "my-api",
+      scope,
+      preset: "ddd-api",
+      api: "trpc",
+      installDeps: false,
+      initGit: false,
+    } as const;
+
+    expect(() => normalizeNonInteractiveOptions(options)).toThrow(InvalidCliOptionProblem);
+    expect(() =>
+      validateResolvedOptions({
+        ...options,
+        webApps: [],
+        apiHosting: "standalone",
+        db: [],
+        agentRules: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "create-croco-app/invalid-cli-option",
+        extensions: expect.objectContaining({ option: "--scope" }),
+      }),
+    );
+  });
+
+  it.each(["@acme", "@my-org", "@my_org", "@org.2", "@1st", "@croco-smoke"])(
+    "accepts npm package scope %j",
+    (scope) => {
+      expect(
+        normalizeNonInteractiveOptions({
+          projectName: "my-api",
+          scope,
+          preset: "ddd-api",
+          api: "trpc",
+          installDeps: false,
+          initGit: false,
+        }).scope,
+      ).toBe(scope);
+    },
+  );
+
+  it("rejects a package scope with shell syntax before generation", async () => {
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`process.exit: ${String(code)}`);
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        createProgram().parseAsync(
+          [
+            "scope-app",
+            "--preset",
+            "ddd-api",
+            "--scope",
+            "@acme;echo",
+            "--api",
+            "trpc",
+            "--no-install",
+            "--no-git",
+          ],
+          { from: "user" },
+        ),
+      ).rejects.toThrow("process.exit: 1");
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Error [create-croco-app/invalid-cli-option]"),
+      );
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('"@acme;echo"'));
+      expect(generateMock).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it("rejects deployment flags for blank projects", () => {
     const cliOptions = parseCliOptions("my-blank", {
       preset: "blank",

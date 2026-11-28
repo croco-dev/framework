@@ -6,7 +6,7 @@ import {
 } from "@croco/tenant-core/tenant-model";
 import pc from "picocolors";
 import { GOAL_SPECS, readGoal, resolveGoalOptions } from "./goals.js";
-import { parseWebAppNames } from "./helpers/validate.js";
+import { parseWebAppNames, validatePackageScope } from "./helpers/validate.js";
 import {
   assertUiCompatibility,
   assertUiPresetCompatibility,
@@ -48,8 +48,7 @@ export async function runPrompts(cliArgs: NormalizedGeneratorOptions): Promise<G
       message: "Package scope?",
       placeholder: "@myorg",
       validate(value) {
-        if (value && !value.startsWith("@")) return "Scope must start with @";
-        return undefined;
+        return validatePackageScope(value) ?? undefined;
       },
     }));
   if (p.isCancel(scope)) {

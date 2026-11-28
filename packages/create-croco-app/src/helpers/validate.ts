@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, resolve, win32 } from "node:path";
 
 const PORTABLE_WEB_APP_NAME = /^[a-z0-9_-]+$/;
+const NPM_PACKAGE_SCOPE = /^@[a-z0-9][a-z0-9._-]*$/;
 const WINDOWS_RESERVED_PATH_SEGMENT = /^(?:con|prn|aux|nul|clock\$|com[1-9]|lpt[1-9])$/i;
 const RESERVED_PACKAGE_PATH_SEGMENTS = new Set(["node_modules"]);
 
@@ -35,6 +36,16 @@ export function validateProjectName(name: string): string | null {
   }
   if (name.startsWith("-") || name.endsWith("-")) {
     return "Project name cannot start or end with a hyphen";
+  }
+  return null;
+}
+
+// The scope is written unquoted into generated package scripts and Dockerfile commands.
+export function validatePackageScope(scope: string): string | null {
+  if (!scope) return "Package scope is required";
+  if (!scope.startsWith("@")) return "Scope must start with @";
+  if (!NPM_PACKAGE_SCOPE.test(scope)) {
+    return `Invalid package scope ${JSON.stringify(scope)}: use @ followed by lowercase letters, numbers, dots, hyphens, or underscores, starting with a letter or number`;
   }
   return null;
 }
