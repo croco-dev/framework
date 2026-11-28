@@ -1316,6 +1316,7 @@ const publishOnly = (context: VerificationContext): readonly EvidenceCommand[] =
       context,
       (path) =>
         path === "scripts/release-metadata-check.mts" ||
+        path === "scripts/changeset-files.mts" ||
         /^\.changeset\/(?:pre\.json|(?!README\.md$)[^/]+\.md)$/.test(path) ||
         /^packages\/[^/]+\/(?:package\.json|CHANGELOG\.md)$/.test(path),
     ),

@@ -119,8 +119,9 @@ changeset이 남아 있으면 publish 대신 Version Packages PR 재조정 경�
 npm에 publish될 수 없으므로 release metadata 검사는 pending changeset이 덮는 `0.0.0` version과 빠진
 `CHANGELOG.md`를 허용합니다. Changesets가 publish할 수 있는 실행, 즉 raw changeset이 없는 push(보통
 Version Packages PR merge), 수동 dispatch, `.changeset/pre.json`이 있는 pre mode에서는 이를 허용하지
-않습니다. raw changeset은 Changesets가 읽는 파일만 셉니다. `.`으로 시작하는 파일, `README.md`(대소문자
-무관), `AGENTS.md`·`CLAUDE.md`·`GEMINI.md`는 publish를 막지 않으므로 세지 않습니다. Changesets
+않습니다. raw changeset은 Changesets가 읽는 파일만 셉니다. `.`으로 시작하는 파일과 `README.md`(대소문자
+무관)는 changesets/action이 읽지 않아 publish를 막지 않고, `AGENTS.md`·`CLAUDE.md`·`GEMINI.md`는
+`changeset version`이 읽지 않아 그 package를 version하지 않으므로 세지 않습니다. Changesets
 직전에는 `trunk` SHA를 다시 확인하여 검증 이후 새 push가 생긴 실행의 변경 작업도 건너뜁니다.
 
 ### Version Packages GitHub App runbook
