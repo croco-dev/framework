@@ -218,6 +218,30 @@ describe("GeneratorOptions type", () => {
     },
   );
 
+  it("validates the interactive package scope with the npm scope rule", async () => {
+    promptMocks.text.mockResolvedValueOnce("@acme");
+
+    await runPrompts({
+      projectName: "interactive-app",
+      preset: "blank",
+      agentRules: false,
+      installDeps: false,
+      initGit: false,
+    });
+
+    const scopePrompt = promptMocks.text.mock.calls
+      .map(([options]) => options as { message: string; validate: (value: string) => unknown })
+      .find((options) => options.message === "Package scope?");
+    if (!scopePrompt) throw new Error("Package scope prompt was not shown");
+
+    for (const scope of ["@acme;echo", "@acme echo", "@acme/api", "@Acme", "@", ""]) {
+      expect(scopePrompt.validate(scope)).toEqual(expect.any(String));
+    }
+    for (const scope of ["@acme", "@my-org", "@org.2"]) {
+      expect(scopePrompt.validate(scope)).toBeUndefined();
+    }
+  });
+
   it("should reject an explicit UI profile for an incompatible interactive runtime", async () => {
     await expect(
       runPrompts({

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "create-croco-app",
+      "classification": "pure-contract",
+      "reason": "Validate the generator package scope against the npm scope rule before any file is written, using one validator for CLI options, the interactive prompt, and resolved generator options. Generated templates, deployment profiles, and host configuration are unchanged.",
+      "files": {
+        "packages/create-croco-app/src/helpers/validate.ts": "9f3ecc1187d019281860783b9c31f36f1312c31b2d26493d0298b8c20c788ee7",
+        "packages/create-croco-app/src/options.ts": "36d0b22713312b1d21d8b90f72f0b36606f4dbd38587f2ddf587d89bd5144b7a",
+        "packages/create-croco-app/src/prompts.ts": "b9edacde5914ede6270b9b0eb7ee56c02620350c91c28db34dd7a601b68811da"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Scope validation runs in the generator before output is written and changes no Kubernetes Node Host template, container configuration, storage, or lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/create-croco-app/src/helpers/validate.ts",
+            "packages/create-croco-app/src/tests/options.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Scope validation runs in the generator before output is written and changes no Lambda packaging, invocation, flush ownership, or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/create-croco-app/src/helpers/validate.ts",
+            "packages/create-croco-app/src/tests/options.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Scope validation runs in the generator before output is written and changes no Workers bindings, Worker build output, storage, or lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/create-croco-app/src/helpers/validate.ts",
+            "packages/create-croco-app/src/tests/options.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

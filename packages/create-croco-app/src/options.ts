@@ -1,5 +1,10 @@
 import { DEFAULT_TENANT_MODEL } from "@croco/tenant-core/tenant-model";
-import { parseWebAppNames, validateProjectName, validateWebAppNames } from "./helpers/validate.js";
+import {
+  parseWebAppNames,
+  validatePackageScope,
+  validateProjectName,
+  validateWebAppNames,
+} from "./helpers/validate.js";
 import type { WebAppCollisionOptions } from "./helpers/validate.js";
 import { findCollidingWebAppName } from "./helpers/validate.js";
 import {
@@ -103,16 +108,7 @@ export function validateCliOptions(cliOptions: NormalizedGeneratorOptions): void
     if (error) throwInvalidProjectName(error);
   }
 
-  if (cliOptions.scope !== undefined && cliOptions.scope === "") {
-    throwInvalidCliOption("Package scope is required", "Pass --scope @your-org.", "--scope");
-  }
-  if (cliOptions.scope && !cliOptions.scope.startsWith("@")) {
-    throwInvalidCliOption(
-      "Scope must start with @",
-      "Prefix the package scope with @, for example --scope @myorg.",
-      "--scope",
-    );
-  }
+  if (cliOptions.scope !== undefined) assertValidPackageScope(cliOptions.scope);
 
   if (cliOptions.webApps !== undefined)
     assertResolvedWebAppNames(cliOptions.webApps, {
@@ -171,16 +167,7 @@ export function validateResolvedOptions(options: NormalizedGeneratorOptions): Ge
   const error = validateProjectName(projectName);
   if (error) throwInvalidProjectName(error);
 
-  if (!options.scope) {
-    throwInvalidCliOption("Package scope is required", "Pass --scope @your-org.", "--scope");
-  }
-  if (!options.scope.startsWith("@")) {
-    throwInvalidCliOption(
-      "Scope must start with @",
-      "Prefix the package scope with @, for example --scope @myorg.",
-      "--scope",
-    );
-  }
+  assertValidPackageScope(options.scope ?? "");
 
   assertResolvedWebAppNames(webApps, { preset: options.preset, api: options.api, apiHosting });
 
@@ -693,6 +680,17 @@ function formatChoices(choices: readonly string[]): string {
   if (choices.length <= 1) return choices.join("");
 
   return `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
+}
+
+function assertValidPackageScope(scope: string): void {
+  const detail = validatePackageScope(scope);
+  if (detail) {
+    throwInvalidCliOption(
+      detail,
+      "Pass an npm package scope, for example --scope @myorg.",
+      "--scope",
+    );
+  }
 }
 
 function throwInvalidProjectName(detail: string): never {
