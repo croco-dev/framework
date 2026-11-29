@@ -25976,6 +25976,16 @@
               "name": "RateLimitConfig",
               "exportKind": "named",
               "source": "./libs/types"
+            },
+            {
+              "name": "ResendInvitationInput",
+              "exportKind": "named",
+              "source": "./libs/InvitationManager"
+            },
+            {
+              "name": "RevokeInvitationInput",
+              "exportKind": "named",
+              "source": "./libs/InvitationManager"
             }
           ]
         }

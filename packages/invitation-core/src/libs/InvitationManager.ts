@@ -65,6 +65,19 @@ export type AcceptInvitationInput = {
   email?: string;
 };
 
+export type RevokeInvitationInput = {
+  /** Tenant of the caller. An invitation of any other tenant is reported as not found. */
+  tenantId: string;
+  invitationId: string;
+};
+
+export type ResendInvitationInput = {
+  /** Tenant of the caller. An invitation of any other tenant is reported as not found. */
+  tenantId: string;
+  invitationId: string;
+  idempotencyKey: string;
+};
+
 @Component()
 export class InvitationManager {
   constructor(
@@ -416,11 +429,12 @@ export class InvitationManager {
     return declined;
   }
 
-  async revokeInvitation(invitationId: string): Promise<Invitation> {
-    const invitation = await this.store.findById(invitationId);
-    if (!invitation) {
-      throw new InvitationNotFoundProblem("");
-    }
+  async revokeInvitation(input: RevokeInvitationInput): Promise<Invitation> {
+    const { tenantId } = input;
+    const invitation = this.requireTenantInvitation(
+      tenantId,
+      await this.store.findById(input.invitationId),
+    );
 
     if (invitation.status === "accepted" || invitation.status === "expired") {
       throw new InvitationInvalidStatusProblem(invitation.id, invitation.status, "revoke");
@@ -435,17 +449,17 @@ export class InvitationManager {
     }
 
     const revoked = await this.store.compareAndSetStatus(
-      invitation.tenantId,
+      tenantId,
       invitation.id,
       "pending",
       "revoked",
       { revokedAt: new Date(await InvitationStore.currentTimeMillis(this.store)) },
     );
     if (!revoked) {
-      const current = await this.store.findById(invitation.id);
-      if (!current) {
-        throw new InvitationNotFoundProblem("");
-      }
+      const current = this.requireTenantInvitation(
+        tenantId,
+        await this.store.findById(invitation.id),
+      );
       if (current.status === "revoked") {
         return current;
       }
@@ -465,24 +479,25 @@ export class InvitationManager {
     return revoked;
   }
 
-  async resendInvitation(invitationId: string, idempotencyKey: string): Promise<string> {
-    const invitation = await this.store.findById(invitationId);
-    if (!invitation) {
-      throw new InvitationNotFoundProblem("");
-    }
+  async resendInvitation(input: ResendInvitationInput): Promise<string> {
+    const { tenantId, idempotencyKey } = input;
+    const invitation = this.requireTenantInvitation(
+      tenantId,
+      await this.store.findById(input.invitationId),
+    );
 
     if (invitation.status === "accepted") {
       throw new InvitationInvalidStatusProblem(invitation.id, invitation.status, "resend");
     }
 
     if (invitation.status !== "expired") {
-      await this.revokeInvitation(invitation.id);
+      await this.revokeInvitation({ tenantId, invitationId: invitation.id });
     }
 
     if (invitation.type === "email") {
       const token = await this.createEmailInvitation({
         idempotencyKey,
-        tenantId: invitation.tenantId,
+        tenantId,
         inviterId: invitation.inviterId,
         email: invitation.email ?? "",
         role: invitation.role,
@@ -492,10 +507,21 @@ export class InvitationManager {
 
     return this.createLinkInvitation({
       idempotencyKey,
-      tenantId: invitation.tenantId,
+      tenantId,
       inviterId: invitation.inviterId,
       role: invitation.role,
     });
+  }
+
+  /**
+   * Another tenant's invitation is reported exactly like a missing one so that callers cannot
+   * learn which IDs exist outside their tenant.
+   */
+  private requireTenantInvitation(tenantId: string, invitation: Invitation | null): Invitation {
+    if (!invitation || invitation.tenantId !== tenantId) {
+      throw new InvitationNotFoundProblem("");
+    }
+    return invitation;
   }
 
   private buildInvitation(input: {

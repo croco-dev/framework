@@ -454,7 +454,11 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       await manager.createLinkInvitation(input);
       const [invitation] = await store.findAllByTenant(input.tenantId);
       await expect(
-        manager.resendInvitation(invitation.id, input.idempotencyKey),
+        manager.resendInvitation({
+          tenantId: input.tenantId,
+          invitationId: invitation.id,
+          idempotencyKey: input.idempotencyKey,
+        }),
       ).rejects.toMatchObject({
         code: "INVITATION_CREATION_FAILED",
       });

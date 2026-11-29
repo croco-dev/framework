@@ -1206,7 +1206,10 @@ describe("InvitationManager", () => {
   it("should revoke invitation by id", async () => {
     await store.save(createInvitation("revoke-token", { id: "inv-revoke" }));
 
-    const revoked = await manager.revokeInvitation("inv-revoke");
+    const revoked = await manager.revokeInvitation({
+      tenantId: "tenant-1",
+      invitationId: "inv-revoke",
+    });
 
     expect(revoked.status).toBe("revoked");
     expect(revoked.revokedAt).not.toBeNull();
@@ -1237,7 +1240,9 @@ describe("InvitationManager", () => {
       return snapshot;
     });
 
-    await expect(manager.revokeInvitation(invitation.id)).rejects.toMatchObject({
+    await expect(
+      manager.revokeInvitation({ tenantId: invitation.tenantId, invitationId: invitation.id }),
+    ).rejects.toMatchObject({
       code: "INVITATION_INVALID_STATUS",
       extensions: {
         invitationId: invitation.id,
@@ -1264,7 +1269,10 @@ describe("InvitationManager", () => {
     const rawFindByTokenHash = store.findByTokenHash.bind(store);
     vi.spyOn(store, "findByTokenHash").mockImplementationOnce(async (tokenHash) => {
       const snapshot = await rawFindByTokenHash(tokenHash);
-      await manager.revokeInvitation(invitation.id);
+      await manager.revokeInvitation({
+        tenantId: invitation.tenantId,
+        invitationId: invitation.id,
+      });
       return snapshot;
     });
 
@@ -1298,7 +1306,9 @@ describe("InvitationManager", () => {
     });
     await store.save(declined);
 
-    await expect(manager.revokeInvitation(declined.id)).rejects.toMatchObject({
+    await expect(
+      manager.revokeInvitation({ tenantId: declined.tenantId, invitationId: declined.id }),
+    ).rejects.toMatchObject({
       code: "INVITATION_INVALID_STATUS",
       extensions: {
         invitationId: declined.id,
@@ -1317,7 +1327,13 @@ describe("InvitationManager", () => {
     });
     await store.save(declined);
 
-    await expect(manager.resendInvitation(declined.id, "resend-declined-1")).rejects.toMatchObject({
+    await expect(
+      manager.resendInvitation({
+        tenantId: declined.tenantId,
+        invitationId: declined.id,
+        idempotencyKey: "resend-declined-1",
+      }),
+    ).rejects.toMatchObject({
       code: "INVITATION_INVALID_STATUS",
       extensions: {
         invitationId: declined.id,
@@ -1339,7 +1355,13 @@ describe("InvitationManager", () => {
         return null;
       });
 
-    await expect(manager.resendInvitation(invitation.id, "resend-race-1")).rejects.toMatchObject({
+    await expect(
+      manager.resendInvitation({
+        tenantId: invitation.tenantId,
+        invitationId: invitation.id,
+        idempotencyKey: "resend-race-1",
+      }),
+    ).rejects.toMatchObject({
       code: "INVITATION_INVALID_STATUS",
       extensions: {
         invitationId: invitation.id,
@@ -1362,7 +1384,9 @@ describe("InvitationManager", () => {
     });
     await store.save(expired);
 
-    await expect(manager.revokeInvitation(expired.id)).rejects.toMatchObject({
+    await expect(
+      manager.revokeInvitation({ tenantId: expired.tenantId, invitationId: expired.id }),
+    ).rejects.toMatchObject({
       code: "INVITATION_INVALID_STATUS",
       extensions: {
         invitationId: expired.id,
@@ -1382,9 +1406,9 @@ describe("InvitationManager", () => {
     });
     await store.save(accepted);
 
-    await expect(manager.revokeInvitation(accepted.id)).rejects.toBeInstanceOf(
-      InvitationInvalidStatusProblem,
-    );
+    await expect(
+      manager.revokeInvitation({ tenantId: accepted.tenantId, invitationId: accepted.id }),
+    ).rejects.toBeInstanceOf(InvitationInvalidStatusProblem);
     expect(await store.findById(accepted.id)).toEqual(accepted);
     expect(publishNow).not.toHaveBeenCalled();
   });
@@ -1397,7 +1421,9 @@ describe("InvitationManager", () => {
     });
     await store.save(revoked);
 
-    await expect(manager.revokeInvitation(revoked.id)).resolves.toEqual(revoked);
+    await expect(
+      manager.revokeInvitation({ tenantId: revoked.tenantId, invitationId: revoked.id }),
+    ).resolves.toEqual(revoked);
     expect(await store.findById(revoked.id)).toEqual(revoked);
     expect(publishNow).not.toHaveBeenCalled();
   });
@@ -1405,7 +1431,11 @@ describe("InvitationManager", () => {
   it("should resend invitation by revoking old one and issuing a new token", async () => {
     await store.save(createInvitation("old-token", { id: "inv-old" }));
 
-    const newToken = await manager.resendInvitation("inv-old", "resend-old-1");
+    const newToken = await manager.resendInvitation({
+      tenantId: "tenant-1",
+      invitationId: "inv-old",
+      idempotencyKey: "resend-old-1",
+    });
     const oldInvitation = await store.findById("inv-old");
     const newInvitation = await store.findByTokenHash(hashToken(newToken));
 
@@ -1448,7 +1478,11 @@ describe("InvitationManager", () => {
     });
     await store.save(expired);
 
-    const token = await manager.resendInvitation(expired.id, "resend-expired-1");
+    const token = await manager.resendInvitation({
+      tenantId: expired.tenantId,
+      invitationId: expired.id,
+      idempotencyKey: "resend-expired-1",
+    });
     const replacement = await store.findByTokenHash(hashToken(token));
 
     expect(await store.findById(expired.id)).toEqual(expired);
@@ -1477,9 +1511,17 @@ describe("InvitationManager", () => {
     publishNow.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("publish failed"));
 
     await expect(
-      manager.resendInvitation("inv-old-link", "resend-old-link-1"),
+      manager.resendInvitation({
+        tenantId: "tenant-1",
+        invitationId: "inv-old-link",
+        idempotencyKey: "resend-old-link-1",
+      }),
     ).rejects.toBeInstanceOf(InvitationCreationFailedProblem);
-    const token = await manager.resendInvitation("inv-old-link", "resend-old-link-1");
+    const token = await manager.resendInvitation({
+      tenantId: "tenant-1",
+      invitationId: "inv-old-link",
+      idempotencyKey: "resend-old-link-1",
+    });
 
     const invitations = await store.findAllByTenant("tenant-1");
     expect(invitations).toHaveLength(2);
@@ -1502,7 +1544,117 @@ describe("InvitationManager", () => {
     );
 
     await expect(
-      manager.resendInvitation("inv-accepted", "resend-accepted-1"),
+      manager.resendInvitation({
+        tenantId: "tenant-1",
+        invitationId: "inv-accepted",
+        idempotencyKey: "resend-accepted-1",
+      }),
     ).rejects.toBeInstanceOf(InvitationInvalidStatusProblem);
+  });
+
+  describe("tenant scoping of revoke and resend", () => {
+    const rejectionOf = (operation: Promise<unknown>): Promise<unknown> =>
+      operation.then(
+        () => {
+          throw new Error("Expected the operation to be rejected");
+        },
+        (error: unknown) => error,
+      );
+
+    const missingInvitationProblem = async (): Promise<unknown> => {
+      const problem = await rejectionOf(
+        manager.revokeInvitation({ tenantId: "tenant-2", invitationId: "inv-missing" }),
+      );
+      expect(problem).toBeInstanceOf(InvitationNotFoundProblem);
+      return problem;
+    };
+
+    const serialized = (problem: unknown) => {
+      if (!(problem instanceof InvitationNotFoundProblem)) {
+        throw problem;
+      }
+      return { json: problem.toJSON(), message: problem.message, extensions: problem.extensions };
+    };
+
+    it.each([
+      ["pending", {}],
+      ["revoked", { revokedAt: new Date("2026-01-01T00:00:00.000Z") }],
+      ["accepted", { acceptedAt: new Date("2026-01-01T00:00:00.000Z") }],
+      ["expired", { expiresAt: new Date("2026-01-01T00:00:00.000Z") }],
+      ["declined", {}],
+    ] as const)(
+      "reports a %s invitation of another tenant exactly like a missing one and leaves it unchanged",
+      async (status, overrides) => {
+        const invitation = createInvitation(`other-tenant-${status}-token`, {
+          id: `inv-other-tenant-${status}`,
+          type: "link",
+          email: null,
+          status,
+          ...overrides,
+        });
+        await store.save(invitation);
+        const expected = serialized(await missingInvitationProblem());
+
+        const revokeProblem = await rejectionOf(
+          manager.revokeInvitation({ tenantId: "tenant-2", invitationId: invitation.id }),
+        );
+        const resendProblem = await rejectionOf(
+          manager.resendInvitation({
+            tenantId: "tenant-2",
+            invitationId: invitation.id,
+            idempotencyKey: `resend-other-tenant-${status}`,
+          }),
+        );
+
+        expect(serialized(revokeProblem)).toEqual(expected);
+        expect(serialized(resendProblem)).toEqual(expected);
+        expect(await store.findById(invitation.id)).toEqual(invitation);
+        expect(await store.findAllByTenant("tenant-1")).toEqual([invitation]);
+        expect(await store.findAllByTenant("tenant-2")).toEqual([]);
+        expect(publishNow).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+        expect(addMember).not.toHaveBeenCalled();
+      },
+    );
+
+    it("rejects another tenant reusing a completed resend key for the original or the replacement", async () => {
+      const original = createInvitation("tenant-resend-token", {
+        id: "inv-tenant-resend",
+        type: "link",
+        email: null,
+      });
+      await store.save(original);
+      const idempotencyKey = "resend-tenant-scoped-1";
+      const token = await manager.resendInvitation({
+        tenantId: original.tenantId,
+        invitationId: original.id,
+        idempotencyKey,
+      });
+      const replacement = await store.findByTokenHash(hashToken(token));
+      if (replacement === null) {
+        throw new Error("Resent invitation was not created");
+      }
+      const tenantInvitations = await store.findAllByTenant("tenant-1");
+      const publishedEvents = publishNow.mock.calls.length;
+      const expected = serialized(await missingInvitationProblem());
+
+      for (const invitationId of [original.id, replacement.id]) {
+        const problem = await rejectionOf(
+          manager.resendInvitation({ tenantId: "tenant-2", invitationId, idempotencyKey }),
+        );
+        expect(serialized(problem)).toEqual(expected);
+      }
+
+      expect(await store.findAllByTenant("tenant-1")).toEqual(tenantInvitations);
+      expect(await store.findAllByTenant("tenant-2")).toEqual([]);
+      expect(publishNow).toHaveBeenCalledTimes(publishedEvents);
+      await expect(
+        manager.resendInvitation({
+          tenantId: original.tenantId,
+          invitationId: original.id,
+          idempotencyKey,
+        }),
+      ).resolves.toBe(token);
+    });
   });
 });

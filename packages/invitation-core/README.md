@@ -40,6 +40,14 @@ const linkToken = await manager.createLinkInvitation({
 });
 
 await manager.acceptInvitation({ token, userId: "user-2", email: "new-user@example.com" });
+
+// Pass the tenant of the authenticated caller, not a tenant read from the invitation.
+await manager.revokeInvitation({ tenantId: "tenant-123", invitationId });
+const resentToken = await manager.resendInvitation({
+  tenantId: "tenant-123",
+  invitationId,
+  idempotencyKey: `resend:${invitationId}`,
+});
 ```
 
 ```ts
@@ -80,7 +88,8 @@ await domainPolicyManager.tryAutoJoin("tenant-123", "user-3", "user@acme.com");
 
 ### 주요 타입
 
-- `CreateEmailInvitationInput`, `CreateLinkInvitationInput`, `AcceptInvitationInput`
+- `CreateEmailInvitationInput`, `CreateLinkInvitationInput`, `AcceptInvitationInput`, `RevokeInvitationInput`,
+  `ResendInvitationInput`
 - `Invitation`, `InvitationCreateInput`, `InvitationStatus`, `InvitationType`
 - `BatchInviteOptions`, `BatchInviteResult`, `RateLimitConfig`, `DomainPolicy`
 
@@ -94,8 +103,11 @@ await domainPolicyManager.tryAutoJoin("tenant-123", "user-3", "user@acme.com");
 - 이메일과 링크 초대는 필요한 전달이 완료되기 전까지 `creating` 상태이며, 성공한 뒤에만 수락 가능한
   `pending` 상태가 됩니다.
 - 같은 초대 생성 재시도는 같은 `idempotencyKey`를 사용해야 동일 토큰과 전달 의도를 재생합니다.
-- 초대 재전송도 `resendInvitation(invitationId, idempotencyKey)`에 같은 명령 키를 다시 전달해야 실패한
-  링크 생성 단계를 이어갑니다.
+- 초대 재전송도 `resendInvitation({ tenantId, invitationId, idempotencyKey })`에 같은 명령 키를 다시 전달해야
+  실패한 링크 생성 단계를 이어갑니다.
+- `revokeInvitation`과 `resendInvitation`은 호출자의 `tenantId`를 필수로 받습니다. 다른 테넌트의 초대 ID는 존재하지
+  않는 초대와 같은 `INVITATION_NOT_FOUND`로 거부하고 초대를 바꾸지 않으므로, 응답으로 다른 테넌트에 그 ID가 있는지
+  구분할 수 없습니다.
 - 이메일 초대는 토큰을 해시해 저장하고, 링크 초대는 이메일 없이 공유할 수 있습니다.
 - `expiresInDays`는 0보다 큰 정수 일수만 허용합니다. 0, 음수, 소수, `NaN`, 무한대 및 유효한 날짜를
   만들 수 없는 큰 값은 토큰 생성이나 저장 전에 거부됩니다.

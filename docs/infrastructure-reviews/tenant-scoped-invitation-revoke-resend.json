@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "invitation-core",
+      "classification": "pure-contract",
+      "reason": "revokeInvitation and resendInvitation take the caller's tenant as a required input, compare it with the stored invitation before any status branch, and report an invitation of another tenant as INVITATION_NOT_FOUND. The tenant-scoped status update and the replacement creation use the caller's tenant. Only domain logic in InvitationManager and its exported input types change; the InvitationStore contract, Host APIs, storage and lifecycle are unchanged.",
+      "files": {
+        "packages/invitation-core/src/index.ts": "ec9d5462347489c0941a89fa3c479640e359a7950d9bbf4e77bc4ed311cddd12",
+        "packages/invitation-core/src/libs/InvitationManager.ts": "997102e47d015e74082cac0194915275beab4ba47843ebc12f06f94e34bb535a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison is domain logic over values returned by the existing InvitationStore contract and needs no Node Host API, storage, or lifecycle integration.",
+          "providers": ["@croco/invitation-core:InvitationStore"],
+          "constraints": [],
+          "references": [
+            "packages/invitation-core/src/libs/InvitationManager.ts",
+            "packages/invitation-core/src/libs/InvitationStore.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison is domain logic over values returned by the existing InvitationStore contract and needs no Lambda Host API, storage, or invocation lifecycle integration.",
+          "providers": ["@croco/invitation-core:InvitationStore"],
+          "constraints": [],
+          "references": [
+            "packages/invitation-core/src/libs/InvitationManager.ts",
+            "packages/invitation-core/src/libs/InvitationStore.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison adds no import and uses only string comparison over values returned by the existing InvitationStore contract, so it needs no Workers binding, storage, or lifecycle integration.",
+          "providers": ["@croco/invitation-core:InvitationStore"],
+          "constraints": [],
+          "references": [
+            "packages/invitation-core/src/libs/InvitationManager.ts",
+            "packages/invitation-core/src/libs/InvitationStore.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

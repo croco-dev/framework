@@ -228,7 +228,7 @@ describe("RateLimitedInvitationService", () => {
     const issued = await service.batchInvite("tenant-1", emails, options);
     expect(issued.successful).toHaveLength(1);
     const [invitation] = await store.findAllByTenant("tenant-1");
-    await manager.revokeInvitation(invitation.id);
+    await manager.revokeInvitation({ tenantId: "tenant-1", invitationId: invitation.id });
 
     await expect(service.batchInvite("tenant-1", emails, options)).resolves.toEqual(issued);
     expect(await store.findById(invitation.id)).toMatchObject({ status: "revoked" });
@@ -271,7 +271,11 @@ describe("RateLimitedInvitationService", () => {
       if (!current) {
         throw new Error("Replacement invitation is missing");
       }
-      const ordinary = await manager.resendInvitation(current.id, current.id);
+      const ordinary = await manager.resendInvitation({
+        tenantId: current.tenantId,
+        invitationId: current.id,
+        idempotencyKey: current.id,
+      });
       expect(ordinary).not.toBe(replacement);
       expect(payloads.size).toBe(3);
     } finally {
