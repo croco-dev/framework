@@ -438,6 +438,12 @@ process.once("SIGINT", () => void shutdown("SIGINT"));
   clustering, zero-downtime deploys, TLS termination, or load balancing by itself. `app.listen()`
   remains a compatibility convenience on the HTTP transport.
 - Use provider-backed stores for any state that must survive a process restart.
+- Behind a load balancer or reverse proxy, the socket peer is the proxy, so the default rate-limit
+  identity groups every client under the proxy address. Pass
+  `createRuntimeAwareRateLimitClientIdentityPolicy({ trustedProxyHeaders: ["x-forwarded-for"], trustedProxyHops })`
+  as `clientIdentity`, with `trustedProxyHops` set to the number of proxies that append to
+  `x-forwarded-for` (default `1`; use `2` for a CDN in front of a load balancer). The policy reads
+  the entry that many positions from the right and ignores client-supplied entries to its left.
 
 ## Validation checklist
 

@@ -14,6 +14,7 @@ import type {
 import {
   createRateLimitMiddleware,
   RATE_LIMIT_CLIENT_IDENTITY_CONTEXT_KEY,
+  RateLimitPolicyProblem,
   RateLimitRefundUnsupportedProblem,
 } from "@croco/ratelimit-core";
 import type { CrocoHttpContext, MiddlewareFunction } from "../types";
@@ -251,9 +252,23 @@ export function createRateLimitMiddlewareFactory(options: RateLimitMiddlewareFac
 export function createRuntimeAwareRateLimitClientIdentityPolicy(
   options: {
     trustedProxyHeaders?: readonly TrustedRateLimitProxyHeader[];
+    /**
+     * Number of trusted proxies that append to `x-forwarded-for`. The client address is the entry this many
+     * positions from the right; entries further left are client-supplied and ignored. Defaults to `1`
+     * (a single load balancer or reverse proxy). Use `2` behind a CDN in front of a load balancer.
+     */
+    trustedProxyHops?: number;
   } = {},
 ): RateLimitClientIdentityPolicy {
   const trustedProxyHeaders = options.trustedProxyHeaders ?? [];
+  const trustedProxyHops = options.trustedProxyHops ?? 1;
+  if (!Number.isSafeInteger(trustedProxyHops) || trustedProxyHops < 1) {
+    throw new RateLimitPolicyProblem(
+      "trustedProxyHops",
+      trustedProxyHops,
+      "must be a positive safe integer",
+    );
+  }
 
   return (ctx) => {
     const runtime = FrameworkContext.getRuntimeContext();
@@ -285,7 +300,7 @@ export function createRuntimeAwareRateLimitClientIdentityPolicy(
     }
 
     for (const header of trustedProxyHeaders) {
-      const sourceIp = readTrustedProxyHeader(ctx, header);
+      const sourceIp = readTrustedProxyHeader(ctx, header, trustedProxyHops);
       if (sourceIp) {
         return createClientIdentity(
           sourceIp,
@@ -368,16 +383,66 @@ function getNodeSocketRemoteAddress(ctx: CrocoHttpContext): string | undefined {
 function readTrustedProxyHeader(
   ctx: CrocoHttpContext,
   header: TrustedRateLimitProxyHeader,
+  trustedProxyHops: number,
 ): string | undefined {
   const value = readHeader(ctx, header);
   if (!value || header !== "x-forwarded-for") {
     return value;
   }
 
-  return value
-    .split(",")
-    .map((candidate) => candidate.trim())
-    .find((candidate) => candidate.length > 0);
+  return resolveForwardedIp(value, trustedProxyHops);
+}
+
+// Proxies append the peer they received the request from, so only the rightmost `trustedProxyHops`
+// entries were written by trusted infrastructure. Any malformed entry or a chain shorter than the hop
+// count means the header cannot be trusted at all.
+function resolveForwardedIp(forwardedFor: string, trustedProxyHops: number): string | undefined {
+  const forwardedAddresses = forwardedFor.split(",").map((candidate) => candidate.trim());
+  if (forwardedAddresses.some((candidate) => candidate.length === 0)) {
+    return undefined;
+  }
+
+  const selectedIndex = forwardedAddresses.length - trustedProxyHops;
+  if (selectedIndex < 0) {
+    return undefined;
+  }
+
+  const trustedBoundary = forwardedAddresses.slice(selectedIndex).map(normalizeIpAddress);
+  if (trustedBoundary.some((candidate) => candidate === undefined)) {
+    return undefined;
+  }
+
+  return trustedBoundary[0];
+}
+
+function normalizeIpAddress(value: string): string | undefined {
+  const candidate = value.trim();
+  if (!candidate) {
+    return undefined;
+  }
+
+  if (!candidate.includes(":")) {
+    const octets = candidate.split(".");
+    if (octets.length !== 4) {
+      return undefined;
+    }
+
+    const isValidIpv4 = octets.every(
+      (octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255,
+    );
+    return isValidIpv4 ? candidate : undefined;
+  }
+
+  if (!/^[0-9a-fA-F:.]+$/.test(candidate)) {
+    return undefined;
+  }
+
+  try {
+    const hostname = new URL(`http://[${candidate}]/`).hostname;
+    return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function readHeader(

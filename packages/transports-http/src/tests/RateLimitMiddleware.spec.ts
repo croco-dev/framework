@@ -12,6 +12,7 @@ import {
   createTokenBucketPolicy,
   RATE_LIMIT_CLIENT_IDENTITY_CONTEXT_KEY,
   RateLimitExceededProblem,
+  RateLimitPolicyProblem,
   RateLimitRefundUnsupportedProblem,
   RateLimiter,
   RateLimitKeyBuilder,
@@ -447,7 +448,7 @@ describe("RateLimitMiddleware", () => {
       });
     });
 
-    it("should use configured proxy header precedence and parse the first forwarded address", async () => {
+    it("should use the first configured proxy header that yields a client address", async () => {
       const middleware = rateLimitHttpMiddleware({
         rateLimiter,
         policy: createSlidingWindowPolicy("trusted-proxy-client-ip", 10, 60000),
@@ -474,6 +475,179 @@ describe("RateLimitMiddleware", () => {
         header: "x-real-ip",
       });
     });
+
+    it.each([
+      { trustedProxyHops: 1, appendedByProxies: "198.51.100.7" },
+      { trustedProxyHops: 2, appendedByProxies: "198.51.100.7, 192.0.2.10" },
+    ])(
+      "should keep one quota per client when the client prepends forwarded addresses ($trustedProxyHops hops)",
+      async ({ trustedProxyHops, appendedByProxies }) => {
+        const recordEvent = vi.fn();
+        const middleware = rateLimitHttpMiddleware({
+          rateLimiter,
+          policy: createSlidingWindowPolicy(`forwarded-hops-${trustedProxyHops}`, 1, 60000),
+          clientIdentity: createRuntimeAwareRateLimitClientIdentityPolicy({
+            trustedProxyHeaders: ["x-forwarded-for"],
+            trustedProxyHops,
+          }),
+        });
+        const clientSupplied = ["203.0.113.1", "not-an-ip", "10.0.0.1, 10.0.0.2"];
+        const contexts = clientSupplied.map(
+          (prefix) =>
+            createRateLimitTestContext({
+              requestHeaders: { "x-forwarded-for": `${prefix}, ${appendedByProxies}` },
+            }).ctx,
+        );
+        const outcomes: string[] = [];
+
+        await FrameworkContext.run(
+          {
+            requestId: `forwarded-hops-${trustedProxyHops}`,
+            runtime: { platform: "node" } as RuntimeContext,
+            runtimeInspector: { recordEvent },
+          },
+          async () => {
+            for (const ctx of contexts) {
+              try {
+                await middleware(ctx, async () => {});
+                outcomes.push("allowed");
+              } catch (error) {
+                expect(error).toBeInstanceOf(RateLimitExceededProblem);
+                outcomes.push("limited");
+              }
+            }
+          },
+        );
+
+        expect(outcomes).toEqual(["allowed", "limited", "limited"]);
+        for (const ctx of contexts) {
+          expect(ctx.get<string>("rateLimitKey")).toBe(
+            `rl2:[["policy","forwarded-hops-${trustedProxyHops}"],["ip","198.51.100.7"]]`,
+          );
+          expect(ctx.get<string>("clientIp")).toBe("198.51.100.7");
+          expect(ctx.get<string>("ip")).toBe("198.51.100.7");
+        }
+        expect(recordEvent).toHaveBeenCalledTimes(3);
+        expect(recordEvent).toHaveBeenCalledWith({
+          kind: "rate-limit.client-identity",
+          outcome: "succeeded",
+          details: {
+            runtime: "node",
+            source: "trusted-proxy-header.x-forwarded-for",
+            trusted: true,
+            header: "x-forwarded-for",
+            value: "198.51.100.7",
+          },
+        });
+      },
+    );
+
+    it.each([
+      { forwardedFor: " 2001:DB8::1 ", expected: "2001:db8::1" },
+      { forwardedFor: "203.0.113.9,2001:0db8:0000::0001", expected: "2001:db8::1" },
+      { forwardedFor: "203.0.113.9 ,  198.51.100.8  ", expected: "198.51.100.8" },
+      { forwardedFor: "::ffff:192.0.2.1", expected: "::ffff:c000:201" },
+    ])(
+      "should normalize the selected forwarded address $forwardedFor",
+      async ({ forwardedFor, expected }) => {
+        const middleware = rateLimitHttpMiddleware({
+          rateLimiter,
+          policy: createSlidingWindowPolicy("forwarded-normalized", 10, 60000),
+          clientIdentity: createRuntimeAwareRateLimitClientIdentityPolicy({
+            trustedProxyHeaders: ["x-forwarded-for"],
+          }),
+        });
+        const { ctx } = createRateLimitTestContext({
+          requestHeaders: { "x-forwarded-for": forwardedFor },
+        });
+
+        await middleware(ctx, async () => {});
+
+        expect(ctx.get(RATE_LIMIT_CLIENT_IDENTITY_CONTEXT_KEY)).toMatchObject({
+          value: expected,
+          source: "trusted-proxy-header.x-forwarded-for",
+        });
+      },
+    );
+
+    it.each([
+      { case: "an empty entry", forwardedFor: "203.0.113.1, , 198.51.100.7", trustedProxyHops: 1 },
+      { case: "fewer entries than hops", forwardedFor: "198.51.100.7", trustedProxyHops: 2 },
+      {
+        case: "a non-address inside the trusted hops",
+        forwardedFor: "198.51.100.7, proxy.internal",
+        trustedProxyHops: 2,
+      },
+      { case: "an address with a port", forwardedFor: "198.51.100.7:443", trustedProxyHops: 1 },
+    ])(
+      "should still limit requests under the fallback identity when x-forwarded-for has $case",
+      async ({ forwardedFor, trustedProxyHops }) => {
+        const middleware = rateLimitHttpMiddleware({
+          rateLimiter,
+          policy: createSlidingWindowPolicy("forwarded-untrusted", 1, 60000),
+          clientIdentity: createRuntimeAwareRateLimitClientIdentityPolicy({
+            trustedProxyHeaders: ["x-forwarded-for"],
+            trustedProxyHops,
+          }),
+        });
+        const first = createRateLimitTestContext({
+          requestHeaders: { "x-forwarded-for": forwardedFor },
+        }).ctx;
+        const second = createRateLimitTestContext({
+          requestHeaders: { "x-forwarded-for": forwardedFor },
+        }).ctx;
+
+        await middleware(first, async () => {});
+        await expect(middleware(second, async () => {})).rejects.toBeInstanceOf(
+          RateLimitExceededProblem,
+        );
+
+        expect(first.get(RATE_LIMIT_CLIENT_IDENTITY_CONTEXT_KEY)).toMatchObject({
+          value: "unknown",
+          source: "unknown",
+          trusted: false,
+        });
+        expect(second.get<string>("rateLimitKey")).toBe(
+          'rl2:[["policy","forwarded-untrusted"],["ip","unknown"]]',
+        );
+      },
+    );
+
+    it("should fall through to the next configured header when x-forwarded-for is untrusted", async () => {
+      const middleware = rateLimitHttpMiddleware({
+        rateLimiter,
+        policy: createSlidingWindowPolicy("forwarded-next-header", 10, 60000),
+        clientIdentity: createRuntimeAwareRateLimitClientIdentityPolicy({
+          trustedProxyHeaders: ["x-forwarded-for", "x-real-ip"],
+          trustedProxyHops: 2,
+        }),
+      });
+      const { ctx } = createRateLimitTestContext({
+        requestHeaders: {
+          "x-forwarded-for": "198.51.100.7",
+          "x-real-ip": "203.0.113.15",
+        },
+      });
+
+      await middleware(ctx, async () => {});
+
+      expect(ctx.get(RATE_LIMIT_CLIENT_IDENTITY_CONTEXT_KEY)).toMatchObject({
+        value: "203.0.113.15",
+        source: "trusted-proxy-header.x-real-ip",
+      });
+    });
+
+    it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      "should reject trustedProxyHops %s when the policy is created",
+      (trustedProxyHops) => {
+        expect(() =>
+          createRuntimeAwareRateLimitClientIdentityPolicy({
+            trustedProxyHeaders: ["x-forwarded-for"],
+            trustedProxyHops,
+          }),
+        ).toThrowError(RateLimitPolicyProblem);
+      },
+    );
 
     it("should record the selected identity source in runtime diagnostics", async () => {
       const recordEvent = vi.fn();
@@ -863,7 +1037,7 @@ describe("RateLimitMiddleware", () => {
       await factory()(ctx, async () => {});
 
       expect(ctx.get<string>("rateLimitKey")).toBe(
-        'rl2:[["policy","factory-client-identity"],["ip","203.0.113.16"]]',
+        'rl2:[["policy","factory-client-identity"],["ip","198.51.100.1"]]',
       );
     });
   });
@@ -921,10 +1095,33 @@ describe("RateLimitMiddleware", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(response.headers.get("x-client-identity")).toBe("203.0.113.5");
+      expect(response.headers.get("x-client-identity")).toBe("198.51.100.3");
       expect(response.headers.get("x-client-identity-source")).toBe(
         "trusted-proxy-header.x-forwarded-for",
       );
+    });
+
+    it("should fall back to the Node socket peer when x-forwarded-for has fewer entries than hops", async () => {
+      const handler = createNodeRateLimitApp(
+        createRuntimeAwareRateLimitClientIdentityPolicy({
+          trustedProxyHeaders: ["x-forwarded-for"],
+          trustedProxyHops: 2,
+        }),
+      ).nodeHandler();
+      const request = (forwardedFor: string) =>
+        new Request("http://localhost/limited/resource", {
+          headers: { "x-forwarded-for": forwardedFor },
+        });
+
+      const first = await handler(request("203.0.113.5"), nodeEnv("192.0.2.4"));
+      const second = await handler(request("203.0.113.6"), nodeEnv("192.0.2.4"));
+
+      expect(first.status).toBe(200);
+      expect(first.headers.get("x-client-identity")).toBe("192.0.2.4");
+      expect(first.headers.get("x-client-identity-source")).toBe(
+        "runtime.node.socket.remoteAddress",
+      );
+      expect(second.status).toBe(429);
     });
 
     it("should apply rate limiting to all requests", async () => {
