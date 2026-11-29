@@ -30,6 +30,10 @@ describe("migrate command", () => {
   it.each([
     ["separated cwd", ["--cwd", "workspace", "migrate", "status", "--help"]],
     ["equals-form cwd", ["--cwd=workspace", "migrate", "status", "--help"]],
+    [
+      "directory and table named for another command",
+      ["--dir", "contracts", "--table", "diff", "migrate", "status", "--help"],
+    ],
   ] as const)("should render migrate status help with a %s", async (_name, argv) => {
     const stdout: string[] = [];
     const stderr: string[] = [];

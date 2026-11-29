@@ -15,6 +15,14 @@ describe("removed desktop command", () => {
       "check with an equals-form root cwd",
       ["--cwd=workspace target", "desktop", "check", "--config=croco.desktop.ts"],
     ],
+    [
+      "check with cwd values named contracts and diff",
+      ["--cwd", "contracts", "--cwd", "diff", "desktop", "check"],
+    ],
+    [
+      "check with cwd values named migrate and status",
+      ["--cwd", "migrate", "--cwd", "status", "desktop", "check"],
+    ],
   ] as const)("rejects the former desktop %s command", async (_name, argv) => {
     const stdout: string[] = [];
     const stderr: string[] = [];

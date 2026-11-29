@@ -595,6 +595,10 @@ describe("diCheck", () => {
     ["equals", ["--cwd=app", "di", "check"]],
     ["DI parent cwd", ["--cwd=other", "di", "--cwd", "app", "check"]],
     ["leaf cwd", ["--cwd=other", "di", "--cwd=also-other", "check", "--cwd=app"]],
+    [
+      "cwd values named contracts and diff",
+      ["--cwd", "contracts", "--cwd", "diff", "di", "check", "--cwd=app"],
+    ],
     ["root separator", ["--", "di", "check", "--cwd", "app"]],
     ["DI separator", ["di", "--", "check", "--cwd", "app"]],
   ])("uses the selected cwd with %s", async (_name, args) => {
@@ -763,6 +767,20 @@ describe("diCheck", () => {
 
     expect(result).toEqual({ exitCode: 1 });
     expect(stderr).toEqual([expect.stringContaining("Missing working directory.")]);
+  });
+
+  it("rejects a misplaced DI output flag when option values match other commands", async () => {
+    const stderr: string[] = [];
+    const result = await runCroco(
+      ["--cwd", "contracts", "--out", "diff", "di", "check", "--help"],
+      {
+        stdout: () => {},
+        stderr: (message) => stderr.push(message),
+      },
+    );
+
+    expect(result).toEqual({ exitCode: 1 });
+    expect(stderr).toContain("Pass --out after 'di check'.");
   });
 
   it.each([["--cwd"], ["--cwd="]])("rejects a missing cwd value with %s", async (cwdFlag) => {

@@ -14,8 +14,9 @@ import {
   type ContractGraphSnapshot,
 } from "@croco/protocols-core";
 import { CliError } from "../libs/CliError.js";
-import { GLOBAL_OPTIONS } from "./options.js";
+import { CONTRACTS_DIFF_OPTIONS } from "./options.js";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
+import { parseContractCommandArgs } from "./contractCommandArgs.js";
 
 export type ContractsDiffIo = {
   readonly stdout: (message: string) => void;
@@ -32,6 +33,7 @@ type ContractGraphLoader = (
 ) => Promise<ContractGraph>;
 
 type ContractsDiffOptions = {
+  readonly cwd: string | null;
   readonly baseline: string;
   readonly controllers: string | null;
   readonly currentSnapshot: string | null;
@@ -63,35 +65,11 @@ export const contractsDiff = defineCommand({
     description: "Compare a ContractGraph baseline with a current snapshot or controller metadata",
   },
   args: {
-    ...GLOBAL_OPTIONS,
-    baseline: {
-      type: "string",
-      description: "Stable ContractGraph snapshot JSON to compare against",
-    },
-    "current-snapshot": {
-      type: "string",
-      description: "Current snapshot input; mutually exclusive with controller input",
-    },
-    controllers: {
-      type: "string",
-      description: "Current controller glob; mutually exclusive with --current-snapshot",
-    },
+    ...CONTRACTS_DIFF_OPTIONS,
     controllerGlob: {
       type: "positional",
       required: false,
       description: "Positional alternative to --controllers",
-    },
-    json: {
-      type: "boolean",
-      description: "Print a machine-readable diff report",
-    },
-    out: {
-      type: "string",
-      description: "Write the diff report JSON to a file",
-    },
-    "strict-schemas": {
-      type: "boolean",
-      description: "Require response, body, and named parameter schemas in controller mode",
     },
   },
   async run({ rawArgs }) {
@@ -108,10 +86,6 @@ export async function runContractsDiff(
 ): Promise<number> {
   const parsed = parseContractsDiffArgs(args);
   const io = { ...createDefaultIo(), ...options.io };
-  const cwd = getFlagValue(args, "--cwd");
-  if (cwd) {
-    io.cwd = resolvePath(cwd, io.cwd);
-  }
 
   if (parsed.kind === "help") {
     printContractsDiffHelp(io);
@@ -122,6 +96,10 @@ export async function runContractsDiff(
     io.stderr(parsed.message);
     printContractsDiffHelp(io);
     return 1;
+  }
+
+  if (parsed.options.cwd !== null) {
+    io.cwd = resolvePath(parsed.options.cwd, io.cwd);
   }
 
   const baseline = readSnapshot(parsed.options.baseline, io);
@@ -154,20 +132,15 @@ export function parseContractsDiffArgs(args: readonly string[]): ContractsDiffPa
     return { kind: "help" };
   }
 
-  if (
-    args.some((arg) => arg === "--cwd" || arg.startsWith("--cwd=")) &&
-    !getFlagValue(args, "--cwd")
-  ) {
-    return {
-      kind: "invalid",
-      message: "Missing working directory. Pass --cwd <path>.",
-    };
-  }
+  const parsed = parseContractCommandArgs(args, CONTRACTS_DIFF_OPTIONS);
+  if (parsed.kind === "invalid") return parsed;
 
-  const baseline = getFlagValue(args, "--baseline");
-  const controllers = getFlagValue(args, "--controllers") ?? getFirstPosition(args);
-  const currentSnapshot = getFlagValue(args, "--current-snapshot");
-  const out = getFlagValue(args, "--out");
+  const { paths, positionals, values } = parsed;
+  const baseline = paths.get("baseline");
+  const namedControllers = paths.get("controllers");
+  const controllers = namedControllers ?? positionals[0] ?? null;
+  const currentSnapshot = paths.get("current-snapshot") ?? null;
+  const out = paths.get("out") ?? null;
 
   if (!baseline) {
     return {
@@ -184,6 +157,11 @@ export function parseContractsDiffArgs(args: readonly string[]): ContractsDiffPa
     };
   }
 
+  const extra = positionals[namedControllers === undefined ? 1 : 0];
+  if (extra !== undefined) {
+    return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
+  }
+
   if (!controllers && !currentSnapshot) {
     return {
       kind: "invalid",
@@ -195,12 +173,13 @@ export function parseContractsDiffArgs(args: readonly string[]): ContractsDiffPa
   return {
     kind: "run",
     options: {
+      cwd: paths.get("cwd") ?? null,
       baseline,
       controllers,
       currentSnapshot,
       out,
-      json: args.includes("--json") || out !== null,
-      strictSchemas: args.includes("--strict-schemas"),
+      json: values["json"] === true || out !== null,
+      strictSchemas: values["strict-schemas"] === true,
     },
   };
 }
@@ -323,47 +302,4 @@ function writeOutputFile(path: string, content: string, io: ContractsDiffIo): vo
 
 function resolvePath(path: string, cwd: string): string {
   return resolve(cwd, path);
-}
-
-function getFlagValue(args: readonly string[], flag: string): string | null {
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg?.startsWith(`${flag}=`)) {
-      return arg.slice(flag.length + 1) || null;
-    }
-    if (arg === flag) {
-      const value = args[index + 1];
-      return value && !value.startsWith("--") ? value : null;
-    }
-  }
-  return null;
-}
-
-function getFirstPosition(args: readonly string[]): string | null {
-  const valueFlags = new Set([
-    "--baseline",
-    "--controllers",
-    "--current-snapshot",
-    "--out",
-    "--cwd",
-  ]);
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-
-    if (!arg) {
-      continue;
-    }
-
-    if (valueFlags.has(arg)) {
-      index += 1;
-      continue;
-    }
-
-    if (!arg.startsWith("-")) {
-      return arg;
-    }
-  }
-
-  return null;
 }

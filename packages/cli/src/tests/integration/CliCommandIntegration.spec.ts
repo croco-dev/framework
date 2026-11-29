@@ -703,6 +703,30 @@ process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(importMarker)
       `);
   }, 30_000);
 
+  it("rejects an invalid contract diff option before reading snapshots in the installed CLI", () => {
+    const harness = getHarness();
+    const output = join(harness.commandRoot, "invalid-contract-diff.json");
+    const result = runInstalledCommand(
+      harness,
+      "croco",
+      [
+        "contracts",
+        "diff",
+        "--baseline",
+        "missing-baseline.json",
+        "--controllers",
+        "missing-controller.ts",
+        "--out",
+        output,
+        "--strict-schema",
+      ],
+      harness.commandRoot,
+      1,
+    );
+    expect(result.stderr).toContain("Unknown option '--strict-schema'");
+    expect(existsSync(output)).toBe(false);
+  });
+
   it("generates relative controller and output paths under codegen --cwd", () => {
     const harness = getHarness();
     writeControllerFixtures(join(harness.consumerRoot, "cwd-fixtures"));
