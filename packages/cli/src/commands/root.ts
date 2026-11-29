@@ -7,6 +7,7 @@ import {
 } from "../libs/cliRuntime.js";
 import type { CrocoCommandDependencies, CrocoCommandRuntime } from "../libs/cliRuntime.js";
 import { getDelegatedCommandRuntimeOptions } from "../libs/delegatedCommand.js";
+import { parseContractCommandArgs } from "./contractCommandArgs.js";
 import { desktopRemoved, runDesktopRemoved } from "./desktopRemoved.js";
 import { doctor } from "./doctor.js";
 import {
@@ -15,7 +16,12 @@ import {
   migrateArgumentsAreValid,
   migrateOptionConsumesNextArgument,
 } from "./migrate.js";
-import { DI_CHECK_FILE_OPTIONS, GLOBAL_OPTIONS, isDiCheckOptionValue } from "./options.js";
+import {
+  CONTRACTS_DIFF_OPTIONS,
+  DI_CHECK_FILE_OPTIONS,
+  GLOBAL_OPTIONS,
+  isDiCheckOptionValue,
+} from "./options.js";
 
 type LoadedCommand = Awaited<Extract<SubCommandsDef[string], Promise<unknown>>>;
 type CommandLoader = () => Promise<LoadedCommand>;
@@ -40,7 +46,10 @@ export async function runCroco(
   if (rootCommandIndex !== undefined && argv[rootCommandIndex] === "desktop") {
     return runDesktopRemoved(runtime);
   }
-  const rawArgs = normalizeContractsDiffRootArgs(normalizeMigrateRootArgs(argv));
+  const migrateArgs = normalizeMigrateRootArgs(argv);
+  const diffArgs = normalizeContractsDiffRootArgs(migrateArgs);
+  const rawArgs = diffArgs?.args ?? migrateArgs;
+  const invalidPrefix = diffArgs?.invalidPrefix ?? false;
 
   try {
     const diIndex = findDiCheckCommandIndex(argv, "di", 0);
@@ -61,6 +70,10 @@ export async function runCroco(
       const helpArgs = helpCommandIndex === undefined ? [] : rawArgs.slice(helpCommandIndex);
       runtime.stdout(`${await renderHelpUsage(command, helpArgs)}\n`);
       return toRunResult(runtime.getExitCode());
+    }
+
+    if (invalidPrefix) {
+      throw createInvalidContractsDiffPrefixError();
     }
 
     if (rawArgs.length === 1 && rawArgs[0] === "--version") {
@@ -117,6 +130,15 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
           (arg, index) => index > dispatchIndex && !arg.startsWith("-"),
         );
         const childName = rawArgs[childIndex];
+        if (
+          childIndex > 1 &&
+          dispatchName === "contracts" &&
+          childName === "diff" &&
+          (normalizeContractsDiffPrefix(rawArgs.slice(0, dispatchIndex)) === null ||
+            normalizeContractsDiffPrefix(rawArgs.slice(dispatchIndex + 1, childIndex)) === null)
+        ) {
+          throw createInvalidContractsDiffPrefixError();
+        }
         if (
           childIndex > 1 &&
           ((dispatchName === "contracts" && childName === "check") ||
@@ -279,24 +301,44 @@ export function normalizeMigrateRootArgs(rawArgs: readonly string[]): string[] {
   return [...rawArgs];
 }
 
-function normalizeContractsDiffRootArgs(rawArgs: readonly string[]): string[] {
-  const rootIndex = findRootCommandIndex(rawArgs);
-  if (rootIndex === undefined || rawArgs[rootIndex] !== "contracts") {
-    return [...rawArgs];
+function normalizeContractsDiffRootArgs(rawArgs: readonly string[]): {
+  readonly args: string[];
+  readonly invalidPrefix: boolean;
+} | null {
+  const rootIndex = findRootCommandIndex(rawArgs, "contracts");
+  if (rootIndex === undefined) {
+    return null;
   }
   const parentArgs = rawArgs.slice(rootIndex + 1);
-  const childOffset = findRootCommandIndex(parentArgs);
-  if (childOffset === undefined || parentArgs[childOffset] !== "diff") {
-    return [...rawArgs];
+  const childOffset = findRootCommandIndex(parentArgs, "diff");
+  if (childOffset === undefined) {
+    return null;
   }
-  const childIndex = rootIndex + 1 + childOffset;
-  return [
-    "contracts",
-    "diff",
-    ...rawArgs.slice(0, rootIndex),
-    ...rawArgs.slice(rootIndex + 1, childIndex),
-    ...rawArgs.slice(childIndex + 1),
-  ];
+  const rootPrefix = rawArgs.slice(0, rootIndex);
+  const parentPrefix = parentArgs.slice(0, childOffset);
+  const normalizedRoot = normalizeContractsDiffPrefix(rootPrefix);
+  const normalizedParent = normalizeContractsDiffPrefix(parentPrefix);
+  return {
+    args: [
+      "contracts",
+      "diff",
+      ...(normalizedRoot ?? rootPrefix),
+      ...(normalizedParent ?? parentPrefix),
+      ...parentArgs.slice(childOffset + 1),
+    ],
+    invalidPrefix: normalizedRoot === null || normalizedParent === null,
+  };
+}
+
+function normalizeContractsDiffPrefix(args: readonly string[]): readonly string[] | null {
+  const parsed = parseContractCommandArgs(args, CONTRACTS_DIFF_OPTIONS);
+  if (parsed.kind === "invalid" || parsed.positionals.length > 0) return null;
+
+  return args.at(-1) === "--" ? args.slice(0, -1) : args;
+}
+
+function createInvalidContractsDiffPrefixError() {
+  return createCliError("Pass all arguments after 'contracts diff'.", "E_CONTRACTS_DIFF_ARGUMENTS");
 }
 
 function findRootMigrateIndex(rawArgs: readonly string[]): number | undefined {
@@ -331,7 +373,11 @@ function findDiCheckCommandIndex(
   return possibleCommand;
 }
 
-function findRootCommandIndex(rawArgs: readonly string[]): number | undefined {
+function findRootCommandIndex(
+  rawArgs: readonly string[],
+  expected?: "contracts" | "diff",
+): number | undefined {
+  let commandUsedAsCwd: number | undefined;
   for (let index = 0; index < rawArgs.length; index++) {
     const argument = rawArgs[index];
     if (argument === undefined) {
@@ -339,6 +385,9 @@ function findRootCommandIndex(rawArgs: readonly string[]): number | undefined {
     }
 
     if (argument === "--cwd") {
+      if (expected !== undefined && rawArgs[index + 1] === expected) {
+        commandUsedAsCwd ??= index + 1;
+      }
       index++;
       continue;
     }
@@ -347,10 +396,13 @@ function findRootCommandIndex(rawArgs: readonly string[]): number | undefined {
       continue;
     }
 
-    return index;
+    if (expected === undefined || argument === expected) return index;
+    const canRecoverCwdCommand =
+      expected === "contracts" ? argument === "diff" : argument !== "check";
+    return canRecoverCwdCommand ? commandUsedAsCwd : undefined;
   }
 
-  return undefined;
+  return commandUsedAsCwd;
 }
 
 function findMigrateSubcommandIndex(

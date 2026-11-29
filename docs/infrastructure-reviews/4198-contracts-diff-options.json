@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "Reject unknown or malformed contracts diff options before reading snapshots or loading controllers. Both contract commands share Node CLI option validation.",
+      "files": {
+        "packages/cli/src/commands/contractCommandArgs.ts": "45584a47eb7c3dce2acb3b430335648f4c7701a05d55a816b95f89c9b91d50e7",
+        "packages/cli/src/commands/contractsCheck.ts": "236731b1f0c2231fa4248c7479a758e5c0932c2c5f309db4e71eee34da91491d",
+        "packages/cli/src/commands/contractsDiff.ts": "91c7dbe1d0db3da7573d01746c19db59b505f21535e9546f0e7ad0aacd8604f1",
+        "packages/cli/src/commands/options.ts": "fc85f667df6aae45dbc1ee1a8b4d55d8a57019b617770aea9bd3f7324fc24b27",
+        "packages/cli/src/commands/root.ts": "16f1fc249abf0be1fc71649a34afbceec59faba6201fff81202b89bb76733588"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The Node CLI parses arguments outside the application Host. Option validation requires no Kubernetes capabilities, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/bin/croco.ts",
+            "packages/cli/src/commands/contractCommandArgs.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "CLI option validation runs outside Lambda invocations and does not use Lambda bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/bin/croco.ts",
+            "packages/cli/src/commands/contractCommandArgs.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "CLI option validation runs outside Workers and Container Hosts and does not use Cloudflare bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/bin/croco.ts",
+            "packages/cli/src/commands/contractCommandArgs.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

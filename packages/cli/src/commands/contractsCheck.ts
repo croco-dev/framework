@@ -1,6 +1,5 @@
 import { dirname, resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { parseArgs } from "node:util";
 import { defineCommand } from "citty";
 import {
   createContractGraphSnapshot,
@@ -11,6 +10,7 @@ import {
   type ContractGraph,
 } from "@croco/protocols-core";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
+import { parseContractCommandArgs } from "./contractCommandArgs.js";
 
 const CHECK_OPTIONS = {
   controllers: { type: "string", description: "Controller files to load" },
@@ -132,72 +132,35 @@ export function parseContractsCheckArgs(args: readonly string[]): ContractsCheck
     return { kind: "help" };
   }
 
-  try {
-    const { values, positionals, tokens } = parseArgs({
-      args: normalizeSeparatePathValues(args),
-      options: CHECK_OPTIONS,
-      allowPositionals: true,
-      strict: true,
-      tokens: true,
-    });
+  const parsed = parseContractCommandArgs(args, CHECK_OPTIONS);
+  if (parsed.kind === "invalid") return parsed;
 
-    // Validate every path option and keep the first value, as in the original parser.
-    let controllers: string | undefined;
-    let out: string | undefined;
-    for (const token of tokens) {
-      if (token.kind !== "option" || token.value === undefined) continue;
-      if (token.value === "") {
-        return { kind: "invalid", message: `Option ${token.rawName} requires a nonempty value.` };
-      }
-      if (token.name === "controllers") controllers ??= token.value;
-      if (token.name === "out") out ??= token.value;
-    }
+  const { paths, positionals, values } = parsed;
+  const namedControllers = paths.get("controllers");
+  const extra = positionals[namedControllers === undefined ? 1 : 0];
+  if (extra !== undefined) {
+    return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
+  }
 
-    const extra = positionals[controllers === undefined ? 1 : 0];
-    if (extra !== undefined) {
-      return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
-    }
-
-    controllers ??= positionals[0];
-    if (!controllers) {
-      return {
-        kind: "invalid",
-        message:
-          "Missing controller glob. Pass --controllers <glob> or a positional controller glob.",
-      };
-    }
-
-    return {
-      kind: "run",
-      options: {
-        controllers,
-        out: out ?? null,
-        json: values.json === true || out !== undefined,
-        strictSchemas: values["strict-schemas"] === true,
-      },
-    };
-  } catch (error) {
+  const controllers = namedControllers ?? positionals[0];
+  if (!controllers) {
     return {
       kind: "invalid",
-      message: error instanceof Error ? error.message : String(error),
+      message:
+        "Missing controller glob. Pass --controllers <glob> or a positional controller glob.",
     };
   }
-}
 
-function normalizeSeparatePathValues(args: readonly string[]): string[] {
-  const normalized = [...args];
-  for (let index = 0; index < normalized.length; index += 1) {
-    const flag = normalized[index];
-    if (flag === "--") break;
-    if (flag !== "--controllers" && flag !== "--out") continue;
-
-    // The original command accepts single-hyphen paths as separate values.
-    const value = normalized[index + 1];
-    if (value?.startsWith("-") && !value.startsWith("--")) {
-      normalized.splice(index, 2, `${flag}=${value}`);
-    }
-  }
-  return normalized;
+  const out = paths.get("out") ?? null;
+  return {
+    kind: "run",
+    options: {
+      controllers,
+      out,
+      json: values["json"] === true || out !== null,
+      strictSchemas: values["strict-schemas"] === true,
+    },
+  };
 }
 
 function printContractsCheckHelp(io: ContractsCheckIo): void {

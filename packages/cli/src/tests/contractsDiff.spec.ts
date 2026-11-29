@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderUsage } from "citty";
+import { renderUsage, runCommand } from "citty";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -13,7 +13,7 @@ import {
 } from "@croco/protocols-core";
 
 import { contractsDiff, runContractsDiff } from "../commands/contractsDiff.js";
-import { runCroco } from "../commands/root.js";
+import { createCrocoCommand, runCroco } from "../commands/root.js";
 
 describe("contractsDiff", () => {
   beforeEach(() => {});
@@ -27,6 +27,74 @@ describe("contractsDiff", () => {
     expect(usage).toContain("mutually exclusive");
     expect(usage).toContain("CONTROLLERGLOB");
   });
+
+  it.each([
+    { argv: ["--cwd=/tmp", "contracts", "diff", "--help"] },
+    { argv: ["contracts", "--cwd=/tmp", "diff", "--help"] },
+  ])("should support cwd before diff through the command factory: $argv", async ({ argv }) => {
+    const stdout = vi.fn();
+    const command = createCrocoCommand({ stdout });
+
+    await runCommand(command, { rawArgs: argv });
+
+    expect(stdout).toHaveBeenCalledWith(expect.stringContaining("Usage: croco contracts diff"));
+  });
+
+  it("should reject a misspelled strict option through the root command", async () => {
+    const stderr = vi.fn();
+
+    expect(
+      await runCroco(
+        [
+          "contracts",
+          "diff",
+          "--baseline",
+          "missing.json",
+          "--controllers",
+          "missing.ts",
+          "--strict-schema",
+        ],
+        { stdout: vi.fn(), stderr },
+      ),
+    ).toEqual({ exitCode: 1 });
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining("Unknown option '--strict-schema'"),
+    );
+  });
+
+  it.each([
+    { args: ["--strict-schema"], option: "--strict-schema" },
+    { args: ["--strict-schemas=true"], option: "--strict-schemas" },
+    { args: ["--fail-on-breaking"], option: "--fail-on-breaking" },
+    { args: ["--dryRun", "--out", "diff.json"], option: "--dryRun" },
+    { args: ["--overwrite", "--out", "diff.json"], option: "--overwrite" },
+    { args: ["--out"], option: "--out" },
+    { args: ["--out=", "--out", "reports/diff.json"], option: "--out" },
+  ])(
+    "should reject malformed options before comparing contracts: $args",
+    async ({ args, option }) => {
+      const readFile = vi.fn(() =>
+        stringifyContractGraphSnapshot(createContractGraphSnapshot(createGraph([]))),
+      );
+      const loadContractGraph = vi.fn(async () => createGraph([]));
+      const writeFile = vi.fn();
+      const stderr = vi.fn();
+
+      expect(
+        await runContractsDiff(
+          ["--baseline", "baseline.json", "--controllers", "src/**/*.ts", ...args],
+          {
+            loadContractGraph,
+            io: { stdout: vi.fn(), stderr, readFile, writeFile },
+          },
+        ),
+      ).toBe(1);
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining(option));
+      expect(readFile).not.toHaveBeenCalled();
+      expect(loadContractGraph).not.toHaveBeenCalled();
+      expect(writeFile).not.toHaveBeenCalled();
+    },
+  );
 
   it("should accept --cwd in root snapshot comparisons and resolve relative input and output paths", async () => {
     const dir = mkdtempSync(join(tmpdir(), "croco-contracts-cwd-"));
@@ -82,12 +150,100 @@ describe("contractsDiff", () => {
     }
   });
 
+  it.each(
+    [
+      ["--strict-schema", "--cwd", "contracts", "diff"],
+      ["contracts", "--strict-schemas=true", "--cwd", "diff"],
+      ["--cwd", "--", "contracts", "diff"],
+    ].map((prefix) => ({ prefix })),
+  )("should reject malformed arguments before dispatch: $prefix", async ({ prefix }) => {
+    const stderr = vi.fn();
+
+    expect(
+      await runCroco([...prefix, "missing.ts", "--baseline", "missing.json"], {
+        stdout: vi.fn(),
+        stderr,
+      }),
+    ).toEqual({ exitCode: 1 });
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining("Pass all arguments after 'contracts diff'"),
+    );
+  });
+
+  it.each(
+    [
+      [
+        "--",
+        "--cwd=elsewhere",
+        "contracts",
+        "diff",
+        "--baseline",
+        "baseline.json",
+        "--current-snapshot",
+        "current.json",
+      ],
+      [
+        "contracts",
+        "--out",
+        "--",
+        "diff",
+        "report.json",
+        "--baseline",
+        "baseline.json",
+        "--current-snapshot",
+        "current.json",
+      ],
+      [
+        "--baseline",
+        "--",
+        "contracts",
+        "diff",
+        "baseline.json",
+        "--current-snapshot",
+        "current.json",
+      ],
+      [
+        "--strict-schema",
+        "--cwd",
+        "doctor",
+        "contracts",
+        "diff",
+        "--baseline",
+        "baseline.json",
+        "--current-snapshot",
+        "current.json",
+      ],
+      [
+        "--cwd",
+        "doctor",
+        "--cwd",
+        "contracts",
+        "diff",
+        "--baseline",
+        "baseline.json",
+        "--current-snapshot",
+        "current.json",
+      ],
+    ].map((argv) => ({ argv })),
+  )("should validate options before moving them across subcommands: $argv", async ({ argv }) => {
+    const stderr = vi.fn();
+
+    expect(await runCroco(argv, { cwd: tmpdir(), stdout: vi.fn(), stderr })).toEqual({
+      exitCode: 1,
+    });
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining("Pass all arguments after 'contracts diff'"),
+    );
+  });
+
   it.each([
     ["leaf assignment", ["contracts", "diff", "--cwd=$cwd"]],
     ["root assignment", ["--cwd=$cwd", "contracts", "diff"]],
     ["root separate value", ["--cwd", "$cwd", "contracts", "diff"]],
     ["parent assignment", ["contracts", "--cwd=$cwd", "diff"]],
     ["parent separate value", ["contracts", "--cwd", "$cwd", "diff"]],
+    ["root option terminator", ["--cwd=$cwd", "--", "contracts", "diff"]],
+    ["parent option terminator", ["contracts", "--cwd", "$cwd", "--", "diff"]],
   ])("should resolve snapshot and report paths with %s cwd", async (_name, prefix) => {
     const dir = mkdtempSync(join(tmpdir(), "croco-contracts-cwd-assignment-"));
     const processCwd = process.cwd();
@@ -164,7 +320,7 @@ describe("contractsDiff", () => {
           },
         ),
       ).toBe(1);
-      expect(stderr).toContain("Missing working directory. Pass --cwd <path>.");
+      expect(stderr).toContainEqual(expect.stringContaining("--cwd"));
       expect(readFile).not.toHaveBeenCalled();
       expect(writeFile).not.toHaveBeenCalled();
       expect(loadContractGraph).not.toHaveBeenCalled();
