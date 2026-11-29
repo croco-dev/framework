@@ -42,14 +42,20 @@ const created = await manager.create({
 
 const principal = await manager.verify(created.key);
 
-const rotated = await manager.rotate(created.id, {
+const rotated = await manager.rotate("tenant-123", created.id, {
   idempotencyKey: "deploy-2026-07-30",
 });
+
+await manager.revoke("tenant-123", rotated.id);
 ```
 
 위 예시는 `allowedIps`가 없는 키입니다. `allowedIps`를 설정한 키를 검증할 때는 어댑터가 신뢰할 수 있는 경로에서 확인한
 클라이언트 IP를 `manager.verify(rawKey, verifiedClientIp)`로 전달해야 합니다. 주소가 없거나 빈 문자열이면 인증이
 거부되며, 허용 목록에 없는 주소도 거부됩니다. 빈 허용 목록은 모든 주소를 거부합니다.
+
+`revoke(tenantId, id)`와 `rotate(tenantId, id, options)`는 호출자의 테넌트를 첫 인자로 받습니다. 키가 다른 테넌트에
+속하면 없는 키와 같은 결과를 반환합니다. `revoke()`는 아무것도 폐기하지 않고 `{}`를, `rotate()`는
+`ApiKeyNotFoundProblem`(`API_KEY_NOT_FOUND`)을 던집니다. 테넌트는 요청 본문이 아니라 인증된 주체에서 가져와야 합니다.
 
 `rotate()`는 호출자가 제공한 멱등성 키로 하나의 논리적 회전을 식별합니다. 저장소는 기존 키 폐기와 대체 키 저장을
 원자적으로 처리해야 하며, 성공 응답이나 이벤트 발행이 유실되면 같은 멱등성 키로 재시도해 동일한 대체 키를 복구합니다.

@@ -92,11 +92,35 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     expect(constraints.rows).toEqual([{ condeferrable: false }, { condeferrable: false }]);
 
     const oldKey = await createOldKey();
-    const rotated = await createManager().rotate(oldKey.id, {
+    const rotated = await createManager().rotate("tenant-1", oldKey.id, {
       idempotencyKey: "immediate-foreign-keys",
     });
 
     expect(await store.findById(rotated.id)).toMatchObject({ id: rotated.id, revokedAt: null });
+  });
+
+  it("leaves a key of another tenant untouched when it is rotated or revoked", async () => {
+    const oldKey = await createOldKey();
+    const manager = createManager();
+
+    await expect(
+      manager.rotate("tenant-2", oldKey.id, { idempotencyKey: "foreign-rotation" }),
+    ).rejects.toMatchObject({ code: "API_KEY_NOT_FOUND" });
+    await expect(manager.revoke("tenant-2", oldKey.id)).resolves.toEqual({});
+
+    const state = await pool.query<{
+      active_count: string;
+      total_count: string;
+      rotation_count: string;
+    }>(`
+      SELECT
+        count(*) FILTER (WHERE revoked_at IS NULL)::text AS active_count,
+        count(*)::text AS total_count,
+        (SELECT count(*)::text FROM api_key_rotations) AS rotation_count
+      FROM api_keys
+    `);
+    expect(state.rows[0]).toEqual({ active_count: "1", total_count: "1", rotation_count: "0" });
+    expect(await manager.verify(oldKey.key)).toMatchObject({ tenantId: "tenant-1" });
   });
 
   it("returns one replacement to concurrent retries of the same logical rotation", async () => {
@@ -105,8 +129,8 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     const secondManager = createManager();
 
     const [first, second] = await Promise.all([
-      firstManager.rotate(oldKey.id, { idempotencyKey: "same-rotation" }),
-      secondManager.rotate(oldKey.id, { idempotencyKey: "same-rotation" }),
+      firstManager.rotate("tenant-1", oldKey.id, { idempotencyKey: "same-rotation" }),
+      secondManager.rotate("tenant-1", oldKey.id, { idempotencyKey: "same-rotation" }),
     ]);
 
     expect(second).toEqual(first);
@@ -132,8 +156,8 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     const oldKey = await createOldKey();
 
     const results = await Promise.allSettled([
-      createManager().rotate(oldKey.id, { idempotencyKey: "rotation-a" }),
-      createManager().rotate(oldKey.id, { idempotencyKey: "rotation-b" }),
+      createManager().rotate("tenant-1", oldKey.id, { idempotencyKey: "rotation-a" }),
+      createManager().rotate("tenant-1", oldKey.id, { idempotencyKey: "rotation-b" }),
     ]);
 
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -153,8 +177,8 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     const secondOldKey = await createOldKey();
 
     const results = await Promise.allSettled([
-      createManager().rotate(firstOldKey.id, { idempotencyKey: "shared-rotation" }),
-      createManager().rotate(secondOldKey.id, { idempotencyKey: "shared-rotation" }),
+      createManager().rotate("tenant-1", firstOldKey.id, { idempotencyKey: "shared-rotation" }),
+      createManager().rotate("tenant-1", secondOldKey.id, { idempotencyKey: "shared-rotation" }),
     ]);
 
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -187,7 +211,7 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
       `);
 
     await expect(
-      createManager().rotate(oldKey.id, { idempotencyKey: "failed-rotation" }),
+      createManager().rotate("tenant-1", oldKey.id, { idempotencyKey: "failed-rotation" }),
     ).rejects.toMatchObject({
       cause: expect.objectContaining({
         message: expect.stringContaining("injected revoke failure"),
@@ -246,10 +270,10 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     } as unknown as NonNullable<ConstructorParameters<typeof ApiKeyManager>[3]>;
     const manager = createManager(eventBus);
 
-    const first = await manager.rotate(oldKey.id, {
+    const first = await manager.rotate("tenant-1", oldKey.id, {
       idempotencyKey: "event-recovery",
     });
-    const second = await manager.rotate(oldKey.id, {
+    const second = await manager.rotate("tenant-1", oldKey.id, {
       idempotencyKey: "event-recovery",
     });
 
@@ -278,7 +302,7 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
     "purges recovery material when permanently deleting the %s key",
     async (target) => {
       const oldKey = await createOldKey();
-      const rotated = await createManager().rotate(oldKey.id, {
+      const rotated = await createManager().rotate("tenant-1", oldKey.id, {
         idempotencyKey: `delete-${target}`,
       });
 
@@ -327,7 +351,7 @@ describe.skipIf(connectionString.length === 0)("DrizzleApiKeyStore PostgreSQL ro
       rateLimit: old.rateLimit,
       allowedIps: old.allowedIps,
     });
-    await createManager().rotate(oldKey.id, { idempotencyKey: "atomic-writer" });
+    await createManager().rotate("tenant-1", oldKey.id, { idempotencyKey: "atomic-writer" });
     await store.revoke(oldKey.id);
 
     const active = await pool.query<{ count: string }>(

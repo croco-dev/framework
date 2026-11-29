@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "auth-core",
+      "classification": "pure-contract",
+      "reason": "ApiKeyManager.revoke() and rotate() take the caller's tenant as a required first argument and treat a key of another tenant like a missing key before any store write. The check compares the tenant of the key returned by the existing ApiKeyStore.findById() and passes the caller's tenant to the existing ApiKeyStore.rotate(); the store interface, storage schema and host integration are unchanged.",
+      "files": {
+        "packages/auth-core/src/libs/apikey/ApiKeyManager.ts": "6011790fcb75330c568db139bc8972eeae9c40810756729dcb00fb2c85d6f451"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison is a string comparison in the manager and needs no Node Host capability, storage, or lifecycle hook beyond the ApiKeyStore the application already provides.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/auth-core/src/libs/apikey/ApiKeyManager.ts",
+            "packages/auth-core/src/libs/apikey/ApiKeyStore.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison is a string comparison in the manager and needs no Lambda invocation capability, storage, or lifecycle hook beyond the ApiKeyStore the application already provides.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/auth-core/src/libs/apikey/ApiKeyManager.ts",
+            "packages/auth-core/src/libs/apikey/ApiKeyStore.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The tenant comparison adds no import and needs no Workers or Node Container capability, storage, or lifecycle hook beyond the ApiKeyStore the application already provides.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/auth-core/src/libs/apikey/ApiKeyManager.ts",
+            "packages/auth-core/src/libs/apikey/ApiKeyStore.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
