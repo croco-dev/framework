@@ -473,10 +473,15 @@ request rules, `2xx`-only response caching, and `getOrSet()` singleflight behavi
   not perform conditional revalidation.
 - responses with `Set-Cookie` or `Cache-Control: private` or `no-store` also bypass shared storage
   and reuse. During an initial fill, concurrent waiters render their own responses.
-- if the request that started the fill disconnects and the renderer returns 503, live waiters can join one replacement
-  cache attempt. A live replacement owner retains its own response. Other callers can only share a
-  cacheable replacement result; if it is cancelled or cannot be shared, they receive a 503 with
-  `Cache-Control: no-store`.
+- a response that ISR stores is returned only after its body has been read to the end, so a cache miss
+  returns once the whole body is ready instead of streaming it. The body is held in memory while it is
+  read. Responses that ISR does not store are returned without waiting for their bodies.
+- nothing is stored when the body fails or the request that started the fill disconnects before the body
+  ends. That request receives a 503 with `Cache-Control: no-store`.
+- if the request that started the fill disconnects and the renderer returns 503, or the body of that fill
+  does not complete, live waiters can join one replacement cache attempt. A live replacement owner
+  retains its own response. Other callers can only share a cacheable replacement result; if it is
+  cancelled or cannot be shared, they receive a 503 with `Cache-Control: no-store`.
 - `InMemoryCacheStore` is for local, development, or single-process deployments only;
 - `RedisCacheStoreAdapter` is the shipped durable adapter for Node and Lambda;
 - `createDurableIsrCacheProfile()` only reports non-local stores as durable; known `InMemoryCacheStore`

@@ -254,6 +254,39 @@ describe("RedisCacheStoreAdapter", () => {
       expect(fetcher).toHaveBeenCalledOnce();
     });
 
+    it("gives ISR waiters a replacement fill when the first body fails", async () => {
+      let failBody!: () => void;
+      const bodyFailure = new Promise<void>((resolve) => {
+        failBody = resolve;
+      });
+      const render = vi.fn(async () => {
+        if (render.mock.calls.length > 1) return new Response("complete page");
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("partial "));
+            void bodyFailure.then(() => controller.error(new Error("render stream failed")));
+          },
+        });
+        return new Response(body);
+      });
+      const handle = createIsrMiddleware({ cache: adapter, render, ttlMs: 60_000 });
+      const url = "https://example.test/streamed";
+
+      const first = handle(new Request(url));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const waiter = handle(new Request(url));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      failBody();
+      const [failed, replaced] = await Promise.all([first, waiter]);
+
+      expect(failed.status).toBe(503);
+      expect(replaced.status).toBe(200);
+      await expect(replaced.text()).resolves.toBe("complete page");
+      await expect((await handle(new Request(url))).text()).resolves.toBe("complete page");
+      expect(render).toHaveBeenCalledTimes(2);
+      expect(mockRedis.setex).toHaveBeenCalledOnce();
+    });
+
     it("propagates Redis failures rather than treating them as malformed data", async () => {
       const unavailable = new Error("Redis unavailable");
       vi.mocked(mockRedis.get).mockRejectedValue(unavailable);

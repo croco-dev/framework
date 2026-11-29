@@ -45,6 +45,8 @@ in-memory cache isolation.
 - cacheable requests are `GET` or `HEAD` without `Authorization` or `Cookie`;
 - only `2xx` responses are cached;
 - concurrent same-key misses use the cache store's `getOrSet()` singleflight semantics;
+- a cache miss returns once the stored response's body is complete instead of streaming it; a body that fails, or
+  that does not finish before the request that started the fill disconnects, is never stored;
 - `InMemoryCacheStore` is local, development, or single-process only;
 - `RedisCacheStoreAdapter` is the shipped durable adapter for Node and Lambda deployments;
 - `createDurableIsrCacheProfile()` does not upgrade known `InMemoryCacheStore` instances into a durable profile;

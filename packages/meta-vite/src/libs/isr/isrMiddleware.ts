@@ -44,6 +44,17 @@ export function createIsrMiddleware(options: IsrMiddlewareOptions): IsrMiddlewar
               throw ownNonCacheableResponse;
             }
 
+            // A stored entry is replayed until its TTL expires, so a body that fails
+            // or outlives its owner's connection must not be published.
+            if (!(await bodyCompletes(rendered, signal)) || signal.aborted) {
+              rendered.body?.cancel().catch(() => undefined);
+              ownNonCacheableResponse = new NonCacheableResponseError(
+                createCancelledFillResponse(),
+                replacingCancelledFill ? "replacement" : "cancelled",
+              );
+              throw ownNonCacheableResponse;
+            }
+
             return rendered.clone();
           },
           { ttlMs },
@@ -94,6 +105,30 @@ export function createIsrMiddleware(options: IsrMiddlewareOptions): IsrMiddlewar
 function createCancelledFillResponse(): Response {
   // A fill owner's response may contain request-specific headers or content.
   return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+}
+
+// Reads a clone so the response keeps its own copy of every chunk. An abort stops the wait
+// even when the body ignores the signal.
+async function bodyCompletes(response: Response, signal: AbortSignal): Promise<boolean> {
+  const body = response.clone().body;
+  if (body === null) return true;
+  const reader = body.getReader();
+  const stopReading = () => {
+    reader.cancel(signal.reason).catch(() => undefined);
+  };
+  signal.addEventListener("abort", stopReading, { once: true });
+  try {
+    while (!signal.aborted) {
+      const { done } = await reader.read();
+      if (done) return !signal.aborted;
+    }
+    stopReading();
+    return false;
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener("abort", stopReading);
+  }
 }
 
 function isCacheableRequest(request: Request): boolean {
