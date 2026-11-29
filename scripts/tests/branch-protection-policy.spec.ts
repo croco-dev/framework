@@ -122,6 +122,12 @@ describe("branch-protection-policy.mts", () => {
         parameters(policy, "pull_request").required_review_thread_resolution = false;
       },
     ],
+    [
+      "base-revision check declaration",
+      (policy: MutableRecord) => {
+        delete parameters(policy, "required_status_checks").strict_required_status_checks_policy;
+      },
+    ],
   ])("rejects a source-of-truth policy that weakens %s", (_name, mutate) => {
     const policy = structuredClone(EXPECTED_POLICY) as MutableRecord;
     mutate(policy);
@@ -139,12 +145,12 @@ describe("branch-protection-policy.mts", () => {
     expect(findBranchProtectionPolicyViolations(liveSnapshot())).toEqual([]);
   });
 
-  it("rejects required checks that remain valid after trunk advances", () => {
+  it("rejects a ruleset whose base-revision check policy drifts from the declaration", () => {
     const ruleset = liveRuleset();
-    parameters(ruleset, "required_status_checks").strict_required_status_checks_policy = false;
+    parameters(ruleset, "required_status_checks").strict_required_status_checks_policy = true;
 
     expect(findBranchProtectionPolicyViolations(liveSnapshot({ rulesets: [ruleset] }))).toContain(
-      "BRANCH_POLICY_STRICTNESS_DISABLED: the authoritative ruleset does not require checks against the current base revision",
+      "BRANCH_POLICY_STRICTNESS_DRIFT: required_status_checks.strict_required_status_checks_policy must equal false",
     );
   });
 
