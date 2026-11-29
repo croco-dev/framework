@@ -5,6 +5,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 
+import {
+  MIRRORED_CHANGESET_VERSION_READER,
+  MIRRORED_CHANGESETS_ACTION_REF,
+} from "../changeset-files.mts";
 import { findWorkflowVerificationViolations } from "../workflow-verification-contract.mts";
 
 const rootDir = resolve(__dirname, "../..");
@@ -575,6 +579,25 @@ describe("Release verification profile contract", () => {
       "uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0",
     );
     expect(workflow).toContain(`if: ${releasePublishCondition}`);
+  });
+
+  it("keeps the pending changeset filter pinned to the Changesets readers it mirrors", () => {
+    const actionRefs = new Set(
+      [...workflow.matchAll(/uses: changesets\/action@([0-9a-f]{40})/g)].map((match) => match[1]),
+    );
+    const lockfile = readFileSync(resolve(rootDir, "pnpm-lock.yaml"), "utf8");
+    const readerVersions = new Set(
+      [...lockfile.matchAll(/^\s+'(@changesets\/read@[^'(]+)':$/gm)].map((match) => match[1]),
+    );
+
+    expect(
+      [...actionRefs],
+      "changesets/action changed: re-check its @changesets/read skip rules in scripts/changeset-files.mts",
+    ).toEqual([MIRRORED_CHANGESETS_ACTION_REF]);
+    expect(
+      [...readerVersions],
+      "@changesets/read changed: re-check its skip rules in scripts/changeset-files.mts",
+    ).toEqual([MIRRORED_CHANGESET_VERSION_READER]);
   });
 
   it("installs the browser required by publish-profile docs integration before verification", () => {
