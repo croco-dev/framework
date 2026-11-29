@@ -106,7 +106,7 @@ class UserService {
     return await withSpan(
       async () => {
         const user = {
-          id: `user-${Date.now().toString(36)}`,
+          id: `user-${globalThis.crypto.randomUUID()}`,
           name: input.name,
           email: input.email,
         };
