@@ -5,6 +5,7 @@ import {
   type RuntimeInspectorOptions,
 } from "@croco/framework-context";
 import type { Context as HonoContext } from "hono";
+import { matchesConfiguredToken } from "./operationalEndpoints";
 import type { DiagnosticsAccessContext, DiagnosticsGuard } from "./operationalEndpoints";
 
 export const DEV_INSPECTOR_ENDPOINT_PATH = "/dev/inspector";
@@ -80,7 +81,7 @@ export async function authorizeDevInspectorRequest(
   }
 
   if (policy.exposure === "token") {
-    return Boolean(policy.token) && context.req.header(policy.tokenHeader) === policy.token;
+    return matchesConfiguredToken(context.req.header(policy.tokenHeader), policy.token);
   }
 
   if (!policy.guard) {
