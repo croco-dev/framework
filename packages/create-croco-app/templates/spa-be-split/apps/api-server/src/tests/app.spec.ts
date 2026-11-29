@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Component, Container } from "@croco/framework-context";
 import type { Guard } from "@croco/framework-context";
 import { Controller, Get, UseGuards } from "@croco/protocols-rest";
@@ -46,6 +46,10 @@ describe("API server", () => {
     resetUserRuntimeForTests();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("serves users through the operational app", async () => {
     const app = createCrocoApp();
 
@@ -64,25 +68,40 @@ describe("API server", () => {
     expect(users).toHaveLength(2);
   });
 
-  it("creates users through the operational app and publishes the domain event", async () => {
+  it("stores and publishes both users created in the same millisecond", async () => {
     const app = createCrocoApp();
-    const response = await app.fetch(
-      new Request("http://localhost/users", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Katherine Johnson", email: "katherine@example.com" }),
-      }),
-    );
-    const user = await response.json();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const inputs = [
+      { name: "Katherine Johnson", email: "katherine@example.com" },
+      { name: "Dorothy Vaughan", email: "dorothy@example.com" },
+    ];
 
-    expect(response.status, JSON.stringify(user)).toBe(200);
-    expect(user).toEqual(
-      expect.objectContaining({
-        name: "Katherine Johnson",
-        email: "katherine@example.com",
+    const users = await Promise.all(
+      inputs.map(async (input) => {
+        const response = await app.fetch(
+          new Request("http://localhost/users", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(input),
+          }),
+        );
+        const user = await response.json();
+
+        expect(response.status, JSON.stringify(user)).toBe(200);
+        expect(user).toMatchObject({ ...input, id: expect.any(String) });
+        return user;
       }),
     );
-    expect(getUserAuditEntries()).toContain(user.id);
+
+    const ids = users.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(inputs.length);
+    for (const user of users) {
+      const response = await app.fetch(new Request(`http://localhost/users/${user.id}`));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(user);
+    }
+    expect(getUserAuditEntries()).toHaveLength(inputs.length);
+    expect(getUserAuditEntries()).toEqual(expect.arrayContaining(ids));
   });
 
   it("returns RFC 7807 Problem details for missing users", async () => {
