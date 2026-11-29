@@ -302,6 +302,38 @@ describe("createIsrMiddleware", () => {
       expect(render).toHaveBeenCalledTimes(2);
     });
 
+    it("stops waiting for a body that ignores the owner's disconnect", async () => {
+      const bodyStarted = createLatch();
+      const owner = new AbortController();
+      const cancelBody = vi.fn();
+      const render = vi.fn(async () => {
+        if (render.mock.calls.length > 1) return new Response("complete page");
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("partial "));
+            bodyStarted.release();
+          },
+          cancel: cancelBody,
+        });
+        return new Response(body);
+      });
+      const middleware = createIsrMiddleware({ cache: createCache(), ttlMs: 60_000, render });
+      const url = "https://example.test/stalled";
+
+      const first = middleware(new Request(url, { signal: owner.signal }));
+      await bodyStarted.promise;
+      const waiter = middleware(new Request(url));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      owner.abort();
+      const [ownerResponse, waiterResponse] = await Promise.all([first, waiter]);
+
+      expect(ownerResponse.status).toBe(503);
+      expect(waiterResponse.status).toBe(200);
+      await expect(waiterResponse.text()).resolves.toBe("complete page");
+      expect(render).toHaveBeenCalledTimes(2);
+      expect(cancelBody).toHaveBeenCalledOnce();
+    });
+
     it("keeps serving the complete page after the first visitor disconnects from its response", async () => {
       const url = "https://example.com/reviews";
       const owner = new AbortController();

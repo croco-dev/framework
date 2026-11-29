@@ -6,7 +6,7 @@
       "classification": "protocol-render",
       "reason": "The ISR middleware reads a cacheable fill body to the end before handing the response to the cache store, and treats a body that fails, or that does not finish before the starting request disconnects, as a cancelled fill that is never stored. The check uses Fetch Response bodies and the existing cache contract on every host; responses that ISR does not store are returned unchanged.",
       "files": {
-        "packages/meta-vite/src/libs/isr/isrMiddleware.ts": "561fba4566314fbb88c6ef742e7c6b952fac344711ffb4bf187c737830c7b2ca"
+        "packages/meta-vite/src/libs/isr/isrMiddleware.ts": "857631eb9a31ce9f08834a86488386ce18b5e0253bf140a9a75a1ea77eee3468"
       },
       "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
       "profiles": {
