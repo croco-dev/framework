@@ -147,17 +147,13 @@ title: "InvitationManager"
 
 ### resendInvitation()
 
-> **resendInvitation**(`invitationId`, `idempotencyKey`): `Promise`\<`string`\>
+> **resendInvitation**(`input`): `Promise`\<`string`\>
 
 #### Parameters
 
-##### invitationId
+##### input
 
-`string`
-
-##### idempotencyKey
-
-`string`
+[`ResendInvitationInput`](/api/invitation-core/src/type-aliases/resendinvitationinput/)
 
 #### Returns
 
@@ -167,13 +163,13 @@ title: "InvitationManager"
 
 ### revokeInvitation()
 
-> **revokeInvitation**(`invitationId`): `Promise`\<[`Invitation`](/api/invitation-core/src/type-aliases/invitation/)\>
+> **revokeInvitation**(`input`): `Promise`\<[`Invitation`](/api/invitation-core/src/type-aliases/invitation/)\>
 
 #### Parameters
 
-##### invitationId
+##### input
 
-`string`
+[`RevokeInvitationInput`](/api/invitation-core/src/type-aliases/revokeinvitationinput/)
 
 #### Returns
 
