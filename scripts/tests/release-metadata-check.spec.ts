@@ -131,6 +131,27 @@ describe("release-metadata-check.mts", () => {
     );
   });
 
+  it("does not accept placeholders named only in files Changesets does not read", () => {
+    const root = createTempRoot();
+    writePackage(
+      root,
+      "hidden",
+      {
+        name: "@croco/hidden",
+        version: "0.0.0",
+      },
+      { changelog: false },
+    );
+    for (const ignored of [".hidden.md", "readme.md", "AGENTS.md"]) {
+      writeChangeset(root, ignored, '"@croco/hidden": minor');
+    }
+
+    const result = runScript(root, "--allow-pending-changesets");
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('@croco/hidden): version is "0.0.0"');
+  });
+
   it("does not allow pending changesets to hide invalid manifest fields", () => {
     const root = createTempRoot();
     writePackage(

@@ -112,6 +112,7 @@ export const RELEASE_GATE_SUPPORT_PATHS = [
   "scripts/branch-protection-policy.json",
   "scripts/branch-protection-policy.mts",
   "scripts/certification-policy.mts",
+  "scripts/changeset-files.mts",
   "scripts/ci-cacheable-failure-injection.mts",
   "scripts/ci-verification-identity.mts",
   "scripts/core-coverage-config.mts",

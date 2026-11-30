@@ -5,6 +5,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 
+import {
+  MIRRORED_CHANGESET_VERSION_READER,
+  MIRRORED_CHANGESETS_ACTION_REF,
+} from "../changeset-files.mts";
 import { findWorkflowVerificationViolations } from "../workflow-verification-contract.mts";
 
 const rootDir = resolve(__dirname, "../..");
@@ -582,6 +586,25 @@ describe("Release verification profile contract", () => {
     expect(workflow).toContain(`if: ${releasePublishCondition}`);
   });
 
+  it("keeps the pending changeset filter pinned to the Changesets readers it mirrors", () => {
+    const actionRefs = new Set(
+      [...workflow.matchAll(/uses: changesets\/action@([0-9a-f]{40})/g)].map((match) => match[1]),
+    );
+    const lockfile = readFileSync(resolve(rootDir, "pnpm-lock.yaml"), "utf8");
+    const readerVersions = new Set(
+      [...lockfile.matchAll(/^\s+'(@changesets\/read@[^'(]+)':$/gm)].map((match) => match[1]),
+    );
+
+    expect(
+      [...actionRefs],
+      "changesets/action changed: re-check its @changesets/read skip rules in scripts/changeset-files.mts",
+    ).toEqual([MIRRORED_CHANGESETS_ACTION_REF]);
+    expect(
+      [...readerVersions],
+      "@changesets/read changed: re-check its skip rules in scripts/changeset-files.mts",
+    ).toEqual([MIRRORED_CHANGESET_VERSION_READER]);
+  });
+
   it("installs the browser required by publish-profile docs integration before verification", () => {
     const steps = releaseSteps(parseWorkflow(workflow));
     const installDependenciesIndex = steps.findIndex(
@@ -605,7 +628,14 @@ describe("Release verification profile contract", () => {
     expect(releaseExecutionStep.run).toContain(
       '--classified-changesets-action "$CLASSIFIED_CHANGESETS_ACTION"',
     );
+    expect(releaseExecutionStep.run).toContain('--event "$GITHUB_EVENT_NAME"');
+    expect(releaseExecutionStep.run).toContain(
+      '--classified-allow-pending-release-metadata "$CLASSIFIED_ALLOW_PENDING_RELEASE_METADATA"',
+    );
     expect(releaseExecutionStep.run).not.toContain("${{");
+    expect(releaseExecutionStep.env?.CLASSIFIED_ALLOW_PENDING_RELEASE_METADATA).toBe(
+      "${{ steps.release_work.outputs.allow_pending_release_metadata }}",
+    );
     expect(releaseExecutionStep.env?.CLASSIFIED_VERIFICATION).toBe(
       "${{ steps.release_work.outputs.should_run_verification }}",
     );
@@ -620,7 +650,7 @@ describe("Release verification profile contract", () => {
     );
     expect(verificationStep.run).not.toContain("${{");
     expect(verificationStep.env?.ALLOW_PENDING_RELEASE_METADATA).toBe(
-      "${{ steps.release_work.outputs.allow_pending_release_metadata }}",
+      "${{ steps.release_execution.outputs.allow_pending_release_metadata }}",
     );
     expect(verificationStep.env?.RELEASE_BASE).toBe("${{ steps.release_work.outputs.base }}");
     expect(setupNodeIndex).toBeGreaterThan(-1);
