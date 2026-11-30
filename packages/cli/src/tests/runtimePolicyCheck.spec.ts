@@ -1,8 +1,85 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PolicyTable, RuntimeCapabilityName } from "@croco/framework-context";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runRuntimePolicyCheck } from "../commands/runtimePolicy.js";
+import { runCroco } from "../index.js";
 
 describe("runtimePolicyCheck", () => {
+  it.each([
+    { args: ["policy.json"], fileName: "policy.json" },
+    { args: ["--manifest=policy.json"], fileName: "policy.json" },
+    { args: ["--manifest=-policy.json"], fileName: "-policy.json" },
+    { args: ["--manifest", "-policy.json"], fileName: "-policy.json" },
+    { args: ["--", "policy.json"], fileName: "policy.json" },
+  ])("uses the inline target override with manifest argument $args", async ({ args, fileName }) => {
+    const cwd = mkdtempSync(join(tmpdir(), "croco-cli-runtime-policy-"));
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+
+    try {
+      writeFileSync(
+        join(cwd, fileName),
+        JSON.stringify({ runtime: { platform: "node" }, table: createPolicyTable(["nodeApi"]) }),
+      );
+      const result = await runCroco(
+        ["runtime-policy", "check", "--target=cloudflare-workers", "--json", ...args],
+        {
+          cwd,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        },
+      );
+
+      expect(result).toEqual({ exitCode: 1 });
+      expect(stderr).toEqual([]);
+      expect(JSON.parse(stdout[0] ?? "{}")).toMatchObject({
+        status: "fail",
+        target: "cloudflare-workers",
+        diagnostics: [
+          { code: "framework-context/policy-capability-unavailable", capability: "nodeApi" },
+        ],
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { args: ["policy.json", "--platform", "cloudflare-workers"], diagnostic: "--platform" },
+    { args: ["policy.json", "--target", "node", "--jsno"], diagnostic: "--jsno" },
+    { args: ["policy.json", "-x"], diagnostic: "-x" },
+    { args: ["policy.json", "--target="], diagnostic: "--target" },
+    { args: ["policy.json", "--target", "--json"], diagnostic: "--target" },
+    { args: ["policy.json", "--target", "-x"], diagnostic: "-x" },
+    { args: ["policy.json", "--target=worker"], diagnostic: "worker" },
+    {
+      args: ["policy.json", "--target", "node", "--target=cloudflare-workers"],
+      diagnostic: "--target",
+    },
+    { args: ["--manifest", "policy.json", "--manifest=other.json"], diagnostic: "--manifest" },
+    { args: ["policy.json", "--json=false"], diagnostic: "--json" },
+    { args: ["--manifest", "policy.json", "other.json"], diagnostic: "other.json" },
+    { args: ["policy.json", "--", "--target=node"], diagnostic: "Unexpected positional argument" },
+  ])("rejects $args before reading a manifest", async ({ args, diagnostic }) => {
+    const readFile = vi.fn(() => JSON.stringify({ runtime: { platform: "node" }, plans: [] }));
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runRuntimePolicyCheck(args, {
+      io: {
+        readFile,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+      },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(readFile).not.toHaveBeenCalled();
+    expect(stderr).toEqual([expect.stringContaining(diagnostic)]);
+    expect(stdout[0]).toContain("Usage: croco runtime-policy check");
+  });
+
   it("fails a Cloudflare Workers manifest that requires nodeApi", async () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
