@@ -2709,7 +2709,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1185,
+      "line": 1259,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ name: string; packageManager: string | undefined; }' is not assignable to type 'RootPackageManifest' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2717,7 +2717,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1186,
+      "line": 1260,
       "column": 38,
       "code": "TS4111",
       "message": "Property 'name' comes from an index signature, so it must be accessed with ['name']."
@@ -2725,7 +2725,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1187,
+      "line": 1261,
       "column": 48,
       "code": "TS4111",
       "message": "Property 'packageManager' comes from an index signature, so it must be accessed with ['packageManager']."
@@ -2733,7 +2733,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1230,
+      "line": 1304,
       "column": 38,
       "code": "TS4111",
       "message": "Property 'scripts' comes from an index signature, so it must be accessed with ['scripts']."
@@ -2741,7 +2741,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1233,
+      "line": 1307,
       "column": 40,
       "code": "TS4111",
       "message": "Property 'name' comes from an index signature, so it must be accessed with ['name']."
@@ -2749,7 +2749,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1235,
+      "line": 1309,
       "column": 24,
       "code": "TS4111",
       "message": "Property 'private' comes from an index signature, so it must be accessed with ['private']."
@@ -2757,7 +2757,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1504,
+      "line": 1578,
       "column": 5,
       "code": "TS2375",
       "message": "Type '{ schemaVersion: string | undefined; profile: { readonly name?: string; } | undefined; packages: string[]; }' is not assignable to type 'ProviderProfileManifest' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2765,7 +2765,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1505,
+      "line": 1579,
       "column": 51,
       "code": "TS4111",
       "message": "Property 'schemaVersion' comes from an index signature, so it must be accessed with ['schemaVersion']."
@@ -2773,7 +2773,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1506,
+      "line": 1580,
       "column": 46,
       "code": "TS4111",
       "message": "Property 'profile' comes from an index signature, so it must be accessed with ['profile']."
@@ -2781,7 +2781,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1507,
+      "line": 1581,
       "column": 43,
       "code": "TS4111",
       "message": "Property 'packages' comes from an index signature, so it must be accessed with ['packages']."
@@ -2789,7 +2789,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1519,
+      "line": 1593,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ name: string | undefined; }' is not assignable to type '{ readonly name?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2797,7 +2797,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1520,
+      "line": 1594,
       "column": 37,
       "code": "TS4111",
       "message": "Property 'name' comes from an index signature, so it must be accessed with ['name']."
@@ -2805,7 +2805,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1538,
+      "line": 1612,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ version: string | undefined; schemaVersion: string | undefined; target: RuntimePlatform | undefined; runtime: { readonly platform?: RuntimePlatform; readonly capabilities?: Partial<Record<RuntimeCapabilityName, boolean>>; readonly source?: PolicySource; } | undefined; table: PolicyTable | undefined; plans: ... | u...' is not assignable to type 'RuntimePolicyCheckManifest' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2813,7 +2813,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1539,
+      "line": 1613,
       "column": 40,
       "code": "TS4111",
       "message": "Property 'version' comes from an index signature, so it must be accessed with ['version']."
@@ -2821,7 +2821,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1540,
+      "line": 1614,
       "column": 46,
       "code": "TS4111",
       "message": "Property 'schemaVersion' comes from an index signature, so it must be accessed with ['schemaVersion']."
@@ -2829,7 +2829,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1541,
+      "line": 1615,
       "column": 40,
       "code": "TS4111",
       "message": "Property 'target' comes from an index signature, so it must be accessed with ['target']."
@@ -2837,7 +2837,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1542,
+      "line": 1616,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'runtime' comes from an index signature, so it must be accessed with ['runtime']."
@@ -2845,7 +2845,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1543,
+      "line": 1617,
       "column": 35,
       "code": "TS4111",
       "message": "Property 'table' comes from an index signature, so it must be accessed with ['table']."
@@ -2853,7 +2853,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1544,
+      "line": 1618,
       "column": 35,
       "code": "TS4111",
       "message": "Property 'plans' comes from an index signature, so it must be accessed with ['plans']."
@@ -2861,7 +2861,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1553,
+      "line": 1627,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ platform: RuntimePlatform | undefined; capabilities: Partial<Record<keyof RuntimeCapabilities, boolean>> | undefined; source: PolicySource | undefined; }' is not assignable to type '{ readonly platform?: RuntimePlatform; readonly capabilities?: Partial<Record<keyof RuntimeCapabilities, boolean>>; readonly source?: PolicySource; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2869,7 +2869,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1554,
+      "line": 1628,
       "column": 41,
       "code": "TS4111",
       "message": "Property 'platform' comes from an index signature, so it must be accessed with ['platform']."
@@ -2877,7 +2877,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1555,
+      "line": 1629,
       "column": 42,
       "code": "TS4111",
       "message": "Property 'capabilities' comes from an index signature, so it must be accessed with ['capabilities']."
@@ -2885,7 +2885,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1556,
+      "line": 1630,
       "column": 36,
       "code": "TS4111",
       "message": "Property 'source' comes from an index signature, so it must be accessed with ['source']."
@@ -2893,7 +2893,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1589,
+      "line": 1663,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ packageName: string | undefined; file: string | undefined; symbol: string | undefined; decorator: string | undefined; }' is not assignable to type 'PolicySource' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2901,7 +2901,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1590,
+      "line": 1664,
       "column": 43,
       "code": "TS4111",
       "message": "Property 'packageName' comes from an index signature, so it must be accessed with ['packageName']."
@@ -2909,7 +2909,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1591,
+      "line": 1665,
       "column": 36,
       "code": "TS4111",
       "message": "Property 'file' comes from an index signature, so it must be accessed with ['file']."
@@ -2917,7 +2917,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1592,
+      "line": 1666,
       "column": 38,
       "code": "TS4111",
       "message": "Property 'symbol' comes from an index signature, so it must be accessed with ['symbol']."
@@ -2925,7 +2925,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1593,
+      "line": 1667,
       "column": 41,
       "code": "TS4111",
       "message": "Property 'decorator' comes from an index signature, so it must be accessed with ['decorator']."
@@ -2933,7 +2933,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 1602,
+      "line": 1676,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'plans' comes from an index signature, so it must be accessed with ['plans']."
@@ -2941,7 +2941,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 522,
+      "line": 615,
       "column": 51,
       "code": "TS2379",
       "message": "Argument of type '{ frameworkManifest: FrameworkManifest; contractGraphSnapshot: ContractGraphSnapshot | undefined; runtimePolicyManifest: RuntimePolicyProjectMapInput | undefined; providerProfileManifest: ProviderProfileProjectMapInput | undefined; packages: ...; routes: ...; }' is not assignable to parameter of type '{ readonly frameworkManifest: FrameworkManifest; readonly contractGraphSnapshot?: ContractGraphSnapshot; readonly runtimePolicyManifest?: RuntimePolicyProjectMapInput; readonly providerProfileManifest?: ProviderProfileProjectMapInput; readonly packages: ...; readonly routes: ...; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2949,7 +2949,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/projectMap.ts",
-      "line": 718,
+      "line": 811,
       "column": 35,
       "code": "TS2379",
       "message": "Argument of type '{ projectRoot: string; rootPackage: RootPackageManifest; packageGraph: ProjectMapPackage[]; frameworkManifest: FrameworkManifest; contractGraphSnapshot?: ContractGraphSnapshot; runtimePolicyManifest: RuntimePolicyProjectMapInput | undefined; providerProfileManifest: ProviderProfileProjectMapInput | undefined; teleme...' is not assignable to parameter of type 'ProjectMapInput' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."

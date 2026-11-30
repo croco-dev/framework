@@ -65,6 +65,24 @@ export async function runCroco(
       }
     }
 
+    const projectIndex = argv.findIndex((arg) => !arg.startsWith("-"));
+    if (argv[projectIndex] === "project") {
+      const mapIndex = argv.findIndex((arg, index) => index > projectIndex && !arg.startsWith("-"));
+      if (argv[mapIndex] === "map") {
+        const prefix = [...argv.slice(0, projectIndex), ...argv.slice(projectIndex + 1, mapIndex)];
+        if (!prefix.every((arg) => arg === "--help" || arg === "-h")) {
+          throw createCliError(
+            "Pass all arguments after 'project map'.",
+            "E_PROJECT_MAP_ARGUMENTS",
+          );
+        }
+        const { runProjectMap } = await import("./projectMap.js");
+        const mapArgs = [...prefix, ...argv.slice(mapIndex + 1)];
+        const result = await runWithCrocoCommandRuntime(runtime, () => runProjectMap(mapArgs));
+        return toRunResult(result);
+      }
+    }
+
     if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
       const helpCommandIndex = findRootCommandIndex(rawArgs);
       const helpArgs = helpCommandIndex === undefined ? [] : rawArgs.slice(helpCommandIndex);

@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PolicyTable, RuntimeCapabilityName } from "@croco/framework-context";
 import type { FrameworkManifest } from "@croco/framework-routes";
@@ -5,13 +8,127 @@ import type { ContractDiagnostic, ContractGraphSnapshot } from "@croco/protocols
 import {
   createProjectMapManifest,
   createProjectManifestBundle,
+  parseProjectMapArgs,
   runProjectMap,
   stringifyProjectMapManifest,
 } from "../commands/projectMap.js";
 import type { ProjectMapDirent, ProjectMapIo, ProjectMapPackage } from "../commands/projectMap.js";
+import { runCroco } from "../commands/root.js";
 import { CLI_DIAGNOSTIC_CODES, CLI_LEGACY_DIAGNOSTIC_CODES } from "../libs/diagnosticCodes.js";
 
 describe("projectMap", () => {
+  it("writes to an inline output path and checks the selected manifest even when the default is current", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "croco-project-map-"));
+    try {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const run = (...args: string[]) =>
+        runCroco(["project", "map", "--framework-manifest", "framework.json", ...args], {
+          cwd,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        });
+      writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "project-map-fixture" }));
+      writeFileSync(join(cwd, "framework.json"), JSON.stringify(createFrameworkManifest()));
+
+      expect(await run("--out", "croco.project-map.json")).toEqual({ exitCode: 0 });
+      expect(await run("--out=reviewed/map=release.json")).toEqual({ exitCode: 0 });
+      const defaultMap = readFileSync(join(cwd, "croco.project-map.json"), "utf8");
+      const reviewedMap = join(cwd, "reviewed/map=release.json");
+      const writtenMap = existsSync(reviewedMap) ? readFileSync(reviewedMap, "utf8") : undefined;
+      expect.soft(writtenMap).toBe(defaultMap);
+      mkdirSync(join(cwd, "reviewed"), { recursive: true });
+      writeFileSync(reviewedMap, defaultMap.replace("project-map-fixture", "previous-project"));
+
+      expect(await run("--check")).toEqual({ exitCode: 0 });
+      expect(await run("--check", "--manifest=reviewed/map=release.json")).toEqual({ exitCode: 1 });
+      expect(stdout.join("\n")).toContain(`artifact=${reviewedMap}`);
+      expect(stderr).toEqual([]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { argv: ["project", "map", "--chek"], diagnostic: "Unknown Project Map option '--chek'" },
+    { argv: ["project", "--chek", "map"], diagnostic: "Pass all arguments after 'project map'" },
+    { argv: ["--chek", "project", "map"], diagnostic: "Pass all arguments after 'project map'" },
+    { argv: ["--cwd", "project", "map"], diagnostic: "Pass all arguments after 'project map'" },
+    { argv: ["project", "map", "--out="], diagnostic: "Option --out requires a nonempty value" },
+    {
+      argv: ["project", "map", "--out=", "--help"],
+      diagnostic: "Option --out requires a nonempty value",
+    },
+    {
+      argv: ["project", "map", "--help", "--chek"],
+      diagnostic: "Unknown Project Map option '--chek'",
+    },
+    {
+      argv: ["project", "map", "--constructor"],
+      diagnostic: "Unknown Project Map option '--constructor'",
+    },
+    {
+      argv: ["project", "map", "--check=true"],
+      diagnostic: "Option --check does not take a value",
+    },
+  ])("rejects $argv before the workspace can be loaded", async ({ argv, diagnostic }) => {
+    const cwd = mkdtempSync(join(tmpdir(), "croco-project-map-invalid-"));
+    try {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const result = await runCroco([...argv, "--out", "map.json"], {
+        cwd,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+      });
+
+      expect(result).toEqual({ exitCode: 1 });
+      expect(stdout.join("\n")).toMatch(/usage/i);
+      expect(stderr.join("\n")).toContain(diagnostic);
+      expect(existsSync(join(cwd, "map.json"))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves a positional controller glob after the option terminator", () => {
+    expect(parseProjectMapArgs(["--out", "map.json", "--", "src/**/*.ts"])).toMatchObject({
+      kind: "run",
+      options: { controllers: "src/**/*.ts", out: "map.json" },
+    });
+  });
+
+  it.each([{ argv: ["project", "map", "-h"] }, { argv: ["--help", "project", "map"] }])(
+    "shows Project Map options for a valid help request ($argv)",
+    async ({ argv }) => {
+      const stdout: string[] = [];
+      const result = await runCroco(argv, {
+        cwd: "/unused-workspace",
+        stdout: (message) => stdout.push(message),
+      });
+
+      expect(result).toEqual({ exitCode: 0 });
+      expect(stdout.join("\n")).toContain("--manifest");
+    },
+  );
+
+  it("keeps the default bundle directory when --manifest-bundle has no directory", async () => {
+    const writes = new Map<string, string>();
+    const exitCode = await runProjectMap(
+      ["--manifest-bundle", "--framework-manifest", "committed-framework.json"],
+      {
+        io: {
+          ...createWorkspaceIo([]),
+          mkdir: () => {},
+          writeFile: (path, content) => writes.set(path, content),
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(writes.has("/workspace/app/.croco/manifest/providers.json")).toBe(true);
+  });
+
   it("writes a deterministic Project Map manifest snapshot", async () => {
     const first = stringifyProjectMapManifest(
       createProjectMapManifest({

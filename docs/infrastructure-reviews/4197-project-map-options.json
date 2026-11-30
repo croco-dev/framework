@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "Project Map resolves explicit option values and validates raw CLI arguments before workspace I/O. The command uses the existing manifest formats, generation, and drift checks.",
+      "files": {
+        "packages/cli/src/commands/projectMap.ts": "76175f44d3bc5db04ecfcc966e7474506d842c5b44c3a0341353049ef906cc12",
+        "packages/cli/src/commands/root.ts": "119344c105e489a0ce763ba6f72d4a3957699471bf12f77ee89127db87b10f07"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Argument validation runs in the CLI process without a Kubernetes Host, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/projectMap.ts",
+            "packages/cli/src/tests/projectMap.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Argument validation requires no Lambda invocation, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/projectMap.ts",
+            "packages/cli/src/tests/projectMap.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Argument validation requires no Workers or Container Host, bindings, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/projectMap.ts",
+            "packages/cli/src/tests/projectMap.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
