@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createFrameworkManifest } from "@croco/framework-routes";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../../../../../", import.meta.url)));
 const SPAWN_TIMEOUT_MS = 180_000;
@@ -725,6 +726,30 @@ process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(importMarker)
     );
     expect(result.stderr).toContain("Unknown option '--strict-schema'");
     expect(existsSync(output)).toBe(false);
+  });
+
+  it("writes and checks an explicitly selected Project Map through the installed CLI", () => {
+    const harness = getHarness();
+    const cwd = join(harness.commandRoot, "project-map");
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, "package.json"), '{"name":"project-map-example"}\n');
+    writeFileSync(
+      join(cwd, "framework.json"),
+      JSON.stringify(createFrameworkManifest({ projectRoot: cwd, sourcePaths: [] })),
+    );
+    const projectMap = ["project", "map", "--framework-manifest=framework.json"];
+
+    runInstalledCommand(harness, "croco", [...projectMap, "--out=reviewed/map.json"], cwd, 0);
+    expect(readJsonFile(join(cwd, "reviewed/map.json"))).toMatchObject({
+      project: { packageName: "project-map-example" },
+    });
+    runInstalledCommand(
+      harness,
+      "croco",
+      [...projectMap, "--check", "--manifest=reviewed/map.json"],
+      cwd,
+      0,
+    );
   });
 
   it("generates relative controller and output paths under codegen --cwd", () => {

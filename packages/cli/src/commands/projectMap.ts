@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { defineCommand } from "citty";
+import { defineCommand, renderUsage } from "citty";
+import type { ArgsDef } from "citty";
 import {
   checkPolicyTableRuntimeCapabilities,
   defineRuntimePolicyPreset,
@@ -32,7 +33,6 @@ import {
   projectMapFrameworkManifestLegacyCode,
 } from "../libs/diagnosticCodes.js";
 import { CliError } from "../libs/CliError.js";
-import { GLOBAL_OPTIONS } from "./options.js";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
 
 export type ProjectMapManifestVersion = "croco.project-map.manifest.v1";
@@ -295,6 +295,55 @@ const DEFAULT_FRAMEWORK_MANIFEST_PATH = ".croco/build/framework-manifest.json";
 const DEFAULT_CONTRACT_GRAPH_SNAPSHOT_PATH = "contract-graph.snapshot.json";
 const DEFAULT_RUNTIME_POLICY_PATH = "croco-runtime-policy.manifest.json";
 const DEFAULT_PROVIDER_PROFILE_PATH = "croco-saas-profile.manifest.json";
+const PROJECT_MAP_FLAGS: ArgsDef = {
+  controllers: {
+    type: "string",
+    valueHint: "glob",
+    description: "Controller files for the Contract Graph",
+  },
+  source: {
+    type: "string",
+    valueHint: "path",
+    description: "Source file or directory to scan (repeatable)",
+  },
+  out: { type: "string", valueHint: "path", description: "Write the Project Map manifest JSON" },
+  "manifest-bundle": {
+    type: "string",
+    valueHint: "dir",
+    description: `Write or check the Project manifest bundle (default directory: ${DEFAULT_PROJECT_MANIFEST_BUNDLE_DIR})`,
+  },
+  check: {
+    type: "boolean",
+    description: "Compare the generated manifest with --manifest and fail on drift",
+  },
+  manifest: {
+    type: "string",
+    valueHint: "path",
+    description: `Manifest for --check (defaults to --out or ${DEFAULT_PROJECT_MAP_PATH})`,
+  },
+  "framework-manifest": {
+    type: "string",
+    valueHint: "path",
+    description: "Existing framework manifest to use when generating the Project Map",
+  },
+  "contract-graph": {
+    type: "string",
+    valueHint: "path",
+    description: "Existing Contract Graph snapshot to use without controllers",
+  },
+  "runtime-policy": {
+    type: "string",
+    valueHint: "path",
+    description: `Runtime policy manifest (default: ${DEFAULT_RUNTIME_POLICY_PATH} when present)`,
+  },
+  "provider-profile": {
+    type: "string",
+    valueHint: "path",
+    description: `Provider profile manifest (default: ${DEFAULT_PROVIDER_PROFILE_PATH} when present)`,
+  },
+  json: { type: "boolean", description: "Print the Project Map JSON to stdout" },
+  help: { type: "boolean", alias: "h", description: "Show this help message" },
+};
 export const PROJECT_MANIFEST_BUNDLE_SCHEMA_VERSIONS = {
   contractGraph: "croco.manifest.contract-graph.v1",
   problems: "croco.manifest.problems.v1",
@@ -339,9 +388,7 @@ export const projectMap = defineCommand({
     name: "map",
     description: "Generate and check an LLM-readable Croco Project Map manifest",
   },
-  args: {
-    ...GLOBAL_OPTIONS,
-  },
+  args: PROJECT_MAP_FLAGS,
   async run({ rawArgs }) {
     getCrocoCommandRuntime().setExitCode(await runProjectMap(rawArgs));
   },
@@ -358,15 +405,10 @@ export async function runProjectMap(
   const parsed = parseProjectMapArgs(args);
   const io = { ...createDefaultIo(), ...options.io };
 
-  if (parsed.kind === "help") {
-    printProjectMapHelp(io);
-    return 0;
-  }
-
-  if (parsed.kind === "invalid") {
-    io.stderr(parsed.message);
-    printProjectMapHelp(io);
-    return 1;
+  if (parsed.kind !== "run") {
+    if (parsed.kind === "invalid") io.stderr(parsed.message);
+    io.stdout(await renderUsage(projectMap, { meta: { name: "croco project" } }));
+    return parsed.kind === "help" ? 0 : 1;
   }
 
   try {
@@ -413,32 +455,83 @@ export async function runProjectMap(
 }
 
 export function parseProjectMapArgs(args: readonly string[]): ProjectMapParseResult {
-  if (args.includes("--help") || args.includes("-h")) {
-    return { kind: "help" };
+  const switches = new Set<string>();
+  const values = new Map<string, string>();
+  const sourcePaths: string[] = [];
+  let positionalOnly = false;
+  let controllerGlob: string | null = null;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (!positionalOnly && arg === "--") {
+      positionalOnly = true;
+      continue;
+    }
+    if (positionalOnly || !arg || !arg.startsWith("-")) {
+      if (!arg || controllerGlob !== null) {
+        return { kind: "invalid", message: "Expected at most one positional controller glob." };
+      }
+      controllerGlob = arg;
+      continue;
+    }
+
+    const equals = arg.indexOf("=");
+    const flag = equals < 0 ? arg : arg.slice(0, equals);
+    const name = flag === "-h" ? "help" : flag.slice(2);
+    const option =
+      (flag === "-h" || flag.startsWith("--")) && Object.hasOwn(PROJECT_MAP_FLAGS, name)
+        ? PROJECT_MAP_FLAGS[name]
+        : undefined;
+    if (!option) return { kind: "invalid", message: `Unknown Project Map option '${flag}'.` };
+
+    if (option.type === "boolean") {
+      if (equals >= 0) return { kind: "invalid", message: `Option ${flag} does not take a value.` };
+      switches.add(name);
+      continue;
+    }
+
+    let value: string | undefined;
+    if (equals >= 0) {
+      value = arg.slice(equals + 1);
+    } else {
+      const next = args[index + 1];
+      if (next !== undefined && !next.startsWith("--") && next !== "-h") {
+        value = next;
+        index += 1;
+      } else if (name === "manifest-bundle") {
+        value = DEFAULT_PROJECT_MANIFEST_BUNDLE_DIR;
+      }
+    }
+    if (!value) return { kind: "invalid", message: `Option ${flag} requires a nonempty value.` };
+
+    if (name === "source") {
+      sourcePaths.push(value);
+    } else {
+      if (values.has(name))
+        return { kind: "invalid", message: `Option ${flag} may only be supplied once.` };
+      values.set(name, value);
+    }
   }
 
-  const out = getFlagValue(args, "--out");
-  const check = args.includes("--check");
-  const manifest =
-    getFlagValue(args, "--manifest") ?? (check ? (out ?? DEFAULT_PROJECT_MAP_PATH) : null);
-  const manifestBundle = args.includes("--manifest-bundle")
-    ? (getFlagValue(args, "--manifest-bundle") ?? DEFAULT_PROJECT_MANIFEST_BUNDLE_DIR)
-    : null;
+  if (switches.has("help")) return { kind: "help" };
+
+  const out = values.get("out") ?? null;
+  const check = switches.has("check");
 
   return {
     kind: "run",
     options: {
-      controllers: getFlagValue(args, "--controllers") ?? getFirstPosition(args),
-      sourcePaths: getFlagValues(args, "--source"),
+      controllers: values.get("controllers") ?? controllerGlob,
+      sourcePaths,
       out,
-      manifest,
+      manifest: values.get("manifest") ?? (check ? (out ?? DEFAULT_PROJECT_MAP_PATH) : null),
       check,
-      json: args.includes("--json"),
-      frameworkManifest: getFlagValue(args, "--framework-manifest"),
-      contractGraph: getFlagValue(args, "--contract-graph"),
-      runtimePolicy: getFlagValue(args, "--runtime-policy"),
-      providerProfile: getFlagValue(args, "--provider-profile"),
-      manifestBundle,
+      json: switches.has("json"),
+      frameworkManifest: values.get("framework-manifest") ?? null,
+      contractGraph: values.get("contract-graph") ?? null,
+      runtimePolicy: values.get("runtime-policy") ?? null,
+      providerProfile: values.get("provider-profile") ?? null,
+      manifestBundle: values.get("manifest-bundle") ?? null,
     },
   };
 }
@@ -1159,25 +1252,6 @@ function hasProjectMapErrors(manifest: ProjectMapManifest): boolean {
   return manifest.diagnostics.some((diagnostic) => diagnostic.severity === "error");
 }
 
-function printProjectMapHelp(io: ProjectMapIo): void {
-  io.stdout(`Usage: croco project map --controllers <glob> [--out croco.project-map.json]
-       croco project map --controllers <glob> --check --manifest croco.project-map.json
-
-Options:
-  --controllers <glob>          Controller files used to build the Contract Graph
-  --source <path>               Source file or directory to scan for providers, events, telemetry, and entrypoints; may be repeated
-  --out <path>                  Write the stable Project Map manifest JSON
-  --manifest-bundle <dir>       Write or check the inspectable Project manifest bundle
-  --check                       Compare the generated manifest with --manifest and fail on drift
-  --manifest <path>             Existing Project Map manifest for --check (default: croco.project-map.json)
-  --framework-manifest <path>   Existing framework manifest to read when controllers are not provided
-  --contract-graph <path>       Existing Contract Graph snapshot to read when controllers are not provided
-  --runtime-policy <path>       Runtime policy manifest (default: croco-runtime-policy.manifest.json when present)
-  --provider-profile <path>     Provider profile manifest (default: croco-saas-profile.manifest.json when present)
-  --json                        Print the Project Map JSON to stdout
-  --help, -h                    Show this help message`);
-}
-
 function readRootPackageManifest(path: string, io: ProjectMapIo): RootPackageManifest {
   const manifest = readJson(path, io);
   const record = asRecord(manifest);
@@ -1713,64 +1787,6 @@ function resolvePath(path: string, cwd: string): string {
 
 function toStablePath(path: string): string {
   return path.split("\\").join("/");
-}
-
-function getFlagValue(args: readonly string[], flag: string): string | null {
-  const index = args.indexOf(flag);
-  const value = index >= 0 ? args[index + 1] : undefined;
-
-  return value && !value.startsWith("--") ? value : null;
-}
-
-function getFlagValues(args: readonly string[], flag: string): string[] {
-  const values: string[] = [];
-
-  for (let index = 0; index < args.length; index += 1) {
-    if (args[index] !== flag) {
-      continue;
-    }
-
-    const value = args[index + 1];
-    if (value && !value.startsWith("--")) {
-      values.push(value);
-      index += 1;
-    }
-  }
-
-  return values;
-}
-
-function getFirstPosition(args: readonly string[]): string | null {
-  const valueFlags = new Set([
-    "--controllers",
-    "--source",
-    "--out",
-    "--manifest",
-    "--manifest-bundle",
-    "--framework-manifest",
-    "--contract-graph",
-    "--runtime-policy",
-    "--provider-profile",
-  ]);
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-
-    if (!arg) {
-      continue;
-    }
-
-    if (valueFlags.has(arg)) {
-      index += 1;
-      continue;
-    }
-
-    if (!arg.startsWith("-")) {
-      return arg;
-    }
-  }
-
-  return null;
 }
 
 function compareById(left: { readonly id: string }, right: { readonly id: string }): number {
