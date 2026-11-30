@@ -2861,84 +2861,84 @@
       "file": "packages/transports-http/README.md",
       "blockIndex": 2,
       "language": "typescript",
-      "openingLine": 122,
+      "openingLine": 127,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 3,
       "language": "typescript",
-      "openingLine": 163,
+      "openingLine": 168,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 4,
       "language": "ts",
-      "openingLine": 195,
+      "openingLine": 200,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 5,
       "language": "typescript",
-      "openingLine": 259,
+      "openingLine": 264,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 6,
       "language": "typescript",
-      "openingLine": 275,
+      "openingLine": 280,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 7,
       "language": "typescript",
-      "openingLine": 323,
+      "openingLine": 328,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 8,
       "language": "typescript",
-      "openingLine": 416,
+      "openingLine": 421,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 9,
       "language": "typescript",
-      "openingLine": 455,
-      "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
-    },
-    {
-      "file": "packages/transports-http/README.md",
-      "blockIndex": 10,
-      "language": "typescript",
-      "openingLine": 507,
+      "openingLine": 460,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 11,
       "language": "typescript",
-      "openingLine": 521,
+      "openingLine": 536,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 12,
       "language": "typescript",
-      "openingLine": 543,
+      "openingLine": 550,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {
       "file": "packages/transports-http/README.md",
       "blockIndex": 13,
       "language": "typescript",
-      "openingLine": 558,
+      "openingLine": 572,
+      "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
+    },
+    {
+      "file": "packages/transports-http/README.md",
+      "blockIndex": 14,
+      "language": "typescript",
+      "openingLine": 587,
       "reason": "Legacy authored docs block is not yet isolated for documentation typechecking."
     },
     {

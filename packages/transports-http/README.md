@@ -503,7 +503,7 @@ status/body 또는 handler가 던진 오류를 유지하며 handler나 환급을
 
 Node 서버에서 `clientIdentity`를 생략하면 기본 정책은 연결의 소켓 peer 주소를 사용합니다. 리버스 프록시나 로드 밸런서 뒤에서는 이 주소가 프록시의 주소이므로, 실제 클라이언트별로 제한하려면 신뢰할 수 있는 헤더를 `trustedProxyHeaders`로 지정하거나 커스텀 `clientIdentity` 정책을 제공해야 합니다.
 
-```typescript
+```typescript no-check
 rateLimitHttpMiddleware({
   rateLimiter,
   policy: createSlidingWindowPolicy("http", 100, 60_000),
