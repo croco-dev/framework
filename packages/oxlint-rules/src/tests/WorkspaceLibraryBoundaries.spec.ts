@@ -1,0 +1,76 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+
+const pluginPath = fileURLToPath(new URL("../index.ts", import.meta.url));
+const oxlintPath = fileURLToPath(
+  new URL("../../../../node_modules/oxlint/bin/oxlint", import.meta.url),
+);
+
+it.each([
+  ["project", "root"],
+  ["libs/worktrees/service/project", "root"],
+  ["libs/worktrees/service/project", "inside"],
+  ["libs/worktrees/service/project", "outside"],
+] as const)("checks library boundaries for %s from %s the workspace", (checkout, invocation) => {
+  const directory = mkdtempSync(join(tmpdir(), "croco-library-boundaries-"));
+  const workspace = join(directory, checkout);
+  const config = join(workspace, ".oxlintrc.json");
+  const ui = "templates/addon/libs/orders/src/ui/entry.ts";
+  const service = "templates/addon/libs/orders/src/service/entry.ts";
+  try {
+    mkdirSync(dirname(join(workspace, ui)), { recursive: true });
+    mkdirSync(dirname(join(workspace, service)), { recursive: true });
+    writeFileSync(
+      config,
+      JSON.stringify({
+        categories: { correctness: "off" },
+        jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
+        rules: {
+          "@croco/oxlint-rules/no-cross-domain-import": "error",
+          "@croco/oxlint-rules/no-datasource-import": "error",
+        },
+      }),
+    );
+    writeFileSync(
+      join(workspace, ui),
+      "import '../../../payments/src/payment';\nimport '../datasource/repository';\n",
+    );
+    writeFileSync(join(workspace, service), "export * from '../datasource/repository';\n");
+
+    const cwd =
+      invocation === "root"
+        ? workspace
+        : invocation === "inside"
+          ? dirname(join(workspace, ui))
+          : directory;
+    const args =
+      invocation === "root"
+        ? [ui, service]
+        : ["-c", config, join(workspace, ui), join(workspace, service)];
+    const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", ...args], {
+      cwd,
+      encoding: "utf8",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe("");
+    const output = JSON.parse(result.stdout) as {
+      diagnostics: { code: string; filename: string }[];
+    };
+    expect(
+      output.diagnostics.map(({ code, filename }) => [code, filename.split(/[/\\]/).at(-2)]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["@croco/oxlint-rules(no-cross-domain-import)", "ui"],
+        ["@croco/oxlint-rules(no-datasource-import)", "service"],
+      ]),
+    );
+    expect(output.diagnostics).toHaveLength(2);
+    expect(result.status).toBe(1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

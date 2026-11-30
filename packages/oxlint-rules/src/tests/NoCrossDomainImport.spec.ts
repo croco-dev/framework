@@ -14,6 +14,7 @@ function run(file: string, type: DeclarationType, value: string | null): unknown
   const reports: unknown[] = [];
   const node = { type, source: value === null ? null : { type: "Literal", value } };
   const context = {
+    cwd: path.resolve("/repo"),
     filename: path.resolve("/repo", file),
     report(descriptor: unknown) {
       reports.push(descriptor);
@@ -29,6 +30,7 @@ function run(file: string, type: DeclarationType, value: string | null): unknown
 describe.each(declarationTypes)("no-cross-domain-import %s", (type) => {
   it.each([
     ["libs/orders/src/service/index.ts", "../../../payments/src/payment"],
+    ["libs/orders/src/service/index.ts", "../../../../../repo/libs/payments/src/payment"],
     ["libs/orders/src/service/index.ts", "../../../payments"],
     ["libs/orders/service/src/index.ts", "../../../payments/service/src/payment"],
     ["libs/orders/service/src/index.ts", "../../../payments"],

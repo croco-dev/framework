@@ -1,20 +1,9 @@
 import path from "node:path";
 import type { Rule } from "eslint";
 import type { ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration } from "estree";
+import { findWorkspaceRoot, getLibPathParts, isDatasourcePath } from "./libraryPath.ts";
 
 const SHARED_DOMAIN = "shared";
-
-const isDatasourcePath = (pathRest: string): boolean => pathRest.split("/").includes("datasource");
-
-const getLibPathParts = (filePath: string): readonly [string, string] | null => {
-  const match = filePath.replace(/\\/g, "/").match(/(?:^|\/)libs\/([^/]+)(?:\/(.*))?$/);
-
-  if (!match) {
-    return null;
-  }
-
-  return [match[1], match[2] ?? ""];
-};
 
 const rule: Rule.RuleModule = {
   meta: {
@@ -29,6 +18,16 @@ const rule: Rule.RuleModule = {
     schema: [],
   },
   create(context) {
+    const sourcePath = path.resolve(context.cwd, context.filename);
+    const workspaceRoot = findWorkspaceRoot(sourcePath, context.cwd);
+    const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
+    if (!sourceParts) {
+      return {};
+    }
+
+    const [sourceDomain, sourceRest] = sourceParts;
+    const sourceIsDatasource = isDatasourcePath(sourceRest);
+    const sourceDirectory = path.dirname(sourcePath);
     const checkSource = (
       node: ImportDeclaration | ExportNamedDeclaration | ExportAllDeclaration,
     ): void => {
@@ -37,15 +36,10 @@ const rule: Rule.RuleModule = {
         return;
       }
 
-      const sourceParts = getLibPathParts(context.filename);
-      if (!sourceParts) {
-        return;
-      }
-
-      const [sourceDomain, sourceRest] = sourceParts;
-      const sourceIsDatasource = isDatasourcePath(sourceRest);
-      const targetPath = path.resolve(path.dirname(context.filename), sourceValue);
-      const targetParts = getLibPathParts(targetPath);
+      const targetParts = getLibPathParts(
+        workspaceRoot,
+        path.resolve(sourceDirectory, sourceValue),
+      );
 
       if (!targetParts) {
         return;

@@ -1,20 +1,11 @@
 import path from "node:path";
 import type { Rule } from "eslint";
 import type { ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration } from "estree";
+import { findWorkspaceRoot, getLibPathParts, isDatasourcePath } from "./libraryPath.ts";
 
 const RESTRICTED_LAYERS = ["domain", "service", "application"] as const;
 
 type RestrictedLayer = (typeof RESTRICTED_LAYERS)[number];
-
-const getLibPathRest = (filePath: string): string | null => {
-  const match = filePath.replace(/\\/g, "/").match(/(?:^|\/)libs\/[^/]+(?:\/(.*))?$/);
-
-  if (!match) {
-    return null;
-  }
-
-  return match[1] ?? "";
-};
 
 const getRestrictedLayer = (pathRest: string): RestrictedLayer | null => {
   const segments = pathRest.split("/");
@@ -26,8 +17,6 @@ const getRestrictedLayer = (pathRest: string): RestrictedLayer | null => {
 
   return null;
 };
-
-const isDatasourcePath = (pathRest: string): boolean => pathRest.split("/").includes("datasource");
 
 const rule: Rule.RuleModule = {
   meta: {
@@ -41,6 +30,19 @@ const rule: Rule.RuleModule = {
     schema: [],
   },
   create(context) {
+    const sourcePath = path.resolve(context.cwd, context.filename);
+    const workspaceRoot = findWorkspaceRoot(sourcePath, context.cwd);
+    const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
+    if (!sourceParts) {
+      return {};
+    }
+
+    const currentLayer = getRestrictedLayer(sourceParts[1]);
+    if (!currentLayer) {
+      return {};
+    }
+
+    const sourceDirectory = path.dirname(sourcePath);
     const checkSource = (
       node: ImportDeclaration | ExportNamedDeclaration | ExportAllDeclaration,
     ): void => {
@@ -49,20 +51,11 @@ const rule: Rule.RuleModule = {
         return;
       }
 
-      const sourceRest = getLibPathRest(context.filename);
-      if (!sourceRest) {
-        return;
-      }
-
-      const currentLayer = getRestrictedLayer(sourceRest);
-      if (!currentLayer) {
-        return;
-      }
-
-      const targetPath = path.resolve(path.dirname(context.filename), sourceValue);
-      const targetRest = getLibPathRest(targetPath);
-
-      if (!targetRest || !isDatasourcePath(targetRest)) {
+      const targetParts = getLibPathParts(
+        workspaceRoot,
+        path.resolve(sourceDirectory, sourceValue),
+      );
+      if (!targetParts || !isDatasourcePath(targetParts[1])) {
         return;
       }
 
