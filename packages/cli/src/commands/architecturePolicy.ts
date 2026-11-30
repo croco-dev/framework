@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve, win32 } from "node:path";
+import { parseArgs } from "node:util";
 import { defineCommand } from "citty";
 import {
   checkArchitecturePolicy,
@@ -20,6 +21,7 @@ export type ArchitecturePolicyCheckIo = {
 type ArchitecturePolicyCheckOptions = {
   readonly manifest: string;
   readonly root: string | null;
+  readonly cwd?: string;
   readonly json: boolean;
 };
 
@@ -27,6 +29,13 @@ type ArchitecturePolicyCheckParseResult =
   | { readonly kind: "help" }
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "run"; readonly options: ArchitecturePolicyCheckOptions };
+
+const ARCHITECTURE_POLICY_CHECK_OPTIONS = {
+  cwd: GLOBAL_OPTIONS.cwd,
+  manifest: { type: "string", description: "Architecture policy manifest" },
+  root: { type: "string", description: "Repository or generated app root" },
+  json: { type: "boolean", description: "Print a stable JSON report" },
+} as const;
 
 function createDefaultIo(): ArchitecturePolicyCheckIo {
   const runtime = getCrocoCommandRuntime();
@@ -43,9 +52,7 @@ export const architecturePolicyCheck = defineCommand({
     name: "check",
     description: "Validate static architecture policy manifests",
   },
-  args: {
-    ...GLOBAL_OPTIONS,
-  },
+  args: ARCHITECTURE_POLICY_CHECK_OPTIONS,
   async run({ rawArgs }) {
     getCrocoCommandRuntime().setExitCode(await runArchitecturePolicyCheck(rawArgs));
   },
@@ -82,8 +89,9 @@ export async function runArchitecturePolicyCheck(
   }
 
   try {
-    const manifestPath = resolvePath(parsed.options.manifest, io.cwd);
-    const rootDir = resolvePath(parsed.options.root ?? ".", io.cwd);
+    const cwd = resolvePath(parsed.options.cwd ?? ".", io.cwd);
+    const manifestPath = resolvePath(parsed.options.manifest, cwd);
+    const rootDir = resolvePath(parsed.options.root ?? ".", cwd);
     const manifest = parseArchitecturePolicyManifest(io.readFile(manifestPath));
     const report = checkArchitecturePolicy({ rootDir, manifest });
 
@@ -118,88 +126,59 @@ export function parseArchitecturePolicyCheckArgs(
     return { kind: "help" };
   }
 
-  const consumedIndexes = getConsumedArgumentIndexes(args);
-  const manifest = getFlagValue(args, "--manifest");
-  const root = getFlagValue(args, "--root");
-  const positionalManifest = getFirstPosition(args, consumedIndexes);
-  const selectedManifest = manifest ?? positionalManifest;
+  try {
+    const { values, positionals, tokens } = parseArgs({
+      args: [...args],
+      options: ARCHITECTURE_POLICY_CHECK_OPTIONS,
+      allowPositionals: true,
+      strict: true,
+      tokens: true,
+    });
+    for (const token of tokens) {
+      if (token.kind === "option" && token.value === "") {
+        return { kind: "invalid", message: `Option ${token.rawName} requires a nonempty value.` };
+      }
+    }
 
-  if (!selectedManifest) {
+    const manifest = values.manifest ?? positionals[0];
+    if (!manifest) {
+      return {
+        kind: "invalid",
+        message: "Missing architecture policy manifest. Pass --manifest <path>.",
+      };
+    }
+    const extra = positionals[values.manifest === undefined ? 1 : 0];
+    if (extra !== undefined) {
+      return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
+    }
     return {
-      kind: "invalid",
-      message: "Missing architecture policy manifest. Pass --manifest <path>.",
+      kind: "run",
+      options: {
+        manifest,
+        root: values.root ?? null,
+        json: values.json ?? false,
+        ...(values.cwd === undefined ? {} : { cwd: values.cwd }),
+      },
     };
+  } catch (error) {
+    return { kind: "invalid", message: error instanceof Error ? error.message : String(error) };
   }
-
-  return {
-    kind: "run",
-    options: {
-      manifest: selectedManifest,
-      root,
-      json: args.includes("--json"),
-    },
-  };
 }
 
 function printArchitecturePolicyCheckHelp(io: ArchitecturePolicyCheckIo): void {
-  io.stdout(`Usage: croco architecture-policy check --manifest <croco.arch.json> [--root <dir>] [--json]
-       croco architecture-policy check <croco.arch.json> [--root <dir>] [--json]
+  io.stdout(`Usage: croco architecture-policy check --manifest <croco.arch.json> [--root <dir>] [--cwd <dir>] [--json]
+       croco architecture-policy check <croco.arch.json> [--root <dir>] [--cwd <dir>] [--json]
 
 Options:
   --manifest <path> Architecture policy manifest
   --root <dir>      Repository or generated app root. Defaults to the current directory.
+  --cwd <dir>       Resolve the manifest and root from this working directory.
   --json            Print a stable JSON report
   --help, -h        Show this help message`);
 }
 
 function printJsonReport(io: ArchitecturePolicyCheckIo, report: ArchitecturePolicyReport): void {
   io.stdout(`${JSON.stringify(report, null, 2)}\n`);
-}
-
-function getFlagValue(args: readonly string[], flag: string): string | null {
-  for (let index = args.length - 1; index >= 0; index -= 1) {
-    if (args[index] !== flag) {
-      continue;
-    }
-
-    const value = args[index + 1];
-    return value && !value.startsWith("-") ? value : null;
-  }
-
-  return null;
-}
-
-function getFirstPosition(
-  args: readonly string[],
-  consumedIndexes = new Set<number>(),
-): string | null {
-  return args.find((arg, index) => !consumedIndexes.has(index) && !arg.startsWith("-")) ?? null;
-}
-
-function getConsumedArgumentIndexes(args: readonly string[]): Set<number> {
-  const consumed = new Set<number>();
-  const valueFlags = new Set(["--manifest", "--root"]);
-  const booleanFlags = new Set(["--json"]);
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-
-    if (valueFlags.has(arg)) {
-      consumed.add(index);
-
-      const value = args[index + 1];
-      if (value && !value.startsWith("-")) {
-        consumed.add(index + 1);
-      }
-      continue;
-    }
-
-    if (booleanFlags.has(arg)) {
-      consumed.add(index);
-    }
-  }
-
-  return consumed;
 }
 
 function resolvePath(path: string, cwd: string): string {
