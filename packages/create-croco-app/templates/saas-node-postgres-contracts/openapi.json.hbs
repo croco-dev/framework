@@ -82,6 +82,16 @@
         "tags": [
           "JobsController"
         ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller"
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -311,6 +321,16 @@
         "tags": [
           "JobsController"
         ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller"
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -510,6 +530,16 @@
         "tags": [
           "JobsController"
         ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller"
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -613,6 +643,16 @@
         "summary": "JobsController.cancel",
         "tags": [
           "JobsController"
+        ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller"
+          }
         ],
         "parameters": [
           {
@@ -827,6 +867,16 @@
         "summary": "JobsController.replay",
         "tags": [
           "JobsController"
+        ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller"
+          }
         ],
         "parameters": [
           {
@@ -1131,6 +1181,16 @@
         "summary": "OperationsController.diagnostics",
         "tags": [
           "OperationsController"
+        ],
+        "x-croco-guards": [
+          {
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "route"
+          },
+          {
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "route"
+          }
         ],
         "responses": {
           "200": {

@@ -6,19 +6,27 @@ import { createApp, createGracefulShutdownController } from "@croco/transports-h
 import type { CrocoApp, MiddlewareFunction } from "@croco/transports-http";
 import { generatedDiGraph } from "../.croco/di.generated";
 import { BootstrapLogger } from "./bootstrapLogger";
-import { APPLICATION_CONTROLLERS, createSaasCompositionRoot } from "./compositionRoot";
+import {
+  APPLICATION_CONTROLLERS,
+  createSaasCompositionRoot,
+  type SaasProfileAuthOptions,
+} from "./compositionRoot";
 import {
   assertGeneratedSaasProfileGraph,
   createGeneratedSaasHttpAppConfig,
-  type GeneratedSaasProfileMode,
 } from "./generatedSaasProviderProfile";
 import { ApplicationBootstrapProblem } from "./problems";
 
 export type CreateCrocoAppOptions = {
   readonly additionalMiddlewares?: readonly MiddlewareFunction[];
-  readonly profileMode?: GeneratedSaasProfileMode;
   readonly hostPlatform?: "node" | "lambda" | "cloudflare-workers";
-};
+} & (
+  | {
+      readonly profileMode?: Exclude<SaasProfileAuthOptions["profileMode"], "zero-credential">;
+      readonly authProvider?: never;
+    }
+  | Extract<SaasProfileAuthOptions, { readonly profileMode: "zero-credential" }>
+);
 
 export type RuntimeOwnedCrocoApp = CrocoApp & {
   readonly applicationRuntime: ApplicationRuntime;
@@ -36,7 +44,11 @@ export function createCrocoDiGraphApplication(): Promise<RuntimeOwnedCrocoApp> {
 export async function createCrocoApp(
   options: CreateCrocoAppOptions = {},
 ): Promise<RuntimeOwnedCrocoApp> {
-  const profileMode = options.profileMode ?? "production";
+  const profileAuth: SaasProfileAuthOptions =
+    options.profileMode === "zero-credential"
+      ? { profileMode: "zero-credential", authProvider: options.authProvider }
+      : { profileMode: options.profileMode ?? "production" };
+  const profileMode = profileAuth.profileMode;
   const logger = new BootstrapLogger();
   let disposeRuntime = (): Promise<void> => Promise.resolve();
   const gracefulShutdown = createGracefulShutdownController({
@@ -48,7 +60,7 @@ export async function createCrocoApp(
 
   try {
     const application = createSaasCompositionRoot({
-      profileMode,
+      ...profileAuth,
       logger,
       shutdownMiddleware: gracefulShutdown.middleware,
       ...(options.additionalMiddlewares === undefined

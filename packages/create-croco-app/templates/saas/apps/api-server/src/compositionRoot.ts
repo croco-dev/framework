@@ -13,13 +13,23 @@ import {
 import { NoopTxAdapter } from "./inMemoryAdapters";
 import { DemoBillingGateway } from "./saasDemo";
 
-export type CreateSaasCompositionRootOptions = {
-  readonly profileMode: GeneratedSaasProfileMode;
+export type CreateSaasCompositionRootOptions = SaasProfileAuthOptions & {
   readonly logger: ILogger;
   readonly shutdownMiddleware: MiddlewareFunction;
   readonly additionalMiddlewares?: readonly MiddlewareFunction[];
   readonly hostPlatform?: "node" | "lambda" | "cloudflare-workers";
 };
+
+/**
+ * Only zero-credential mode accepts an injected auth provider. Without one, every guarded route answers 401;
+ * production mode always authenticates through the selected profile's provider.
+ */
+export type SaasProfileAuthOptions =
+  | {
+      readonly profileMode: Exclude<GeneratedSaasProfileMode, "zero-credential">;
+      readonly authProvider?: never;
+    }
+  | { readonly profileMode: "zero-credential"; readonly authProvider?: AuthProvider };
 
 export const APPLICATION_CONTROLLERS = SAAS_APPLICATION_CONTROLLERS;
 
@@ -27,7 +37,7 @@ export function createSaasCompositionRoot(options: CreateSaasCompositionRootOpti
   const localProviders =
     options.profileMode === "zero-credential"
       ? {
-          auth: createLocalAuthProvider(),
+          auth: options.authProvider ?? createLocalAuthProvider(),
           billing: new DemoBillingGateway(),
           storage: new InMemoryStorageProvider(),
           tasks: createLocalTaskDispatcher(),

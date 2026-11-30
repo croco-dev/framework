@@ -18,6 +18,19 @@ export class AiTenantNotFoundProblem extends Problem {
   }
 }
 
+export class AiTenantAccessDeniedProblem extends Problem {
+  readonly code = "ai-saas/tenant-access-denied";
+  readonly category = ProblemCategory.Forbidden;
+
+  constructor() {
+    super(
+      undefined,
+      undefined,
+      "The authenticated principal cannot use this tenant for AI requests.",
+    );
+  }
+}
+
 export class AiModelRequiredProblem extends Problem {
   readonly code = "ai-saas/model-required";
   readonly category = ProblemCategory.ValidationError;

@@ -9,7 +9,7 @@
     "packages": 3,
     "controllers": 3,
     "routes": 9,
-    "providers": 0,
+    "providers": 2,
     "policies": 1,
     "problems": 14,
     "telemetryBoundaries": 15,
@@ -438,7 +438,7 @@
         "path": "/ops/jobs",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -448,7 +448,7 @@
         "path": "/ops",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 7,
+          "line": 8,
           "column": 8
         }
       },
@@ -472,7 +472,7 @@
         "handlerName": "cancel",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -484,7 +484,7 @@
         "handlerName": "list",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -496,7 +496,7 @@
         "handlerName": "logs",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -508,7 +508,7 @@
         "handlerName": "replay",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -520,7 +520,7 @@
         "handlerName": "show",
         "source": {
           "file": "apps/api-server/src/controllers/JobsController.ts",
-          "line": 71,
+          "line": 75,
           "column": 8
         }
       },
@@ -532,7 +532,7 @@
         "handlerName": "diagnostics",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 7,
+          "line": 8,
           "column": 8
         }
       },
@@ -544,7 +544,7 @@
         "handlerName": "health",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 7,
+          "line": 8,
           "column": 8
         }
       },
@@ -575,7 +575,32 @@
     ]
   },
   "di": {
-    "providers": []
+    "providers": [
+      {
+        "id": "ApplicationAuthGuard",
+        "name": "ApplicationAuthGuard",
+        "scope": "singleton",
+        "dependencies": [
+          "AuthProvider"
+        ],
+        "source": {
+          "file": "apps/api-server/src/routeAccess.ts",
+          "line": 22,
+          "column": 8
+        }
+      },
+      {
+        "id": "ApplicationRolesGuard",
+        "name": "ApplicationRolesGuard",
+        "scope": "singleton",
+        "dependencies": [],
+        "source": {
+          "file": "apps/api-server/src/routeAccess.ts",
+          "line": 36,
+          "column": 8
+        }
+      }
+    ]
   },
   "policies": {
     "runtime": {
@@ -686,37 +711,37 @@
       },
       {
         "kind": "span-wrapper",
-        "id": "span-wrapper:apps/api-server/src/demo/operational-failure-drills.ts:188",
+        "id": "span-wrapper:apps/api-server/src/demo/operational-failure-drills.ts:189",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 188,
+          "line": 189,
           "column": 9
         }
       },
       {
         "kind": "telemetry-flush",
-        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:138",
+        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:139",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 138,
+          "line": 139,
           "column": 5
         }
       },
       {
         "kind": "telemetry-flush",
-        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:191",
+        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:192",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 191,
+          "line": 192,
           "column": 9
         }
       },
       {
         "kind": "telemetry-flush",
-        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:194",
+        "id": "telemetry-flush:apps/api-server/src/demo/operational-failure-drills.ts:195",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 194,
+          "line": 195,
           "column": 11
         }
       },
@@ -749,10 +774,10 @@
       },
       {
         "kind": "telemetry-runtime",
-        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:138",
+        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:139",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 138,
+          "line": 139,
           "column": 5
         }
       },
@@ -767,15 +792,6 @@
       },
       {
         "kind": "telemetry-runtime",
-        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:176",
-        "source": {
-          "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 176,
-          "column": 9
-        }
-      },
-      {
-        "kind": "telemetry-runtime",
         "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:177",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
@@ -785,10 +801,19 @@
       },
       {
         "kind": "telemetry-runtime",
-        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:214",
+        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:178",
         "source": {
           "file": "apps/api-server/src/demo/operational-failure-drills.ts",
-          "line": 214,
+          "line": 178,
+          "column": 9
+        }
+      },
+      {
+        "kind": "telemetry-runtime",
+        "id": "telemetry-runtime:apps/api-server/src/demo/operational-failure-drills.ts:215",
+        "source": {
+          "file": "apps/api-server/src/demo/operational-failure-drills.ts",
+          "line": 215,
           "column": 11
         }
       },
@@ -814,13 +839,31 @@
   },
   "entrypoints": [
     {
+      "kind": "di-provider",
+      "id": "ApplicationAuthGuard",
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 22,
+        "column": 8
+      }
+    },
+    {
+      "kind": "di-provider",
+      "id": "ApplicationRolesGuard",
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 36,
+        "column": 8
+      }
+    },
+    {
       "kind": "http-route",
       "id": "JobsController.cancel",
       "method": "POST",
       "path": "/ops/jobs/:id/cancel",
       "source": {
         "file": "apps/api-server/src/controllers/JobsController.ts",
-        "line": 71,
+        "line": 75,
         "column": 8
       }
     },
@@ -831,7 +874,7 @@
       "path": "/ops/jobs",
       "source": {
         "file": "apps/api-server/src/controllers/JobsController.ts",
-        "line": 71,
+        "line": 75,
         "column": 8
       }
     },
@@ -842,7 +885,7 @@
       "path": "/ops/jobs/:id/logs",
       "source": {
         "file": "apps/api-server/src/controllers/JobsController.ts",
-        "line": 71,
+        "line": 75,
         "column": 8
       }
     },
@@ -853,7 +896,7 @@
       "path": "/ops/jobs/:id/replay",
       "source": {
         "file": "apps/api-server/src/controllers/JobsController.ts",
-        "line": 71,
+        "line": 75,
         "column": 8
       }
     },
@@ -864,7 +907,7 @@
       "path": "/ops/jobs/:id",
       "source": {
         "file": "apps/api-server/src/controllers/JobsController.ts",
-        "line": 71,
+        "line": 75,
         "column": 8
       }
     },
@@ -875,7 +918,7 @@
       "path": "/ops/diagnostics",
       "source": {
         "file": "apps/api-server/src/controllers/OperationsController.ts",
-        "line": 7,
+        "line": 8,
         "column": 8
       }
     },
@@ -886,7 +929,7 @@
       "path": "/ops/health",
       "source": {
         "file": "apps/api-server/src/controllers/OperationsController.ts",
-        "line": 7,
+        "line": 8,
         "column": 8
       }
     },

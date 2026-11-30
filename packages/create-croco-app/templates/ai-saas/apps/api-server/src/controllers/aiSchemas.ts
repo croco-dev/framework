@@ -6,6 +6,7 @@ import {
   AiProviderUnavailableProblem,
   AiQuotaExceededProblem,
   AiRateLimitExceededProblem,
+  AiTenantAccessDeniedProblem,
   AiTenantNotFoundProblem,
   AiTenantRequiredProblem,
 } from "../aiProblems";
@@ -19,6 +20,11 @@ const tenantNotFoundProblem = defineRouteProblem(AiTenantNotFoundProblem, {
   code: "ai-saas/tenant-not-found",
   category: ProblemCategory.NotFound,
   description: "The requested tenant does not exist.",
+});
+const tenantAccessDeniedProblem = defineRouteProblem(AiTenantAccessDeniedProblem, {
+  code: "ai-saas/tenant-access-denied",
+  category: ProblemCategory.Forbidden,
+  description: "The authenticated principal is not a member of the requested tenant.",
 });
 const modelRequiredProblem = defineRouteProblem(AiModelRequiredProblem, {
   code: "ai-saas/model-required",
@@ -140,6 +146,7 @@ export const generateAiRoute = defineRouteContract({
   response: aiGenerateResponseSchema,
   problems: [
     tenantRequiredProblem,
+    tenantAccessDeniedProblem,
     tenantNotFoundProblem,
     modelRequiredProblem,
     quotaExceededProblem,
@@ -154,7 +161,7 @@ export const aiUsageRoute = defineRouteContract({
   path: "/ai/usage",
   operationId: "getAiUsage",
   response: aiUsageStateSchema,
-  problems: [tenantRequiredProblem, tenantNotFoundProblem],
+  problems: [tenantRequiredProblem, tenantAccessDeniedProblem, tenantNotFoundProblem],
 });
 
 export const aiInvocationsRoute = defineRouteContract({
@@ -163,5 +170,5 @@ export const aiInvocationsRoute = defineRouteContract({
   path: "/ai/invocations",
   operationId: "listAiInvocations",
   response: aiInvocationLogListSchema,
-  problems: [tenantRequiredProblem, tenantNotFoundProblem],
+  problems: [tenantRequiredProblem, tenantAccessDeniedProblem, tenantNotFoundProblem],
 });

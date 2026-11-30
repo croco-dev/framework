@@ -273,7 +273,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.list",
@@ -293,7 +295,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.logs",
@@ -313,7 +317,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.replay",
@@ -333,7 +339,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.show",
@@ -353,7 +361,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "OperationsController.diagnostics",
@@ -373,7 +383,9 @@
               "access.guards"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.roles"
+            ]
           },
           {
             "routeId": "OperationsController.health",
@@ -436,7 +448,50 @@
             "unsupportedFields": []
           }
         ],
-        "diagnostics": []
+        "diagnostics": [
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.cancel",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.list",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.logs",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.replay",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.show",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "OperationsController.diagnostics",
+            "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+          }
+        ]
       },
       {
         "consumerId": "rpc-client",
@@ -477,7 +532,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.list",
@@ -495,7 +553,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.logs",
@@ -513,7 +574,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.replay",
@@ -531,7 +595,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "JobsController.show",
@@ -549,7 +616,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "OperationsController.diagnostics",
@@ -567,7 +637,10 @@
               "problems"
             ],
             "missingFields": [],
-            "unsupportedFields": []
+            "unsupportedFields": [
+              "access.guards",
+              "access.roles"
+            ]
           },
           {
             "routeId": "OperationsController.health",
@@ -624,16 +697,251 @@
             "unsupportedFields": []
           }
         ],
-        "diagnostics": []
+        "diagnostics": [
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.cancel",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.cancel",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.list",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.list",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.logs",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.logs",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.replay",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.replay",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.show",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "JobsController.show",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "OperationsController.diagnostics",
+            "message": "RPC fetch client does not consume graph field 'access.guards' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+          },
+          {
+            "code": "contract-consumer-unsupported-route-field",
+            "severity": "warning",
+            "target": "route",
+            "routeId": "OperationsController.diagnostics",
+            "message": "RPC fetch client does not consume graph field 'access.roles' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+          }
+        ]
       }
     ],
-    "diagnostics": []
+    "diagnostics": [
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.cancel",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.cancel",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.cancel",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.cancel'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.list",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.list",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.list",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.list'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.logs",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.logs",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.logs",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.logs'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.replay",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.replay",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.replay",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.replay'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.show",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.show",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "JobsController.show",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'JobsController.show'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "OperationsController.diagnostics",
+        "message": "OpenAPI specification does not consume graph field 'access.roles' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "OperationsController.diagnostics",
+        "message": "RPC fetch client does not consume graph field 'access.guards' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+      },
+      {
+        "code": "contract-consumer-unsupported-route-field",
+        "severity": "warning",
+        "target": "route",
+        "routeId": "OperationsController.diagnostics",
+        "message": "RPC fetch client does not consume graph field 'access.roles' for route 'OperationsController.diagnostics'. The field is reported explicitly instead of being silently dropped."
+      }
+    ]
   },
   "controllers": [
     {
       "name": "JobsController",
       "path": "/ops/jobs",
-      "guards": [],
+      "guards": [
+        {
+          "type": "rest.guard",
+          "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+          "kind": "constructor",
+          "name": "ApplicationAuthGuard",
+          "declaredAt": "controller",
+          "owner": {
+            "controllerName": "JobsController"
+          },
+          "index": 0
+        },
+        {
+          "type": "rest.guard",
+          "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+          "kind": "constructor",
+          "name": "ApplicationRolesGuard",
+          "declaredAt": "controller",
+          "owner": {
+            "controllerName": "JobsController"
+          },
+          "index": 1
+        }
+      ],
       "roles": [],
       "routeIds": [
         "JobsController.cancel",
@@ -681,20 +989,40 @@
         "operationId": "cancelJob"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [
         {
           "kind": "path",
           "name": "id",
-          "schema": {
-            "kind": "string",
-            "typeName": "ZodString",
-            "jsonSafe": true,
-            "minLength": 1
-          }
+          "schema": null
         },
         {
           "kind": "body",
@@ -764,6 +1092,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -1151,90 +1480,60 @@
         "operationId": "listJobs"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [
         {
           "kind": "query",
           "name": "status",
-          "schema": {
-            "kind": "optional",
-            "typeName": "ZodOptional",
-            "jsonSafe": true,
-            "inner": {
-              "kind": "enum",
-              "typeName": "ZodEnum",
-              "jsonSafe": true,
-              "values": [
-                "",
-                "cancelled",
-                "completed",
-                "failed",
-                "pending",
-                "retrying",
-                "running",
-                "timed_out"
-              ]
-            }
-          }
+          "schema": null
         },
         {
           "kind": "query",
           "name": "type",
-          "schema": {
-            "kind": "optional",
-            "typeName": "ZodOptional",
-            "jsonSafe": true,
-            "inner": {
-              "kind": "string",
-              "typeName": "ZodString",
-              "jsonSafe": true
-            }
-          }
+          "schema": null
         },
         {
           "kind": "query",
           "name": "replayOf",
-          "schema": {
-            "kind": "optional",
-            "typeName": "ZodOptional",
-            "jsonSafe": true,
-            "inner": {
-              "kind": "string",
-              "typeName": "ZodString",
-              "jsonSafe": true
-            }
-          }
+          "schema": null
         },
         {
           "kind": "query",
           "name": "limit",
-          "schema": {
-            "kind": "optional",
-            "typeName": "ZodOptional",
-            "jsonSafe": true,
-            "inner": {
-              "kind": "string",
-              "typeName": "ZodString",
-              "jsonSafe": true
-            }
-          }
+          "schema": null
         },
         {
           "kind": "query",
           "name": "offset",
-          "schema": {
-            "kind": "optional",
-            "typeName": "ZodOptional",
-            "jsonSafe": true,
-            "inner": {
-              "kind": "string",
-              "typeName": "ZodString",
-              "jsonSafe": true
-            }
-          }
+          "schema": null
         }
       ],
       "request": {
@@ -1329,6 +1628,7 @@
         },
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -1623,20 +1923,40 @@
         "operationId": "listJobLogs"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [
         {
           "kind": "path",
           "name": "id",
-          "schema": {
-            "kind": "string",
-            "typeName": "ZodString",
-            "jsonSafe": true,
-            "minLength": 1
-          }
+          "schema": null
         }
       ],
       "request": {
@@ -1661,6 +1981,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "array",
         "typeName": "ZodArray",
@@ -1745,20 +2066,40 @@
         "operationId": "replayJob"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [
         {
           "kind": "path",
           "name": "id",
-          "schema": {
-            "kind": "string",
-            "typeName": "ZodString",
-            "jsonSafe": true,
-            "minLength": 1
-          }
+          "schema": null
         },
         {
           "kind": "body",
@@ -1828,6 +2169,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -2215,20 +2557,40 @@
         "operationId": "showJob"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:controller:JobsController:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "controller",
+            "owner": {
+              "controllerName": "JobsController"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [
         {
           "kind": "path",
           "name": "id",
-          "schema": {
-            "kind": "string",
-            "typeName": "ZodString",
-            "jsonSafe": true,
-            "minLength": 1
-          }
+          "schema": null
         }
       ],
       "request": {
@@ -2253,6 +2615,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -2640,8 +3003,37 @@
         "operationId": "getOperationsDiagnostics"
       },
       "access": {
-        "guards": [],
-        "roles": []
+        "guards": [
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:route:OperationsController.diagnostics:0:constructor:ApplicationAuthGuard",
+            "kind": "constructor",
+            "name": "ApplicationAuthGuard",
+            "declaredAt": "route",
+            "owner": {
+              "controllerName": "OperationsController",
+              "methodName": "diagnostics",
+              "routeId": "OperationsController.diagnostics"
+            },
+            "index": 0
+          },
+          {
+            "type": "rest.guard",
+            "id": "rest.guard:route:OperationsController.diagnostics:1:constructor:ApplicationRolesGuard",
+            "kind": "constructor",
+            "name": "ApplicationRolesGuard",
+            "declaredAt": "route",
+            "owner": {
+              "controllerName": "OperationsController",
+              "methodName": "diagnostics",
+              "routeId": "OperationsController.diagnostics"
+            },
+            "index": 1
+          }
+        ],
+        "roles": [
+          "admin"
+        ]
       },
       "entitlements": [],
       "params": [],
@@ -2651,6 +3043,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -2857,6 +3250,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -2963,6 +3357,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -3020,7 +3415,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": false,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3029,7 +3429,9 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true
                   }
                 },
                 {
@@ -3048,7 +3450,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3057,7 +3464,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3066,7 +3478,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": false,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3105,7 +3522,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 }
               ]
@@ -3841,6 +4263,7 @@
         "query": null,
         "headers": null
       },
+      "successStatus": 200,
       "response": {
         "kind": "object",
         "typeName": "ZodObject",
@@ -3898,7 +4321,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": false,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3907,7 +4335,9 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true
                   }
                 },
                 {
@@ -3926,7 +4356,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3935,7 +4370,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3944,7 +4384,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": false,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 },
                 {
@@ -3983,7 +4428,12 @@
                   "schema": {
                     "kind": "number",
                     "typeName": "ZodNumber",
-                    "jsonSafe": true
+                    "jsonSafe": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "exclusiveMaximum": false,
+                    "integer": true
                   }
                 }
               ]

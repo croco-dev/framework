@@ -317,7 +317,11 @@ croco jobs cancel exec_123 --url https://api.example.com --reason "operator stop
 croco jobs replay exec_123 --url https://api.example.com --reason "provider restored"
 
 croco jobs list --url http://localhost:3000/ops
+croco jobs list --url http://localhost:3000/ops --token "Bearer $OPERATOR_SESSION_TOKEN" --token-header authorization
 ```
+
+Newly generated SaaS apps answer `/ops/jobs` only for authenticated principals with the `admin` role. Use
+`--token` with `--token-header authorization` to send the operator's bearer token.
 
 Set `CROCO_JOBS_URL` to omit `--url`. `--json` prints machine-readable output. `list` and `show`
 return a non-zero exit code when any reported job needs operator attention.

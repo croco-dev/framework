@@ -34,6 +34,7 @@ import {
 import { createCrocoApp } from "../app";
 import { generatedSaasProviderProfileManifest } from "../generatedSaasProviderProfile";
 import { assertRealProviderEnv, ProviderProfileEnvMissingError } from "../provider-profile-env";
+import { createFixtureAuthProvider, FIXTURE_OPERATOR, fixtureAuthorization } from "./fixtureAuth";
 
 const PROVIDER_ENV_RECOVERY =
   "Configure every required provider environment variable with a non-placeholder value and rerun the profile check.";
@@ -425,7 +426,10 @@ function createRouteValidationScenario(): OperationalFailureDrillScenario {
       recoveryAction: ROUTE_VALIDATION_RECOVERY,
     },
     run: async () => {
-      const app = await createCrocoApp({ profileMode: "zero-credential" });
+      const app = await createCrocoApp({
+        profileMode: "zero-credential",
+        authProvider: createFixtureAuthProvider(),
+      });
       try {
         const response = await app.fetch(
           new Request("http://localhost/ops/jobs/failure-drill/cancel", {
@@ -433,6 +437,7 @@ function createRouteValidationScenario(): OperationalFailureDrillScenario {
             headers: {
               "content-type": "application/json",
               "x-forwarded-for": "127.0.0.1",
+              ...fixtureAuthorization(FIXTURE_OPERATOR),
             },
             body: JSON.stringify({ reason: 42 }),
           }),
@@ -495,11 +500,17 @@ function createRateLimitScenario(): OperationalFailureDrillScenario {
       recoveryAction: RATE_LIMIT_RECOVERY,
     },
     run: async () => {
-      const app = await createCrocoApp({ profileMode: "zero-credential" });
+      const app = await createCrocoApp({
+        profileMode: "zero-credential",
+        authProvider: createFixtureAuthProvider(),
+      });
       try {
         const request = () =>
           new Request("http://localhost/ops/jobs?limit=0", {
-            headers: { "x-forwarded-for": "127.0.0.1" },
+            headers: {
+              "x-forwarded-for": "127.0.0.1",
+              ...fixtureAuthorization(FIXTURE_OPERATOR),
+            },
           });
         for (let attempt = 0; attempt < 100; attempt += 1) {
           const allowed = await app.fetch(request());
