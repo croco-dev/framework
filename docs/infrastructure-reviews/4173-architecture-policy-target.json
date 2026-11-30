@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The Node CLI resolves the policy manifest and scan root from the requested working directory and validates the arguments before it reads local files.",
+      "files": {
+        "packages/cli/src/commands/architecturePolicy.ts": "0e709d61c9f8bc51ef33f304b37c024c7bbcb3256eaa86387c79bf94920ec0e0",
+        "packages/cli/src/commands/contractCommandArgs.ts": "09ee808f453eaecb305994154587879f0eaf9508e8b65bcbd3596d4fb36795f2"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This local source scan runs before deployment and uses no Kubernetes API, storage, or Pod lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/architecturePolicy.ts",
+            "packages/cli/src/tests/architecturePolicyCheck.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The CLI reads the local workspace before deployment and uses no Lambda invocation or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/architecturePolicy.ts",
+            "packages/cli/src/tests/architecturePolicyCheck.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The CLI scans local files and uses no Worker isolate, bindings, or Container lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/architecturePolicy.ts",
+            "packages/cli/src/tests/architecturePolicyCheck.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

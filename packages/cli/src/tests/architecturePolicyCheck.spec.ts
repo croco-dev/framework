@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runArchitecturePolicyCheck } from "../commands/architecturePolicy.js";
+import { runCroco } from "../commands/root.js";
 
 const tempRepos: string[] = [];
 
@@ -53,12 +54,19 @@ describe("architecturePolicyCheck", () => {
     });
   });
 
-  it("prints text failures with evidence and recovery", async () => {
+  it.each([
+    { args: ["./-app/croco.arch.json", "--root", "-app"] },
+    { args: ["./-app/croco.arch.json", "--root=-app"] },
+    { args: ["--manifest=-app/croco.arch.json", "--root=-app"] },
+    { args: ["--cwd", "-app", "croco.arch.json"] },
+    { args: ["--cwd=-app/config", "--manifest=../croco.arch.json", "--root=.."] },
+    { args: ["--cwd=-app", "--manifest", "croco.arch.json", "--root", "."] },
+  ])("reports the violation in the selected directory for $args", async ({ args }) => {
     const repo = createTempRepo();
     const stdout: string[] = [];
     writeFile(
       repo,
-      "croco.arch.json",
+      "-app/croco.arch.json",
       `${JSON.stringify(
         {
           schemaVersion: "croco.architecture-policy/v1",
@@ -84,20 +92,18 @@ describe("architecturePolicyCheck", () => {
     );
     writeFile(
       repo,
-      "packages/repository-core/package.json",
+      "-app/packages/repository-core/package.json",
       `${JSON.stringify({ name: "@croco/repository-core" }, null, 2)}\n`,
     );
     writeFile(
       repo,
-      "packages/repository-core/src/index.ts",
+      "-app/packages/repository-core/src/index.ts",
       'import { drizzle } from "drizzle-orm";\nexport const value = drizzle;\n',
     );
 
-    const exitCode = await runArchitecturePolicyCheck(["croco.arch.json"], {
-      io: {
-        cwd: repo,
-        stdout: (message) => stdout.push(message),
-      },
+    const { exitCode } = await runCroco(["architecture-policy", "check", ...args], {
+      cwd: repo,
+      stdout: (message) => stdout.push(message),
     });
 
     expect(exitCode).toBe(1);
@@ -110,6 +116,20 @@ describe("architecturePolicyCheck", () => {
       "Architecture policy check failed with 1 error(s).",
     ]);
   });
+
+  it.each([["--rot", "app"], ["--root"], ["--manifest="], ["--cwd", "--json"]])(
+    "rejects invalid arguments before reading the manifest: %s",
+    async (...args) => {
+      const readFile = vi.fn();
+      const stdout: string[] = [];
+      const exitCode = await runArchitecturePolicyCheck(["policy.json", ...args], {
+        io: { readFile, stderr: vi.fn(), stdout: (message) => stdout.push(message) },
+      });
+      expect(exitCode).toBe(1);
+      expect(readFile).not.toHaveBeenCalled();
+      expect(stdout[0]).toContain("Usage: croco architecture-policy check");
+    },
+  );
 
   it("reports missing manifests as usage errors", async () => {
     const stdout: string[] = [];

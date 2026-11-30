@@ -1180,22 +1180,6 @@
     },
     {
       "packageName": "@croco/cli",
-      "file": "packages/cli/src/commands/architecturePolicy.ts",
-      "line": 187,
-      "column": 24,
-      "code": "TS2345",
-      "message": "Argument of type 'string | undefined' is not assignable to parameter of type 'string'."
-    },
-    {
-      "packageName": "@croco/cli",
-      "file": "packages/cli/src/commands/architecturePolicy.ts",
-      "line": 197,
-      "column": 26,
-      "code": "TS2345",
-      "message": "Argument of type 'string | undefined' is not assignable to parameter of type 'string'."
-    },
-    {
-      "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/createDomain.ts",
       "line": 147,
       "column": 67,
