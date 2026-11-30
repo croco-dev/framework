@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCrocoCommandRuntime, runWithCrocoCommandRuntime } from "../libs/cliRuntime.js";
 import { runGenerateUsageDashboard } from "../commands/generateUsageDashboard.js";
 import { CLI_DIAGNOSTIC_CODES, CLI_LEGACY_DIAGNOSTIC_CODES } from "../libs/diagnosticCodes.js";
@@ -31,12 +31,17 @@ type GeneratedServiceModule = {
   }) => GeneratedUsageDashboardService;
 };
 
+type UsageDashboardRequest = (options: {
+  readonly user?: unknown;
+  readonly tenantId: string;
+}) => Promise<Response>;
+
 describe("GenerateUsageDashboard", () => {
   it.each(["api", "server", "backend"])("should generate in detected apps/%s", async (app) => {
     const cwd = await createWorkspace();
     await fs.rename(path.join(cwd, "apps", "api-server"), path.join(cwd, "apps", app));
     const result = await runGenerateUsageDashboard({ cwd, page: false });
-    expect(result?.api.files).toHaveLength(5);
+    expect(result?.api.files).toHaveLength(6);
     expect(result?.api.registration.status).toBe("updated");
     expect(await fs.readFile(path.join(cwd, "apps", app, "src", "app.ts"), "utf-8")).toContain(
       "UsageDashboardController",
@@ -139,6 +144,7 @@ describe("GenerateUsageDashboard", () => {
       "created",
       "created",
       "created",
+      "created",
     ]);
     expect(result?.api.registration.status).toBe("updated");
     expect(result?.page?.files.map((file) => file.status)).toEqual(["created", "created"]);
@@ -162,6 +168,10 @@ describe("GenerateUsageDashboard", () => {
     expect(controllerContent).toContain("return queryTenantId;");
     expect(controllerContent).not.toContain("queryTenantId[0]");
     expect(controllerContent).toContain("const values = (Array.isArray(value) ? value : [value])");
+    expect(controllerContent).toContain(
+      "@UseGuards(UsageDashboardAuthGuard, UsageDashboardRolesGuard)\nexport class UsageDashboardController {",
+    );
+    expect(controllerContent).toContain('@Get(usageDashboardSnapshotRoute)\n  @Roles("admin")\n');
     assertGeneratedQueryHelpersTypecheck(controllerContent);
     expect(serviceContent).toContain("export type UsageDashboardSnapshot");
     expect(serviceContent).toContain("export type UsageDashboardBillingDeliverySnapshot");
@@ -205,6 +215,8 @@ describe("GenerateUsageDashboard", () => {
     );
     expect(appContent).toContain("controllers: [OperationsController, UsageDashboardController]");
     expect(pageContent).toContain("const API_PATH = '/ops/usage';");
+    expect(pageContent).toContain("credentials: 'same-origin'");
+    expect(pageContent).toContain("Sign in with an admin account to view tenant usage.");
     expect(pageContent).toContain("typeof window === 'undefined'");
     expect(pageContent).toContain("Loading usage");
     expect(pageContent).toContain("meter needs quota attention");
@@ -222,6 +234,7 @@ describe("GenerateUsageDashboard", () => {
     const result = await runGenerateUsageDashboard({ cwd });
 
     expect(result?.api.files.map((file) => file.status)).toEqual([
+      "created",
       "created",
       "created",
       "created",
@@ -395,6 +408,7 @@ await app.listen(3000);
       "skipped-dry-run",
       "skipped-dry-run",
       "skipped-dry-run",
+      "skipped-dry-run",
     ]);
     expect(result?.page?.files.map((file) => file.status)).toEqual([
       "skipped-dry-run",
@@ -424,12 +438,14 @@ await app.listen(3000);
       "exists-no-overwrite",
       "exists-no-overwrite",
       "exists-no-overwrite",
+      "exists-no-overwrite",
     ]);
     expect(skipped?.page?.files.map((file) => file.status)).toEqual([
       "exists-no-overwrite",
       "exists-no-overwrite",
     ]);
     expect(overwritten?.api.files.map((file) => file.status)).toEqual([
+      "overwritten",
       "overwritten",
       "overwritten",
       "overwritten",
@@ -465,6 +481,65 @@ await app.listen(3000);
     expect(routeContent).toContain("path: '/admin/usage'");
   });
 
+  describe("generated route access", () => {
+    let cwd!: string;
+    let requestUsage!: UsageDashboardRequest;
+
+    beforeAll(async () => {
+      cwd = await createWorkspace({
+        consoleWeb: false,
+        tempPrefix: path.join(process.cwd(), ".usage-dashboard-access-"),
+      });
+      await runGenerateUsageDashboard({ cwd });
+      const apiSrc = path.join(cwd, "apps", "api-server", "src");
+      await fs.writeFile(path.join(apiSrc, "saasDemo.ts"), usageDashboardRuntimeFixture());
+      await fs.writeFile(path.join(apiSrc, "usageDashboardHarness.ts"), usageDashboardHarness());
+      ({ requestUsage } = await importGeneratedModule<{ requestUsage: UsageDashboardRequest }>(
+        path.join(apiSrc, "usageDashboardHarness.ts"),
+      ));
+    }, 60_000);
+
+    afterAll(async () => {
+      await fs.rm(cwd, { force: true, recursive: true });
+    });
+
+    it("rejects requests without an authenticated user", async () => {
+      const response = await requestUsage({ user: null, tenantId: "tenant_globex" });
+
+      expect(response.status).toBe(401);
+      expect(await response.text()).not.toContain("tenant_globex");
+    });
+
+    it("rejects requests when no auth provider is wired", async () => {
+      const response = await requestUsage({ tenantId: "tenant_globex" });
+
+      expect(response.status).toBe(401);
+    });
+
+    it("rejects authenticated users without the admin role", async () => {
+      const response = await requestUsage({
+        user: { id: "user_member", tenantId: "tenant_acme", roles: ["member"], permissions: [] },
+        tenantId: "tenant_globex",
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toContain("tenant_globex");
+    });
+
+    it("returns the selected tenant snapshot to admins", async () => {
+      const response = await requestUsage({
+        user: { id: "user_admin", roles: ["admin"], permissions: [] },
+        tenantId: "tenant_globex",
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        tenantId: "tenant_globex",
+        subscriptionStatus: "none",
+      });
+    });
+  });
+
   it("rejects invalid route paths with a stable diagnostic code", async () => {
     const cwd = await createWorkspace();
 
@@ -477,7 +552,7 @@ await app.listen(3000);
     const cwd = await createWorkspace({ apiServerManifest: "{}" });
 
     await expect(runGenerateUsageDashboard({ cwd })).rejects.toThrow(
-      "Missing dependencies in apps/api-server/package.json for generated imports: @croco/problems-core, @croco/billing-core, @croco/entitlements-core, @croco/metering-core, @croco/tenant-core, @croco/framework-context, @croco/protocols-rest, @croco/transports-http, zod.",
+      "Missing dependencies in apps/api-server/package.json for generated imports: @croco/problems-core, @croco/billing-core, @croco/entitlements-core, @croco/metering-core, @croco/tenant-core, @croco/auth-core, @croco/framework-context, @croco/protocols-rest, @croco/transports-http, zod.",
     );
     await expect(
       fs.access(
@@ -868,6 +943,7 @@ async function createWorkspace(
     path.join(cwd, "apps", "api-server", "package.json"),
     options.apiServerManifest ??
       packageManifest([
+        "@croco/auth-core",
         "@croco/billing-core",
         "@croco/entitlements-core",
         "@croco/framework-context",
@@ -1018,4 +1094,53 @@ ${controllerContent.slice(helpersStart)}`;
 
 async function importGeneratedModule<T>(filePath: string): Promise<T> {
   return (await import(pathToFileURL(filePath).href)) as T;
+}
+
+function usageDashboardRuntimeFixture(): string {
+  return `export const defaultSaasRuntime = {
+  tenantStore: {
+    async findById(id: string) {
+      return { id, settings: { features: [] } };
+    },
+  },
+  billingService: {
+    async getSubscription() {
+      return null;
+    },
+  },
+  meterRegistry: {
+    async getByTenant() {
+      return [];
+    },
+  },
+  meteringService: {
+    async getUsage() {
+      return 0;
+    },
+  },
+  entitlementManager: {
+    async check(_tenantId: string, featureKey: string) {
+      return { granted: true, featureKey, type: "boolean" };
+    },
+  },
+};
+`;
+}
+
+function usageDashboardHarness(): string {
+  return `import { Container } from "@croco/framework-context";
+import { createApp } from "@croco/transports-http";
+import { UsageDashboardController } from "./controllers/UsageDashboardController";
+import { UsageDashboardAuthGuard } from "./usage-dashboard/UsageDashboardGuards";
+
+export async function requestUsage(options: { readonly user?: unknown; readonly tenantId: string }) {
+  Container.reset();
+  const authProvider = "user" in options ? { authenticate: async () => options.user } : undefined;
+  Container.set(UsageDashboardAuthGuard, new UsageDashboardAuthGuard(authProvider));
+  const app = createApp({ controllers: [UsageDashboardController], securityValidation: "off" });
+  return app.fetch(
+    new Request("http://localhost/ops/usage", { headers: { "x-tenant-id": options.tenantId } }),
+  );
+}
+`;
 }
