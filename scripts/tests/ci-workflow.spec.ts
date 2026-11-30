@@ -1556,12 +1556,15 @@ exit "$CI_INSTALL_EXIT"
     expect(
       remapUrl("https://github.com/croco-dev/framework/tree/trunk/examples/warehouse%2Dexplorer"),
     ).toBe(`${workspace}/examples/warehouse%2Dexplorer`);
+    expect(remapUrl("https://github.com/croco-dev/framework/tree/trunk")).toBe(workspace);
+    expect(remapUrl("https://github.com/croco-dev/framework/tree/trunk#readme")).toBe(workspace);
     expect(remapUrl("https://github.com/croco-dev/framework/blob/trunk/docs/a.md?plain=1")).toBe(
       `${workspace}/docs/a.md`,
     );
     for (const untouched of [
       "https://github.com/croco-dev/framework/issues/4004",
       "https://github.com/croco-dev/framework/blob/main/AGENTS.md",
+      "https://github.com/croco-dev/framework/tree/trunk-preview",
       "https://github.com/croco-dev/framework/blob/0123456789abcdef0123456789abcdef01234567/AGENTS.md",
       "https://github.com/oxc-project/tsrs/blob/trunk/README.md",
       "https://github.com/croco-dev/framework-docs/blob/trunk/README.md",
@@ -1582,7 +1585,7 @@ exit "$CI_INSTALL_EXIT"
     expect(WORKFLOW).toContain("run: pnpm docs:api:check");
     expect(WORKFLOW).toContain("--exclude-path '(^|/)packages/docs/README\\.md$'");
     expect(WORKFLOW).toContain(
-      "--remap '^https://github\\.com/croco-dev/framework/(blob|tree)/trunk/([^#?]*)([#?].*)?$ file://${{ github.workspace }}/$2'",
+      "--remap '^https://github\\.com/croco-dev/framework/(blob|tree)/trunk(/[^#?]*)?([#?].*)?$ file://${{ github.workspace }}$2'",
     );
     expect((DOCS_SYNC_JOB as Readonly<Record<string, unknown>>).if).toBe("${{ always() }}");
     expect(DOCS_SYNC_JOB_SOURCE).not.toContain("TURBO_TOKEN");

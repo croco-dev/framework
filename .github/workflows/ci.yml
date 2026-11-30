@@ -1762,7 +1762,7 @@ jobs:
             --verbose
             --no-progress
             --root-dir '${{ github.workspace }}/packages/docs/dist'
-            --remap '^https://github\.com/croco-dev/framework/(blob|tree)/trunk/([^#?]*)([#?].*)?$ file://${{ github.workspace }}/$2'
+            --remap '^https://github\.com/croco-dev/framework/(blob|tree)/trunk(/[^#?]*)?([#?].*)?$ file://${{ github.workspace }}$2'
             --exclude '^https://github\.com/croco-dev/framework(#readme)?$'
             --exclude '^https://github\.com/croco-dev/framework/(blob|tree)/[0-9a-f]{40}/'
             --exclude '^https://github\.com/your-org/croco(#readme)?$'
