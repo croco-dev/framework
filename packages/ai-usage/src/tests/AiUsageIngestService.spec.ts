@@ -708,6 +708,87 @@ describe("AiUsageIngestService", () => {
     });
   });
 
+  describe("fractional nanodollar prices", () => {
+    const usageEvent = {
+      tenantId: "tenant-123",
+      modelId: "fractional-price",
+      provider: "custom",
+      idempotencyKey: "fractional-price",
+    };
+    const quotaPolicy = { enforce: vi.fn() };
+    let usageService: AiUsageIngestService;
+
+    beforeEach(() => {
+      quotaPolicy.enforce.mockClear();
+      const pricingTable = new AiPricingTable();
+      pricingTable.setPrice(usageEvent.provider, usageEvent.modelId, {
+        inputPricePerToken: 0.0000000375,
+        outputPricePerToken: 0.000000000125,
+        currency: "USD",
+      });
+      usageService = new AiUsageIngestService({
+        meteringService: mockMeteringCore,
+        pricingTable,
+        quotaPolicy,
+      });
+    });
+
+    it("records the input tokens and exact total for generation", async () => {
+      await usageService.ingestGenerationUsage({
+        ...usageEvent,
+        usage: { inputTokens: 1_000_000, outputTokens: 0, totalTokens: 1_000_000 },
+      });
+
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.prompt_tokens", value: 1_000_000 }),
+      );
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.cost_usd_nanos", value: 37_500_000 }),
+      );
+    });
+
+    it("records the exact total in cost-only tracking", async () => {
+      await usageService.trackCost({
+        ...usageEvent,
+        usage: { inputTokens: 2, outputTokens: 0, totalTokens: 2 },
+      });
+
+      expect(quotaPolicy.enforce).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          meters: [{ meterId: "llm.cost_usd_nanos", value: 75, operation: "cost_tracking" }],
+        }),
+      );
+      expect(mockMeteringCore.record).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ meterId: "llm.cost_usd_nanos", value: 75 }),
+      );
+    });
+
+    it("adds fractional input and output subtotals before checking the total", async () => {
+      await usageService.ingestGenerationUsage({
+        ...usageEvent,
+        usage: { inputTokens: 1, outputTokens: 4, totalTokens: 5 },
+      });
+
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.completion_tokens", value: 4 }),
+      );
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.cost_usd_nanos", value: 38 }),
+      );
+    });
+
+    it("records embedding tokens alongside the exact total", async () => {
+      await usageService.ingestEmbeddingUsage({ ...usageEvent, embeddingTokens: 4 });
+
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.embedding_tokens", value: 4 }),
+      );
+      expect(mockMeteringCore.record).toHaveBeenCalledWith(
+        expect.objectContaining({ meterId: "llm.cost_usd_nanos", value: 150 }),
+      );
+    });
+  });
+
   describe("trackCost", () => {
     it("should calculate cost using AiPricingTable and return cost record", async () => {
       const usageEvent = {
@@ -875,29 +956,47 @@ describe("AiUsageIngestService", () => {
       expect(mockMeteringCore.record).not.toHaveBeenCalled();
     });
 
-    it("should not round fractional nanodollars at large magnitudes", async () => {
-      const pricingTable = new AiPricingTable();
-      pricingTable.setPrice("custom", "fractional-large-cost", {
+    it.each([
+      {
+        case: "fractional subtotal",
         inputPricePerToken: 2_000_000.0000000005,
         outputPricePerToken: 0,
-        currency: "USD",
-      });
-      const isolatedMeteringService = new AiUsageIngestService({
-        meteringService: mockMeteringCore,
-        pricingTable,
-      });
+      },
+      {
+        case: "fraction lost by Number addition",
+        inputPricePerToken: 8_000_000,
+        outputPricePerToken: 5e-10,
+      },
+      { case: "overflow", inputPricePerToken: 10_000_000, outputPricePerToken: 0 },
+    ])(
+      "should reject costs outside safe-integer nanodollars ($case)",
+      async ({ inputPricePerToken, outputPricePerToken }) => {
+        const pricingTable = new AiPricingTable();
+        pricingTable.setPrice("custom", "fractional-large-cost", {
+          inputPricePerToken,
+          outputPricePerToken,
+          currency: "USD",
+        });
+        const quotaPolicy = { enforce: vi.fn() };
+        const isolatedMeteringService = new AiUsageIngestService({
+          meteringService: mockMeteringCore,
+          pricingTable,
+          quotaPolicy,
+        });
 
-      await expect(
-        isolatedMeteringService.trackCost({
-          tenantId: "tenant-123",
-          modelId: "fractional-large-cost",
-          provider: "custom",
-          usage: { inputTokens: 1, outputTokens: 0, totalTokens: 1 },
-          idempotencyKey: "fractional-large-cost",
-        }),
-      ).rejects.toMatchObject({ code: "ai-usage/record-failed" });
-      expect(mockMeteringCore.record).not.toHaveBeenCalled();
-    });
+        await expect(
+          isolatedMeteringService.trackCost({
+            tenantId: "tenant-123",
+            modelId: "fractional-large-cost",
+            provider: "custom",
+            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            idempotencyKey: "fractional-large-cost",
+          }),
+        ).rejects.toMatchObject({ code: "ai-usage/record-failed" });
+        expect(quotaPolicy.enforce).not.toHaveBeenCalled();
+        expect(mockMeteringCore.record).not.toHaveBeenCalled();
+      },
+    );
 
     it("should omit zero-valued token and cost meters", async () => {
       const pricingTable = new AiPricingTable();
@@ -951,20 +1050,27 @@ describe("AiUsageIngestService", () => {
       expect(mockMeteringCore.record).not.toHaveBeenCalled();
     });
 
-    it.each([1.9, Number.MAX_SAFE_INTEGER + 1])(
+    it.each([-1, 1.9, Number.MAX_SAFE_INTEGER + 1])(
       "should reject invalid token value %s before quota or persistence",
       async (inputTokens) => {
         const quotaPolicy = { enforce: vi.fn() };
+        const pricingTable = new AiPricingTable();
+        pricingTable.setPrice("custom", "free-input", {
+          inputPricePerToken: 0,
+          outputPricePerToken: 1e-9,
+          currency: "USD",
+        });
         const isolatedMeteringService = new AiUsageIngestService({
           meteringService: mockMeteringCore,
+          pricingTable,
           quotaPolicy,
         });
 
         await expect(
-          isolatedMeteringService.ingestGenerationUsage({
+          isolatedMeteringService.trackCost({
             tenantId: "tenant-123",
-            modelId: "gpt-4",
-            provider: "openai",
+            modelId: "free-input",
+            provider: "custom",
             usage: { inputTokens, outputTokens: 1, totalTokens: inputTokens + 1 },
             idempotencyKey: "invalid-token",
           }),
