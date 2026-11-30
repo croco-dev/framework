@@ -55,18 +55,18 @@ describe("architecturePolicyCheck", () => {
   });
 
   it.each([
-    { args: ["app/croco.arch.json", "--root", "app"] },
-    { args: ["app/croco.arch.json", "--root=app"] },
-    { args: ["--manifest=app/croco.arch.json", "--root=app"] },
-    { args: ["--cwd", "app", "croco.arch.json"] },
-    { args: ["--cwd=app/config", "--manifest=../croco.arch.json", "--root=.."] },
-    { args: ["--cwd=app", "--manifest", "croco.arch.json", "--root", "."] },
+    { args: ["./-app/croco.arch.json", "--root", "-app"] },
+    { args: ["./-app/croco.arch.json", "--root=-app"] },
+    { args: ["--manifest=-app/croco.arch.json", "--root=-app"] },
+    { args: ["--cwd", "-app", "croco.arch.json"] },
+    { args: ["--cwd=-app/config", "--manifest=../croco.arch.json", "--root=.."] },
+    { args: ["--cwd=-app", "--manifest", "croco.arch.json", "--root", "."] },
   ])("reports the violation in the selected directory for $args", async ({ args }) => {
     const repo = createTempRepo();
     const stdout: string[] = [];
     writeFile(
       repo,
-      "app/croco.arch.json",
+      "-app/croco.arch.json",
       `${JSON.stringify(
         {
           schemaVersion: "croco.architecture-policy/v1",
@@ -92,12 +92,12 @@ describe("architecturePolicyCheck", () => {
     );
     writeFile(
       repo,
-      "app/packages/repository-core/package.json",
+      "-app/packages/repository-core/package.json",
       `${JSON.stringify({ name: "@croco/repository-core" }, null, 2)}\n`,
     );
     writeFile(
       repo,
-      "app/packages/repository-core/src/index.ts",
+      "-app/packages/repository-core/src/index.ts",
       'import { drizzle } from "drizzle-orm";\nexport const value = drizzle;\n',
     );
 

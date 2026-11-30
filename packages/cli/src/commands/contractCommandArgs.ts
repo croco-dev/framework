@@ -1,7 +1,10 @@
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
 
-export function parseContractCommandArgs(args: readonly string[], options: ParseArgsOptionsConfig) {
+export function parseContractCommandArgs<T extends ParseArgsOptionsConfig>(
+  args: readonly string[],
+  options: T,
+) {
   try {
     const { values, positionals, tokens } = parseArgs({
       args: normalizeSeparatePathValues(args, options),

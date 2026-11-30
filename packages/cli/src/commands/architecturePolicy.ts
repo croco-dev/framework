@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve, win32 } from "node:path";
-import { parseArgs } from "node:util";
 import { defineCommand } from "citty";
 import {
   checkArchitecturePolicy,
   formatArchitecturePolicyDiagnostic,
   parseArchitecturePolicyManifest,
 } from "@croco/architecture-policy";
+import { parseContractCommandArgs } from "./contractCommandArgs.js";
 import { GLOBAL_OPTIONS } from "./options.js";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
 import type { ArchitecturePolicyReport } from "@croco/architecture-policy";
@@ -126,43 +126,30 @@ export function parseArchitecturePolicyCheckArgs(
     return { kind: "help" };
   }
 
-  try {
-    const { values, positionals, tokens } = parseArgs({
-      args: [...args],
-      options: ARCHITECTURE_POLICY_CHECK_OPTIONS,
-      allowPositionals: true,
-      strict: true,
-      tokens: true,
-    });
-    for (const token of tokens) {
-      if (token.kind === "option" && token.value === "") {
-        return { kind: "invalid", message: `Option ${token.rawName} requires a nonempty value.` };
-      }
-    }
+  const parsed = parseContractCommandArgs(args, ARCHITECTURE_POLICY_CHECK_OPTIONS);
+  if (parsed.kind === "invalid") return parsed;
 
-    const manifest = values.manifest ?? positionals[0];
-    if (!manifest) {
-      return {
-        kind: "invalid",
-        message: "Missing architecture policy manifest. Pass --manifest <path>.",
-      };
-    }
-    const extra = positionals[values.manifest === undefined ? 1 : 0];
-    if (extra !== undefined) {
-      return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
-    }
+  const { values, positionals } = parsed;
+  const manifest = values.manifest ?? positionals[0];
+  if (!manifest) {
     return {
-      kind: "run",
-      options: {
-        manifest,
-        root: values.root ?? null,
-        json: values.json ?? false,
-        ...(values.cwd === undefined ? {} : { cwd: values.cwd }),
-      },
+      kind: "invalid",
+      message: "Missing architecture policy manifest. Pass --manifest <path>.",
     };
-  } catch (error) {
-    return { kind: "invalid", message: error instanceof Error ? error.message : String(error) };
   }
+  const extra = positionals[values.manifest === undefined ? 1 : 0];
+  if (extra !== undefined) {
+    return { kind: "invalid", message: `Unexpected positional argument '${extra}'.` };
+  }
+  return {
+    kind: "run",
+    options: {
+      manifest,
+      root: values.root ?? null,
+      json: values.json ?? false,
+      ...(values.cwd === undefined ? {} : { cwd: values.cwd }),
+    },
+  };
 }
 
 function printArchitecturePolicyCheckHelp(io: ArchitecturePolicyCheckIo): void {
