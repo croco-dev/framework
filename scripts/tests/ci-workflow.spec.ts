@@ -1543,12 +1543,12 @@ exit "$CI_INSTALL_EXIT"
     expect(VALIDATE_JOB).toContain("pnpm --filter @croco/testing test");
   });
 
-  it("remaps only same-repository trunk blob and tree links onto the checkout", () => {
+  it("remaps only same-repository trunk blob and tree links onto the tracked files", () => {
     const remap = /--remap '(\S+) ([^']+)'/.exec(WORKFLOW);
     expect(remap).not.toBeNull();
     const [, pattern = "", target = ""] = remap ?? [];
     const remapUrl = (url: string): string => url.replace(new RegExp(pattern), target);
-    const workspace = "file://${{ github.workspace }}";
+    const workspace = "file://${{ runner.temp }}/tracked-trunk";
 
     expect(remapUrl("https://github.com/croco-dev/framework/blob/trunk/AGENTS.md#code-style")).toBe(
       `${workspace}/AGENTS.md`,
@@ -1585,8 +1585,9 @@ exit "$CI_INSTALL_EXIT"
     expect(WORKFLOW).toContain("run: pnpm docs:api:check");
     expect(WORKFLOW).toContain("--exclude-path '(^|/)packages/docs/README\\.md$'");
     expect(WORKFLOW).toContain(
-      "--remap '^https://github\\.com/croco-dev/framework/(blob|tree)/trunk(/[^#?]*)?([#?].*)?$ file://${{ github.workspace }}$2'",
+      "--remap '^https://github\\.com/croco-dev/framework/(blob|tree)/trunk(/[^#?]*)?([#?].*)?$ file://${{ runner.temp }}/tracked-trunk$2'",
     );
+    expect(WORKFLOW).toContain('git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked-trunk"');
     expect((DOCS_SYNC_JOB as Readonly<Record<string, unknown>>).if).toBe("${{ always() }}");
     expect(DOCS_SYNC_JOB_SOURCE).not.toContain("TURBO_TOKEN");
     expect(DOCS_BUILD_JOB).not.toContain("TURBO_TOKEN");
