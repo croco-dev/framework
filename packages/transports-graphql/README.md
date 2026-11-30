@@ -37,6 +37,37 @@ GraphQL execution is cancelled, and the Node adapter returns an `application/pro
 response with status 500 and code `transports-graphql/request-timeout`. Client disconnects
 abort the same request signal. Omitting the option preserves the existing unbounded deadline.
 
+## Cross-origin access
+
+`GraphQLServer` and `createGraphQLFetchHandler` grant no cross-origin browser access unless
+you pass `cors`. When `cors` is omitted, responses carry no `Access-Control-Allow-*` headers
+and `OPTIONS` requests to the endpoint receive 405, so a browser page on another origin cannot
+read GraphQL responses. Requests without an `Origin` header, such as server-to-server calls,
+and same-origin pages, including GraphiQL on the Node server, work as before.
+
+A single-page app or other browser client served from a different origin needs an explicit
+allowlist. Load the origin from configuration in deployed apps:
+
+```ts typecheck
+import { createGraphQLFetchHandler } from "@croco/transports-graphql/fetch";
+import { buildSchema } from "graphql";
+
+const handler = createGraphQLFetchHandler({
+  schema: buildSchema("type Query { health: String }"),
+  cors: {
+    origin: ["https://app.example.com"],
+    credentials: true,
+  },
+});
+```
+
+`GraphQLServer` accepts the same `cors` option. Values are passed to GraphQL Yoga unchanged:
+an options object whose `origin` is one origin or a list, or a function returning
+per-request options. `cors: true` reflects every request origin with
+`Access-Control-Allow-Credentials: true`, which lets any website send credentialed requests
+and read the responses; use it only for public endpoints that do not rely on cookies or other
+ambient credentials.
+
 Schemas compiled through `SchemaCompiler` execute the `UseGuards`, `Roles`, and
 `UseInterceptors` declarations recorded by `@croco/protocols-graphql`. Request
 headers are available as `context.headers`, custom server context is preserved, and

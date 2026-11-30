@@ -442,6 +442,116 @@ describe("GraphQLServer start", () => {
   });
 });
 
+describe("GraphQLServer listener CORS", () => {
+  const crossOrigin = "https://other.example.com";
+
+  beforeEach(() => Container.reset());
+
+  function sendListenerRequest(
+    server: GraphQLServer,
+    method: string,
+    headers: Record<string, string>,
+  ): Promise<{ readonly status: number; readonly headers: Record<string, unknown> }> {
+    const address = (Reflect.get(server, "server") as Server).address();
+    if (!address || typeof address === "string") throw new Error("Expected TCP address");
+    return new Promise((resolve, reject) => {
+      const request = httpRequest(
+        { host: "127.0.0.1", port: address.port, path: "/graphql", method, headers },
+        (response) => {
+          response.resume();
+          response.on("end", () =>
+            resolve({ status: response.statusCode ?? 0, headers: response.headers }),
+          );
+        },
+      );
+      request.on("error", reject);
+      request.end(method === "POST" ? JSON.stringify({ query: "{ hello }" }) : undefined);
+    });
+  }
+
+  function corsHeaders(headers: Record<string, unknown>) {
+    return Object.fromEntries(
+      Object.entries(headers).filter(
+        ([name]) => name.startsWith("access-control-") || name === "vary",
+      ),
+    );
+  }
+
+  async function withListener(
+    cors: boolean | undefined,
+    run: (server: GraphQLServer) => Promise<void>,
+  ): Promise<void> {
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      cors,
+    });
+    await server.start(0);
+    try {
+      await run(server);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  const preflightHeaders = {
+    origin: crossOrigin,
+    "access-control-request-method": "POST",
+    "access-control-request-headers": "content-type",
+  };
+
+  it("does not grant cross-origin access when cors is not configured", async () => {
+    await withListener(undefined, async (server) => {
+      const preflight = await sendListenerRequest(server, "OPTIONS", preflightHeaders);
+      const query = await sendListenerRequest(server, "POST", {
+        origin: crossOrigin,
+        "content-type": "application/json",
+      });
+
+      expect(preflight.status).toBe(405);
+      expect(corsHeaders(preflight.headers)).toEqual({});
+      expect(query.status).toBe(200);
+      expect(corsHeaders(query.headers)).toEqual({});
+    });
+  });
+
+  it("serves Origin-less queries and same-origin GraphiQL when cors is not configured", async () => {
+    await withListener(undefined, async (server) => {
+      const query = await sendListenerRequest(server, "POST", {
+        "content-type": "application/json",
+      });
+      const graphiql = await sendListenerRequest(server, "GET", { accept: "text/html" });
+
+      expect(query.status).toBe(200);
+      expect(graphiql.status).toBe(200);
+      expect(graphiql.headers["content-type"]).toContain("text/html");
+    });
+  });
+
+  it("keeps reflecting any origin with credentials when cors is true", async () => {
+    await withListener(true, async (server) => {
+      const preflight = await sendListenerRequest(server, "OPTIONS", preflightHeaders);
+      const query = await sendListenerRequest(server, "POST", {
+        origin: crossOrigin,
+        "content-type": "application/json",
+      });
+
+      expect(preflight.status).toBe(204);
+      expect(corsHeaders(preflight.headers)).toEqual({
+        "access-control-allow-origin": crossOrigin,
+        "access-control-allow-methods": "POST",
+        "access-control-allow-headers": "content-type",
+        "access-control-allow-credentials": "true",
+        vary: "Origin, Access-Control-Request-Headers",
+      });
+      expect(corsHeaders(query.headers)).toEqual({
+        "access-control-allow-origin": crossOrigin,
+        "access-control-allow-credentials": "true",
+        vary: "Origin",
+      });
+    });
+  });
+});
+
 describe("GraphQLServer listener lifecycle", () => {
   let listeners: Server[];
   let lifecycleEvents: string[];

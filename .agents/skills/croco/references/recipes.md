@@ -119,6 +119,11 @@ support, client-disconnect cancellation, live deployment nor full SaaS profile
 certification follows from this fixture. Fetch hosts own body admission and deadlines;
 prepared schemas must already contain their selected policy semantics.
 
+GraphQL endpoints from `GraphQLServer` and `createGraphQLFetchHandler` send no CORS headers
+unless `cors` is set. When a browser client runs on another origin, pass its origins
+explicitly, for example `cors: { origin: [webOrigin], credentials: true }`; do not use
+`cors: true`, which grants credentialed access to every origin.
+
 ## Native Apollo buffered SSR
 
 Select `@croco/frontend-react/apollo` with its optional Apollo 4, GraphQL and RxJS peers.

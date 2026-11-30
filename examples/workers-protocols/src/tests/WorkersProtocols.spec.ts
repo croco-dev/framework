@@ -154,6 +154,38 @@ describe("Workers protocol transports on actual workerd", () => {
     },
   );
 
+  it.each(["workerd", "lambda"])(
+    "grants no cross-origin GraphQL access without a cors option on %s",
+    async (runtime) => {
+      const app = createProtocolFixture(readFileSync("src/schema.graphql", "utf8"));
+      const send = (init: RequestInit) =>
+        runtime === "workerd"
+          ? (worker.dispatchFetch(
+              "http://worker/graphql",
+              init as Parameters<Miniflare["dispatchFetch"]>[1],
+            ) as unknown as Promise<Response>)
+          : fetchThroughLambdaFixture(app, new Request("http://worker/graphql", init));
+      const origin = "https://other.example.com";
+
+      const preflight = await send({
+        method: "OPTIONS",
+        headers: { origin, "access-control-request-method": "POST" },
+      });
+      const query = await send({
+        method: "POST",
+        headers: { ...headers(), origin },
+        body: JSON.stringify({ query: "{ probe }" }),
+      });
+
+      expect(preflight.status).toBe(405);
+      expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+      expect(query.status).toBe(200);
+      expect(query.headers.get("access-control-allow-origin")).toBeNull();
+      expect(query.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(await query.json()).toEqual({ data: { probe: "tenant-a:session=tenant-a" } });
+    },
+  );
+
   it("reports unsupported subscriptions explicitly in workerd", async () => {
     const response = await worker.dispatchFetch("http://worker/unsupported-subscriptions");
     expect(response.status).toBe(400);
