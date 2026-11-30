@@ -444,6 +444,9 @@ process.once("SIGINT", () => void shutdown("SIGINT"));
   as `clientIdentity`, with `trustedProxyHops` set to the number of proxies that append to
   `x-forwarded-for` (default `1`; use `2` for a CDN in front of a load balancer). The policy reads
   the entry that many positions from the right and ignores client-supplied entries to its left.
+  With a hop count above `1`, every proxy in that chain must accept requests only from the proxy in
+  front of it: with `trustedProxyHops: 2`, a client that reaches the load balancer directly, without
+  the CDN, chooses the entry the policy selects.
 
 ## Validation checklist
 
