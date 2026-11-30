@@ -330,6 +330,57 @@ describe("write", () => {
     );
   });
 
+  it.each([
+    { anchorPosition: "near the start", linesBeforeAnchor: 1, sharedLine: "}" },
+    { anchorPosition: "near the end", linesBeforeAnchor: 110, sharedLine: "" },
+  ])(
+    "should preview and overwrite a large diff with an anchor $anchorPosition",
+    async ({ linesBeforeAnchor, sharedLine }) => {
+      const beforeLines = Array.from({ length: 110 }, (_, index) => `before ${index}`);
+      const afterLines = Array.from({ length: 110 }, (_, index) => `after ${index}`);
+      beforeLines.splice(
+        linesBeforeAnchor,
+        0,
+        "shared anchor",
+        sharedLine,
+        sharedLine,
+        "old item",
+        "end anchor",
+      );
+      afterLines.splice(
+        linesBeforeAnchor,
+        0,
+        "shared anchor",
+        sharedLine,
+        sharedLine,
+        "new item",
+        "end anchor",
+      );
+      const before = beforeLines.join("\n") + "\n";
+      const after = afterLines.join("\n") + "\n";
+      await writeExistingFile(before);
+
+      const preview = await write(targetPath, after, { dryRun: true });
+
+      expect(preview.status).toBe("skipped-dry-run");
+      expect(preview.diff).toMatch(
+        /\n\.\.\. diff truncated \(showing first 199 of \d+ lines\) \.\.\.\n$/,
+      );
+      if (linesBeforeAnchor === 1) {
+        expect(preview.diff).toContain(
+          " shared anchor\n }\n }\n-old item\n+new item\n end anchor\n",
+        );
+      }
+      expect(await readFile(targetPath, "utf-8")).toBe(before);
+      await expect(write(targetPath, after, { overwrite: true })).resolves.toEqual({
+        status: "overwritten",
+        path: targetPath,
+        diff: preview.diff,
+      });
+      expect(await readFile(targetPath, "utf-8")).toBe(after);
+    },
+  );
+
   it("should bound large diffs with an explicit truncation marker", async () => {
     const before = Array.from({ length: 300 }, (_, index) => `before ${index}`).join("\n");
     const after = Array.from({ length: 300 }, (_, index) => `after ${index}`).join("\n");
