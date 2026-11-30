@@ -1,5 +1,5 @@
 ---
-"@croco/auth-core": patch
+"@croco/auth-core": minor
 ---
 
 - fix(auth-core)!: `ApiKeyManager.revoke()` and `ApiKeyManager.rotate()` now require the caller's tenant and only act on keys of that tenant. Before, both methods took only a key id, so a caller could revoke another tenant's key, or rotate it and receive a working replacement key with that tenant's permissions, rate limit and allowed IPs.
