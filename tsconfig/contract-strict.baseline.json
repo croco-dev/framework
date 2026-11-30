@@ -2957,7 +2957,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 215,
+      "line": 282,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ version: string | undefined; target: string | undefined; runtime: { readonly platform?: RuntimePlatform; readonly capabilities?: Partial<Record<RuntimeCapabilityName, boolean>>; readonly source?: PolicySource; } | undefined; table: PolicyTable | undefined; plans: ... | undefined; }' is not assignable to type 'RuntimePolicyCheckManifest' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2965,7 +2965,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 216,
+      "line": 283,
       "column": 40,
       "code": "TS4111",
       "message": "Property 'version' comes from an index signature, so it must be accessed with ['version']."
@@ -2973,7 +2973,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 217,
+      "line": 284,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'target' comes from an index signature, so it must be accessed with ['target']."
@@ -2981,7 +2981,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 218,
+      "line": 285,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'runtime' comes from an index signature, so it must be accessed with ['runtime']."
@@ -2989,7 +2989,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 219,
+      "line": 286,
       "column": 35,
       "code": "TS4111",
       "message": "Property 'table' comes from an index signature, so it must be accessed with ['table']."
@@ -2997,7 +2997,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 220,
+      "line": 287,
       "column": 35,
       "code": "TS4111",
       "message": "Property 'plans' comes from an index signature, so it must be accessed with ['plans']."
@@ -3005,7 +3005,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 244,
+      "line": 311,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ platform: string | undefined; capabilities: Partial<Record<keyof RuntimeCapabilities, boolean>> | undefined; source: PolicySource | undefined; }' is not assignable to type '{ readonly platform?: RuntimePlatform; readonly capabilities?: Partial<Record<keyof RuntimeCapabilities, boolean>>; readonly source?: PolicySource; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -3013,7 +3013,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 245,
+      "line": 312,
       "column": 40,
       "code": "TS4111",
       "message": "Property 'platform' comes from an index signature, so it must be accessed with ['platform']."
@@ -3021,7 +3021,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 246,
+      "line": 313,
       "column": 42,
       "code": "TS4111",
       "message": "Property 'capabilities' comes from an index signature, so it must be accessed with ['capabilities']."
@@ -3029,7 +3029,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 247,
+      "line": 314,
       "column": 36,
       "code": "TS4111",
       "message": "Property 'source' comes from an index signature, so it must be accessed with ['source']."
@@ -3037,7 +3037,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 256,
+      "line": 323,
       "column": 39,
       "code": "TS4111",
       "message": "Property 'plans' comes from an index signature, so it must be accessed with ['plans']."
@@ -3045,7 +3045,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 289,
+      "line": 356,
       "column": 3,
       "code": "TS2375",
       "message": "Type '{ packageName: string | undefined; file: string | undefined; symbol: string | undefined; decorator: string | undefined; }' is not assignable to type 'PolicySource' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -3053,7 +3053,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 290,
+      "line": 357,
       "column": 43,
       "code": "TS4111",
       "message": "Property 'packageName' comes from an index signature, so it must be accessed with ['packageName']."
@@ -3061,7 +3061,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 291,
+      "line": 358,
       "column": 36,
       "code": "TS4111",
       "message": "Property 'file' comes from an index signature, so it must be accessed with ['file']."
@@ -3069,7 +3069,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 292,
+      "line": 359,
       "column": 38,
       "code": "TS4111",
       "message": "Property 'symbol' comes from an index signature, so it must be accessed with ['symbol']."
@@ -3077,7 +3077,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/runtimePolicy.ts",
-      "line": 293,
+      "line": 360,
       "column": 41,
       "code": "TS4111",
       "message": "Property 'decorator' comes from an index signature, so it must be accessed with ['decorator']."

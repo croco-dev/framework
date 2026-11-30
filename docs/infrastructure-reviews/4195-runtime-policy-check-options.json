@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The Node CLI validates runtime-policy check options before reading the manifest and evaluates an explicit target with the existing capability table.",
+      "files": {
+        "packages/cli/src/commands/runtimePolicy.ts": "9f37ce7e74192581a656931aa043ce7fb4e2339ba86fb17df71fdb1beb33d43a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The policy check parses arguments in the CLI and evaluates a manifest without Kubernetes capabilities, storage, or Host lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/runtimePolicy.ts",
+            "packages/cli/src/tests/runtimePolicyCheck.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The CLI can select the Lambda capability table without invoking a Lambda function or using Lambda storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/runtimePolicy.ts",
+            "packages/cli/src/tests/runtimePolicyCheck.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The CLI can select the Workers capability table without a Worker or a Container Host, Cloudflare bindings, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/runtimePolicy.ts",
+            "packages/cli/src/tests/runtimePolicyCheck.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

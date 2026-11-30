@@ -15,7 +15,6 @@ import {
   type RuntimePolicyPresetConfig,
 } from "@croco/framework-context";
 import { CliError } from "../libs/CliError.js";
-import { GLOBAL_OPTIONS } from "./options.js";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
 
 export type RuntimePolicyCheckIo = {
@@ -48,6 +47,18 @@ type RuntimePolicyCheckManifest = {
   readonly plans?: PolicyTable["plans"];
 };
 
+const RUNTIME_POLICY_CHECK_OPTIONS = {
+  manifest: {
+    type: "string",
+    description: "Runtime policy manifest containing a compiled PolicyTable",
+  },
+  target: {
+    type: "string",
+    description: "Target runtime platform: node, lambda, or cloudflare-workers",
+  },
+  json: { type: "boolean", description: "Print a stable JSON report" },
+} as const;
+
 function createDefaultIo(): RuntimePolicyCheckIo {
   const runtime = getCrocoCommandRuntime();
   return {
@@ -63,9 +74,7 @@ export const runtimePolicyCheck = defineCommand({
     name: "check",
     description: "Validate RuntimePolicy requirements against a target runtime",
   },
-  args: {
-    ...GLOBAL_OPTIONS,
-  },
+  args: RUNTIME_POLICY_CHECK_OPTIONS,
   async run({ rawArgs }) {
     getCrocoCommandRuntime().setExitCode(await runRuntimePolicyCheck(rawArgs));
   },
@@ -162,8 +171,66 @@ export function parseRuntimePolicyCheckArgs(
     return { kind: "help" };
   }
 
-  const manifest = getFlagValue(args, "--manifest") ?? getFirstPosition(args);
-  const target = getFlagValue(args, "--target");
+  let namedManifest: string | undefined;
+  let positionalManifest: string | undefined;
+  let target: RuntimePlatform | null = null;
+  let json = false;
+  let optionsEnded = false;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === undefined) continue;
+
+    if (optionsEnded || !argument.startsWith("-")) {
+      if (positionalManifest !== undefined) {
+        return { kind: "invalid", message: `Unexpected positional argument '${argument}'.` };
+      }
+      positionalManifest = argument;
+      continue;
+    }
+
+    if (argument === "--") {
+      optionsEnded = true;
+      continue;
+    }
+
+    if (argument === "--json") {
+      json = true;
+      continue;
+    }
+
+    const equalsIndex = argument.indexOf("=");
+    const flag = equalsIndex === -1 ? argument : argument.slice(0, equalsIndex);
+
+    if (flag !== "--manifest" && flag !== "--target") {
+      return { kind: "invalid", message: `Unsupported option '${argument}'.` };
+    }
+
+    const value = equalsIndex === -1 ? args[index + 1] : argument.slice(equalsIndex + 1);
+    if (!value || (equalsIndex === -1 && value.startsWith("--"))) {
+      return { kind: "invalid", message: `Option ${flag} requires a value.` };
+    }
+
+    if ((flag === "--manifest" ? namedManifest : target) != null) {
+      return { kind: "invalid", message: `Option ${flag} may only be supplied once.` };
+    }
+
+    if (flag === "--manifest") {
+      namedManifest = value;
+    } else {
+      if (!isKnownRuntimePlatform(value)) {
+        return { kind: "invalid", message: `Unsupported target runtime '${value}'.` };
+      }
+      target = value;
+    }
+    if (equalsIndex === -1) index += 1;
+  }
+
+  if (namedManifest !== undefined && positionalManifest !== undefined) {
+    return { kind: "invalid", message: `Unexpected positional argument '${positionalManifest}'.` };
+  }
+
+  const manifest = namedManifest ?? positionalManifest;
 
   if (!manifest) {
     return {
@@ -177,20 +244,20 @@ export function parseRuntimePolicyCheckArgs(
     options: {
       manifest,
       target,
-      json: args.includes("--json"),
+      json,
     },
   };
 }
 
 function printRuntimePolicyCheckHelp(io: RuntimePolicyCheckIo): void {
-  io.stdout(`Usage: croco runtime-policy check --manifest <policy-table.json> --target <platform> [--json]
-       croco runtime-policy check <policy-table.json> --target <platform> [--json]
+  io.stdout(`Usage: croco runtime-policy check --manifest <policy-table.json> [--target <platform>] [--json]
+       croco runtime-policy check <policy-table.json> [--target <platform>] [--json]
 
 Options:
-  --manifest <path>  Runtime policy manifest containing a compiled PolicyTable
-  --target <platform> Target runtime platform: node, lambda, or cloudflare-workers
-  --json             Print a stable JSON report
-  --help, -h         Show this help message`);
+  --manifest <path>   ${RUNTIME_POLICY_CHECK_OPTIONS.manifest.description}
+  --target <platform> ${RUNTIME_POLICY_CHECK_OPTIONS.target.description}
+  --json              ${RUNTIME_POLICY_CHECK_OPTIONS.json.description}
+  --help, -h          Show this help message`);
 }
 
 function parseManifest(content: string, manifestPath: string): RuntimePolicyCheckManifest {
@@ -300,36 +367,6 @@ function readOptionalString(value: unknown): string | undefined {
 
 function resolvePath(path: string, cwd: string): string {
   return resolve(cwd, path);
-}
-
-function getFlagValue(args: readonly string[], flag: string): string | null {
-  const index = args.indexOf(flag);
-  const value = index >= 0 ? args[index + 1] : undefined;
-
-  return value && !value.startsWith("--") ? value : null;
-}
-
-function getFirstPosition(args: readonly string[]): string | null {
-  const valueFlags = new Set(["--manifest", "--target"]);
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-
-    if (!arg) {
-      continue;
-    }
-
-    if (valueFlags.has(arg)) {
-      index += 1;
-      continue;
-    }
-
-    if (!arg.startsWith("-")) {
-      return arg;
-    }
-  }
-
-  return null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
