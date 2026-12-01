@@ -916,14 +916,16 @@ function hasSiblingLibraryLayer(directory: string, layer: string): boolean {
   );
 }
 
-function hasAppLibraryCollection(directory: string, excludedApp?: string): boolean | undefined {
-  const appDirectory = path.join(directory, "apps");
+function hasNestedLibraryCollection(
+  collection: string,
+  excludedEntry?: string,
+): boolean | undefined {
   try {
-    return readLibraryDirectoryNames(appDirectory)?.some(
-      (app) =>
-        app !== excludedApp &&
-        (excludedApp === undefined || !hasWorkspaceMarker(path.join(appDirectory, app))) &&
-        hasDirectory(path.join(appDirectory, app, "libs")),
+    return readLibraryDirectoryNames(collection)?.some(
+      (entry) =>
+        entry !== excludedEntry &&
+        (excludedEntry === undefined || !hasWorkspaceMarker(path.join(collection, entry))) &&
+        hasDirectory(path.join(collection, entry, "libs")),
     );
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
@@ -937,7 +939,8 @@ function hasAppLibraryCollection(directory: string, excludedApp?: string): boole
 function hasProjectLibraryCollections(directory: string): boolean {
   return (
     hasLibraryPackage(path.join(directory, "libs")) === true ||
-    hasAppLibraryCollection(directory) === true
+    hasNestedLibraryCollection(path.join(directory, "apps")) === true ||
+    hasNestedLibraryCollection(path.join(directory, "templates")) === true
   );
 }
 
@@ -952,7 +955,7 @@ function findSharedAppWorkspace(app: string): string | undefined {
   }
   const workspace = path.dirname(appCollection);
   return hasLibraryPackage(path.join(workspace, "libs")) ||
-    hasAppLibraryCollection(workspace, path.basename(app)) !== false
+    hasNestedLibraryCollection(appCollection, path.basename(app)) !== false
     ? workspace
     : undefined;
 }
@@ -1376,6 +1379,10 @@ function readUnaliasedPolicyConstant(
     .flatMap((statement) => [...statement.declarationList.declarations])
     .find((candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === binding.text);
   if (!declaration?.initializer) {
+    return undefined;
+  }
+  // A named export binds the identifier without reading it during module initialization.
+  if (!ts.isExportSpecifier(binding.parent) && declaration.end > binding.getStart(source)) {
     return undefined;
   }
 
@@ -2026,7 +2033,7 @@ function getSourceProjectLayout(
   if (!manifest.named) {
     return undefined;
   }
-  if (hasAppLibraryCollection(directory)) {
+  if (hasNestedLibraryCollection(path.join(directory, "apps"))) {
     return "project";
   }
   if (hasLibraryPackage(path.join(directory, "libs"))) {
@@ -2101,7 +2108,7 @@ function resolveGitWorkspace(
     return hasLockedLibraryScope(sourceProject, filename) ? sourceProject : checkoutRoot;
   }
   let ownsAppScope = false;
-  if (hasAppLibraryCollection(sourceProject)) {
+  if (hasNestedLibraryCollection(path.join(sourceProject, "apps"))) {
     // A library-local config can override rules without changing the checkout's boundary.
     const selectedDirectory = explicitPolicy
       ? path.dirname(explicitPolicy)

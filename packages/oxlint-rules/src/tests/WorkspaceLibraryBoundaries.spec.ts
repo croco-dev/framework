@@ -502,7 +502,7 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
-  ...["", "apps/admin/"].map((collectionParent) => ({
+  ...["", "apps/admin/", "templates/addon/"].map((collectionParent) => ({
     case: `a locked export with ${collectionParent}libs keeps ordinary source outside library rules`,
     checkout: "libs/archive",
     source: "otherlibs/orders/src/service/index.ts",
@@ -3118,6 +3118,24 @@ it.each([
     }),
   ),
   {
+    case: "an eager forward policy reference cannot claim ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/library-policy.mts",
+    forwardEagerPolicyReference: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "a preset honors the CommonJS mode of its containing package",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -3758,7 +3776,11 @@ it.each([
       const inheritedConfig = usesTypeScriptPolicy
         ? `import inheritedPolicy from ${parent}${attributes};\n${
             fixture.nonErasablePolicy ? `${fixture.nonErasablePolicy}\n` : ""
-          }export default { extends: [inheritedPolicy${extraParents}] };\n`
+          }${
+            fixture.forwardEagerPolicyReference
+              ? "export default { extends: parents };\nconst parents = [inheritedPolicy];\n"
+              : `export default { extends: [inheritedPolicy${extraParents}] };\n`
+          }`
         : fixture.invalidJsonPolicy === "JSON5-only"
           ? `{ extends: [${parent}] }`
           : JSON.stringify({
@@ -3826,7 +3848,7 @@ it.each([
             : fixture.spreadsInheritedPolicies
               ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
               : fixture.namedDefaultPolicy
-                ? "const config = { extends: [inheritedPolicy] };\nexport { config as default };\n"
+                ? "export { config as default };\nconst config = { extends: [inheritedPolicy] };\n"
                 : fixture.importedDefaultPolicy === "assignment"
                   ? "export default inheritedPolicy;\n"
                   : fixture.importedDefaultPolicy === "alias"
