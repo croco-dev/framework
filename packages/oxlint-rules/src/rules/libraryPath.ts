@@ -2286,7 +2286,7 @@ function resolveGitWorkspace(
         ).has(sourceProject)
       : usesProjectPolicy(sourceProject);
   }
-  if (library[1] || hasOwnPackageLock(sourceProject) || ownsGroupedScope) {
+  if (library[1] || hasLockedLibraryScope(sourceProject, filename) || ownsGroupedScope) {
     return sourceProject;
   }
   // An ordinary library can keep its own source beside a private collection.
@@ -2652,6 +2652,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
           hasOwnLibraryCollection(project, filename) && isSeparateSourceProject(project, filename),
       ) ?? inferredProject);
   if (sourceProject) {
+    if (
+      configuredRoot &&
+      hasOwnPackageLock(sourceProject) &&
+      !hasLockedLibraryScope(sourceProject, filename) &&
+      isInsideEstablishedLibrary(configuredRoot, sourceProject)
+    ) {
+      return configuredRoot;
+    }
     const commonWorkspace =
       findSharedAppWorkspace(sourceProject) ??
       (getLibPathParts(sourceProject, filename) && !hasWorkspaceMarker(sourceProject)
