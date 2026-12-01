@@ -855,6 +855,13 @@ function hasAppLibraryCollection(directory: string, excludedApp?: string): boole
   }
 }
 
+function hasProjectLibraryCollections(directory: string): boolean {
+  return (
+    hasLibraryPackage(path.join(directory, "libs")) === true ||
+    hasAppLibraryCollection(directory) === true
+  );
+}
+
 function findSharedAppWorkspace(app: string): string | undefined {
   const appCollection = path.dirname(app);
   if (
@@ -1005,8 +1012,8 @@ function resolveUnmarkedWorkspace(
         hasSiblingLibraryLayer(domainDirectory, sourceLayer)
       ) &&
       !hasNamedManifest() &&
-      hasLibraryPackage(
-        path.join(domainDirectory, ...sourceSegments.slice(0, ordinarySourceIndex), "libs"),
+      hasProjectLibraryCollections(
+        path.join(domainDirectory, ...sourceSegments.slice(0, ordinarySourceIndex)),
       )
     ) {
       continue;
@@ -1044,8 +1051,8 @@ function resolveUnmarkedWorkspace(
         !inLibraryLayer &&
         (hasPeer() === false ||
           (otherLibsIndex > 0 &&
-            hasLibraryPackage(
-              path.join(domainDirectory, ...sourceSegments.slice(0, otherLibsIndex), "libs"),
+            hasProjectLibraryCollections(
+              path.join(domainDirectory, ...sourceSegments.slice(0, otherLibsIndex)),
             )))
       ) {
         continue;
@@ -1122,7 +1129,16 @@ function resolveUnmarkedWorkspace(
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
-    if (nestedCollection !== undefined && hasDomainEvidence()) {
+    const [nestedLayerName, nestedChild] = nestedCollection?.split("/", 2) ?? [];
+    if (
+      nestedCollection !== undefined &&
+      (nestedCollection === "" ||
+        nestedLayerName === "libs" ||
+        isLibrarySourcePath(nestedCollection) ||
+        (DIRECT_LIBRARY_LAYERS.includes(nestedLayerName) && nestedChild === "libs") ||
+        hasNamedManifest()) &&
+      hasDomainEvidence()
+    ) {
       libraryDirectory = ancestor;
       continue;
     }
@@ -1203,6 +1219,10 @@ function hasRegularWorkspaceEntry(directory: string, names: readonly string[]): 
 
 function hasOwnPackageLock(directory: string): boolean {
   return hasRegularWorkspaceEntry(directory, ["package-lock.json", "pnpm-lock.yaml"]);
+}
+
+function hasLockedLibraryScope(directory: string, filename: string): boolean {
+  return hasOwnPackageLock(directory) && getLibPathParts(directory, filename) !== null;
 }
 
 const loadTypeScript = createRequire(import.meta.url);
@@ -1547,9 +1567,7 @@ function resolveGitWorkspace(
   }
   const library = getLibPathParts(checkoutRoot, sourceProject);
   if (!library) {
-    return hasOwnPackageLock(sourceProject) && usesProjectPolicy(sourceProject)
-      ? sourceProject
-      : checkoutRoot;
+    return hasLockedLibraryScope(sourceProject, filename) ? sourceProject : checkoutRoot;
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
@@ -1736,18 +1754,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (projectLayout) {
       sourceProjects.push(directory);
       const ownsProjectBoundary = projectLayout === "project";
-      const ownsSelectedCollection =
-        ownsProjectBoundary &&
-        hasOwnPackageLock(directory) &&
-        getLibPathParts(directory, filename) !== null &&
-        usesProjectPolicy(directory);
+      const ownsLockedCollection =
+        ownsProjectBoundary && hasLockedLibraryScope(directory, filename);
       if (
         (!inferredProject || !hasOwnPackageLock(inferredProject)) &&
         (ownsProjectBoundary ||
           (!inferredProject &&
             (projectLayout === "direct" || hasOwnLibraryCollection(directory, filename)))) &&
-        (ownsSelectedCollection ||
-          isSeparateSourceProject(directory, filename, ownsProjectBoundary))
+        (ownsLockedCollection || isSeparateSourceProject(directory, filename, ownsProjectBoundary))
       ) {
         inferredProject = directory;
       }
