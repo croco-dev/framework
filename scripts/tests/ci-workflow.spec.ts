@@ -1543,6 +1543,36 @@ exit "$CI_INSTALL_EXIT"
     expect(VALIDATE_JOB).toContain("pnpm --filter @croco/testing test");
   });
 
+  it("remaps only same-repository trunk blob and tree links onto the tracked files", () => {
+    const remap = /--remap '(\S+) ([^']+)'/.exec(WORKFLOW);
+    expect(remap).not.toBeNull();
+    const [, pattern = "", target = ""] = remap ?? [];
+    const remapUrl = (url: string): string => url.replace(new RegExp(pattern), target);
+    const workspace = "file://${{ runner.temp }}/tracked-trunk";
+
+    expect(remapUrl("https://github.com/croco-dev/framework/blob/trunk/AGENTS.md#code-style")).toBe(
+      `${workspace}/AGENTS.md`,
+    );
+    expect(
+      remapUrl("https://github.com/croco-dev/framework/tree/trunk/examples/warehouse%2Dexplorer"),
+    ).toBe(`${workspace}/examples/warehouse%2Dexplorer`);
+    expect(remapUrl("https://github.com/croco-dev/framework/tree/trunk")).toBe(workspace);
+    expect(remapUrl("https://github.com/croco-dev/framework/tree/trunk#readme")).toBe(workspace);
+    expect(remapUrl("https://github.com/croco-dev/framework/blob/trunk/docs/a.md?plain=1")).toBe(
+      `${workspace}/docs/a.md`,
+    );
+    for (const untouched of [
+      "https://github.com/croco-dev/framework/issues/4004",
+      "https://github.com/croco-dev/framework/blob/main/AGENTS.md",
+      "https://github.com/croco-dev/framework/tree/trunk-preview",
+      "https://github.com/croco-dev/framework/blob/0123456789abcdef0123456789abcdef01234567/AGENTS.md",
+      "https://github.com/oxc-project/tsrs/blob/trunk/README.md",
+      "https://github.com/croco-dev/framework-docs/blob/trunk/README.md",
+    ]) {
+      expect(remapUrl(untouched)).toBe(untouched);
+    }
+  });
+
   it("reports whether the publish-only audit policy was selected", () => {
     expect(WORKFLOW).toContain('audit_policy_result="selected by the shared publish profile"');
     expect(WORKFLOW).toContain(
@@ -1554,6 +1584,10 @@ exit "$CI_INSTALL_EXIT"
     expect(WORKFLOW).toContain("- 'packages/*/README.md'");
     expect(WORKFLOW).toContain("run: pnpm docs:api:check");
     expect(WORKFLOW).toContain("--exclude-path '(^|/)packages/docs/README\\.md$'");
+    expect(WORKFLOW).toContain(
+      "--remap '^https://github\\.com/croco-dev/framework/(blob|tree)/trunk(/[^#?]*)?([#?].*)?$ file://${{ runner.temp }}/tracked-trunk$2'",
+    );
+    expect(WORKFLOW).toContain('git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked-trunk"');
     expect((DOCS_SYNC_JOB as Readonly<Record<string, unknown>>).if).toBe("${{ always() }}");
     expect(DOCS_SYNC_JOB_SOURCE).not.toContain("TURBO_TOKEN");
     expect(DOCS_BUILD_JOB).not.toContain("TURBO_TOKEN");
