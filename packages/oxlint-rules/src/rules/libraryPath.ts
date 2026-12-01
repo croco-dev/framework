@@ -146,15 +146,17 @@ function hasWorkspaceMarker(directory: string): boolean {
   );
 }
 
+function hasLibraryLayout(directory: string): boolean {
+  return LIBRARY_LAYOUT_MARKERS.some((marker) => existsSync(path.join(directory, marker)));
+}
+
 function hasLibraryPackage(collection: string, excludedDomain?: string): boolean {
   try {
     return readdirSync(collection, { withFileTypes: true }).some(
       (entry) =>
         entry.isDirectory() &&
         entry.name !== excludedDomain &&
-        LIBRARY_LAYOUT_MARKERS.some((source) =>
-          existsSync(path.join(collection, entry.name, source)),
-        ) &&
+        hasLibraryLayout(path.join(collection, entry.name)) &&
         !hasWorkspaceMarker(path.join(collection, entry.name)),
     );
   } catch (error) {
@@ -195,13 +197,17 @@ function resolveUnmarkedWorkspace(
     const hasPeer = () => (peerLibrary ??= hasLibraryPackage(ancestor, sourceDomain));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
-    const ownsNamedDomain = () =>
-      hasNamedManifest() && (hasPeer() || (hasSourcePolicy && parent === directory));
+    let ownsDomain: boolean | undefined;
+    const hasDomainEvidence = () =>
+      (ownsDomain ??=
+        (hasNamedManifest() &&
+          ((hasSourcePolicy && parent === directory) || hasDefaultOxlintConfig(parent))) ||
+        (hasLibraryLayout(domainDirectory) && hasPeer()));
     // A checkout's own collection distinguishes it from a domain under its outer libs path.
     if (
       existsSync(nestedLibraryDirectory) &&
       hasLibraryPackage(nestedLibraryDirectory) &&
-      !ownsNamedDomain()
+      !hasDomainEvidence()
     ) {
       continue;
     }
@@ -226,6 +232,7 @@ function resolveUnmarkedWorkspace(
       !directLayer &&
       !entrypoint &&
       !hasNamedManifest() &&
+      !hasDomainEvidence() &&
       !isNamedPackage(path.join(domainDirectory, sourceLayer))
     ) {
       continue;
@@ -240,7 +247,7 @@ function resolveUnmarkedWorkspace(
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
-    if (nestedCollection && ownsNamedDomain()) {
+    if (nestedCollection && hasDomainEvidence()) {
       libraryDirectory = ancestor;
       continue;
     }

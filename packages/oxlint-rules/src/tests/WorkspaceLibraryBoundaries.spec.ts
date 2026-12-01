@@ -93,6 +93,20 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "tests outside src in domains without package manifests",
+    checkout: "libs/project",
+    source: "libs/orders/test/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "package.json",
+      "libs/orders/src/index.ts",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    nestedCwd: "libs/orders/test",
+    policyPackage: ".",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "single package with its own lint policy",
     checkout: "libs/project",
     source: "libs/orders/src/service/index.ts",
@@ -171,6 +185,21 @@ it.each([
     ],
     nestedCwd: "libs/orders/src",
     policyPackage: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "single library beside private packages with nested configs disabled",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/orders/libs/format/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    nestedCwd: "..",
+    ancestorPolicy: true,
     ruleNames: ["no-datasource-import"],
   },
   {
