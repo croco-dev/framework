@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -438,6 +439,7 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
 
 // The metadata caches retain declarations, while compiled matchers live only here.
 const workspaceCache = new Map<string, WorkspaceMembership | null>();
+const workspacePatternKeys = new WeakMap<readonly string[], string>();
 
 function hasCrossComponentClass(glob: string): boolean {
   let classDepth = 0;
@@ -542,14 +544,19 @@ function prepareWorkspace(
   packageManager: "npm" | "pnpm",
   patterns: readonly string[],
 ): WorkspaceMembership | undefined {
-  if (
-    patterns.length > MAX_WORKSPACE_PATTERNS ||
-    patterns.reduce((total, pattern) => total + pattern.length, 0) >
-      MAX_WORKSPACE_PATTERN_CHARACTERS
-  ) {
-    return undefined;
+  let patternKey = workspacePatternKeys.get(patterns);
+  if (patternKey === undefined) {
+    if (
+      patterns.length > MAX_WORKSPACE_PATTERNS ||
+      patterns.reduce((total, pattern) => total + pattern.length, 0) >
+        MAX_WORKSPACE_PATTERN_CHARACTERS
+    ) {
+      return undefined;
+    }
+    patternKey = createHash("sha256").update(JSON.stringify(patterns)).digest("hex");
+    workspacePatternKeys.set(patterns, patternKey);
   }
-  const key = `${packageManager}:${JSON.stringify(patterns)}`;
+  const key = `${packageManager}:${patternKey}`;
   const cached = workspaceCache.get(key);
   if (cached !== undefined) {
     return cached ?? undefined;
@@ -903,7 +910,8 @@ function hasLibraryPackage(
     });
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
-      return false;
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "EACCES" || code === "EPERM" ? undefined : false;
     }
     throw error;
   }
@@ -987,7 +995,10 @@ function resolveUnmarkedWorkspace(
     if (
       !libraryDirectory &&
       ordinarySourceIndex > 0 &&
-      !DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+      !(
+        DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+        hasSiblingLibraryLayer(domainDirectory, sourceLayer)
+      ) &&
       !hasNamedManifest() &&
       hasLibraryPackage(
         path.join(domainDirectory, ...sourceSegments.slice(0, ordinarySourceIndex), "libs"),
@@ -1636,10 +1647,11 @@ function resolveDeclaredWorkspace(
       return false;
     }
     return (
+      declaration.packageManager === "pnpm" ||
       getLibPathParts(directory, filename) !== null ||
       manifest?.named ||
       hasOwnPackageLock(directory) ||
-      ((declaration.packageManager === "pnpm" || manifest !== undefined) &&
+      (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>
             !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
