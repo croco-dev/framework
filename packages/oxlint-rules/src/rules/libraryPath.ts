@@ -212,6 +212,7 @@ function resolveUnmarkedWorkspace(
       continue;
     }
     const namedLayer = DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
+    const hasLayerManifest = () => isNamedPackage(path.join(domainDirectory, sourceLayer));
     const hasPeerLayer = () =>
       DIRECT_LIBRARY_LAYERS.some(
         (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
@@ -233,7 +234,7 @@ function resolveUnmarkedWorkspace(
       !entrypoint &&
       !hasNamedManifest() &&
       !hasDomainEvidence() &&
-      !isNamedPackage(path.join(domainDirectory, sourceLayer))
+      !hasLayerManifest()
     ) {
       continue;
     }
@@ -264,7 +265,7 @@ function resolveUnmarkedWorkspace(
     if (
       // A cwd or policy inside src/libs cannot distinguish a private collection from a checkout.
       hasPeer() ||
-      (namedLayer && hasPeerLayer()) ||
+      (namedLayer && (hasPeerLayer() || hasLayerManifest())) ||
       hasNamedManifest() ||
       DIRECT_LIBRARY_LAYERS.some(
         (layer) => layer !== nestedBranch && existsSync(path.join(enclosingSourceDirectory, layer)),
@@ -309,11 +310,21 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   while (directory !== path.dirname(directory)) {
     // A checkout or workspace marker defines ownership independently of the active lint policy.
     if (hasWorkspaceMarker(directory)) {
+      if (
+        discoveredRoot &&
+        isWithinLibraryTree(directory, discoveredRoot) &&
+        isNamedPackage(discoveredRoot) &&
+        hasLibraryPackage(path.join(discoveredRoot, "libs"))
+      ) {
+        return discoveredRoot;
+      }
       return directory;
     }
     if (
-      (!disableNestedConfig || !isOutsideWorkspace(path.relative(directory, cwd))) &&
-      hasDefaultOxlintConfig(directory)
+      hasDefaultOxlintConfig(directory) &&
+      (!disableNestedConfig ||
+        !isOutsideWorkspace(path.relative(directory, cwd)) ||
+        hasLibraryPackage(path.join(directory, "libs")))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
       if (

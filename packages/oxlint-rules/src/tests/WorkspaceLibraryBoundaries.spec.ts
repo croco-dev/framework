@@ -294,6 +294,47 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "source export inside a different Git checkout",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "nested app using the export's libraries with nested configs disabled",
+    checkout: "libs/project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../../libs/payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    nestedCwd: "../../lint",
+    disabledNested: true,
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "private modules of a single named layer package",
+    checkout: "libs/project",
+    source: "libs/orders/service/src/internal/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    additionalImport: "./datasource/repo",
+    files: [
+      "libs/orders/service/package.json",
+      "libs/orders/service/src/internal/libs/format/src/datasource/repo.ts",
+      "libs/orders/service/src/internal/libs/theme/src/index.ts",
+    ],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/service/src/internal",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "flat package in a separate declared collection",
     checkout: "libs/project",
     source: "libs/orders/index.ts",
@@ -380,7 +421,7 @@ it.each([
         },
       }),
     );
-    if (fixture.ancestorPolicy) {
+    if (fixture.ancestorPolicy || fixture.disabledNested) {
       writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
     }
 
@@ -390,7 +431,7 @@ it.each([
     ]);
     for (const cwd of [workspace, join(workspace, fixture.nestedCwd)]) {
       const configArgs = fixture.defaultPolicy && cwd === dirname(config) ? [] : ["-c", config];
-      if (fixture.ancestorPolicy) {
+      if (fixture.ancestorPolicy || fixture.disabledNested) {
         configArgs.push("--disable-nested-config");
       }
       const result = spawnSync(
