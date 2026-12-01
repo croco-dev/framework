@@ -125,7 +125,7 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   }
   const relativeSource = relativePath.replace(/\\/g, "/");
   return (
-    existsSync(path.join(directory, "libs")) ||
+    hasDirectory(path.join(directory, "libs")) ||
     (!isLibrarySourcePath(relativeSource) && getLibPathParts(directory, filename) !== null)
   );
 }
@@ -370,6 +370,7 @@ function isWorkspacePattern(pattern: unknown): pattern is string {
   return (
     typeof pattern === "string" &&
     pattern.length <= MAX_WORKSPACE_PATTERN_LENGTH &&
+    !pattern.includes("\0") &&
     pattern.trim() !== "" &&
     workspacePathDepth(pattern) <= MAX_WORKSPACE_PATH_COMPONENTS
   );
@@ -497,20 +498,38 @@ function hasBoundedGlobMatching(glob: string): boolean {
       return false;
     }
   }
-  if (!glob.includes("[")) {
-    return true;
+  return true;
+}
+
+function hasBoundedPnpmMatching(glob: string, dot: boolean): boolean {
+  let ambiguousComponents = 0;
+  let spans = 0;
+  let spansPath = false;
+  const boundsComponent = () =>
+    spans <= 2 &&
+    ((!spansPath && spans <= 1) || ++ambiguousComponents <= MAX_AMBIGUOUS_GLOB_COMPONENTS);
+  // Count Picomatch's actual wildcard tokens and reject classes that can match a separator.
+  const options = { nobrace: true, regex: false, maxLength: glob.length, dot };
+  for (const { type, value } of picomatch.parse(glob, options).tokens) {
+    if (type === "slash") {
+      if (!boundsComponent()) {
+        return false;
+      }
+      spans = 0;
+      spansPath = false;
+    } else if (type === "globstar" || type === "star" || (type === "paren" && value === "(")) {
+      spans += 1;
+      spansPath ||= type === "globstar";
+    } else if (
+      type === "bracket" &&
+      value.startsWith("[") &&
+      value.endsWith("]") &&
+      picomatch.toRegex(`^(?:${value})$`).test("/")
+    ) {
+      return false;
+    }
   }
-  // Inspect Picomatch's lowered classes, including ranges that contain `/` implicitly.
-  const options = { nobrace: true, regex: false, maxLength: glob.length };
-  return !picomatch
-    .parse(glob, options)
-    .tokens.some(
-      ({ type, value }) =>
-        type === "bracket" &&
-        value.startsWith("[") &&
-        value.endsWith("]") &&
-        picomatch.toRegex(`^(?:${value})$`).test("/"),
-    );
+  return boundsComponent();
 }
 
 function createWorkspacePatternBudget() {
@@ -695,9 +714,16 @@ function preparePnpmWorkspace(
   ) {
     return undefined;
   }
-  // Pass only the alternatives whose matching work was checked.
-  const includesManifest = picomatch(includes.flat(), { nobrace: true, regex: false });
-  const excludesManifest = picomatch(excludes.flat(), {
+  const includePatterns = includes.flat();
+  const excludePatterns = excludes.flat();
+  if (
+    !includePatterns.every((glob) => hasBoundedPnpmMatching(glob, false)) ||
+    !excludePatterns.every((glob) => hasBoundedPnpmMatching(glob, true))
+  ) {
+    return undefined;
+  }
+  const includesManifest = picomatch(includePatterns, { nobrace: true, regex: false });
+  const excludesManifest = picomatch(excludePatterns, {
     dot: true,
     nobrace: true,
     regex: false,
@@ -2118,7 +2144,17 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     configDirectory &&
     getLibPathParts(discoveredRoot, configDirectory)?.[1] &&
     !getLibPathParts(configDirectory, filename);
-  const configuredRoot = policyInsideLibrary ? discoveredRoot : (configDirectory ?? discoveredRoot);
+  const inheritedCheckoutPolicy =
+    discoveredRoot &&
+    configDirectory &&
+    path.basename(discoveredRoot) === "libs" &&
+    isOutsideWorkspace(path.relative(discoveredRoot, configDirectory)) &&
+    hasLibraryPackage(path.join(discoveredRoot, "libs")) &&
+    usesProjectPolicy(discoveredRoot);
+  const configuredRoot =
+    policyInsideLibrary || inheritedCheckoutPolicy
+      ? discoveredRoot
+      : (configDirectory ?? discoveredRoot);
   const sourceProject = configuredRoot
     ? inferredProject
     : (sourceProjects.findLast(
