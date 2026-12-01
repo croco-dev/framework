@@ -1137,6 +1137,18 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "npm counts wildcard spans separated by character classes",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingWorkspaces: ["libs/*[c]*[h]*"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "an npm workspace exclusion with overlapping inclusion globs",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1963,14 +1975,14 @@ it.each([
     nestedCwd: "otherlibs/inventory/src/service",
     ruleNames: [],
   },
-  {
-    case: "an excluded npm archive owns its libraries beneath library src",
+  ...["package-lock.json", "npm-shrinkwrap.json"].map((lockfile) => ({
+    case: `an excluded npm archive owns its libraries with ${lockfile}`,
     checkout: "libs/orders/src/demo",
     source: "libs/inventory/src/service/index.ts",
     imported: "../../../billing/src/datasource/repository",
     files: [
       "package.json",
-      "package-lock.json",
+      lockfile,
       "../../package.json",
       "libs/billing/src/datasource/repository.ts",
     ],
@@ -1980,15 +1992,15 @@ it.each([
     policyPackage: ".",
     nestedCwd: "libs/inventory/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
-  },
-  {
-    case: "an excluded npm archive keeps ordinary source outside library rules",
+  })),
+  ...["package-lock.json", "npm-shrinkwrap.json"].map((lockfile) => ({
+    case: `an excluded npm archive keeps ordinary source with ${lockfile}`,
     checkout: "libs/orders/src/demo",
     source: "otherlibs/inventory/src/service/index.ts",
     imported: "../datasource/repository",
     files: [
       "package.json",
-      "package-lock.json",
+      lockfile,
       "../../package.json",
       "otherlibs/inventory/src/datasource/repository.ts",
     ],
@@ -1998,7 +2010,7 @@ it.each([
     policyPackage: ".",
     nestedCwd: "otherlibs/inventory/src/service",
     ruleNames: [],
-  },
+  })),
   {
     case: "an excluded npm workspace owns ordinary source at a conventional layer path",
     checkout: "libs/orders/service",
@@ -3295,7 +3307,7 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : name === "package-lock.json" || name.endsWith("/package-lock.json")
+          : /(?:^|\/)(?:package-lock|npm-shrinkwrap)\.json$/u.test(name)
             ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
             : name.endsWith("/pnpm-workspace.yaml")
               ? "packages: [\n"

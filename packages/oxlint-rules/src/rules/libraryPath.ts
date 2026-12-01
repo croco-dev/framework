@@ -462,8 +462,8 @@ function hasBoundedGlobMatching(glob: string): boolean {
   let ambiguousComponents = 0;
   let hasGroup = false;
   for (const component of glob.split("/")) {
-    // Escaped characters and character classes consume at most one character.
-    const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "");
+    // Mask fixed-width tokens without joining the wildcard spans on either side.
+    const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "x");
     const group = operators.match(/[()]/gu)?.join("");
     if (group) {
       if (
@@ -1270,7 +1270,11 @@ function hasRegularWorkspaceEntry(
 }
 
 function hasOwnPackageLock(directory: string): boolean {
-  return hasRegularWorkspaceEntry(directory, ["package-lock.json", "pnpm-lock.yaml"]);
+  return hasRegularWorkspaceEntry(directory, [
+    "npm-shrinkwrap.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+  ]);
 }
 
 function hasLockedLibraryScope(directory: string, filename: string): boolean {
