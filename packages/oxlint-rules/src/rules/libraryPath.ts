@@ -658,14 +658,12 @@ function prepareNpmWorkspace(
       inclusions.push(glob);
     }
   }
+  // npm's final Glob walk treats leading hash and bang characters as part of the pattern.
+  const globOptions = { nocomment: true, nonegate: true, windowsPathsNoEscape: true };
   const includedPaths = inclusions
     .filter((glob) => !exclusions.some(({ matcher }) => matcher.match(glob)))
-    .map((glob) =>
-      compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), { windowsPathsNoEscape: true }),
-    );
-  const excludedPaths = exclusions.map(({ glob }) =>
-    compile(glob, { dot: true, windowsPathsNoEscape: true }),
-  );
+    .map((glob) => compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), globOptions));
+  const excludedPaths = exclusions.map(({ glob }) => compile(glob, { ...globOptions, dot: true }));
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
     !excludedPaths.every((matcher) => matcher !== undefined)
@@ -1889,6 +1887,19 @@ function resolveGitWorkspace(
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
 
+function isIncludedLibraryLayer(directory: string, workspace: DeclaredWorkspace): boolean {
+  const libraryPath = getLibPathParts(workspace.directory, directory)?.[1];
+  if (!libraryPath) {
+    return false;
+  }
+  const layer = libraryPath.replace(/^src\//u, "");
+  if (libraryPath !== "src" && !DIRECT_LIBRARY_LAYERS.includes(layer)) {
+    return false;
+  }
+  const library = path.resolve(directory, ...libraryPath.split("/").map(() => ".."));
+  return isWorkspaceMember(workspace.directory, library, workspace.declaration);
+}
+
 function canClaimSource(
   directory: string,
   filename: string,
@@ -1964,12 +1975,7 @@ function resolveDeclaredWorkspace(
         return true;
       }
       // A lock in a conventional layer does not split an included library.
-      const libraryPath = getLibPathParts(excludedBy.directory, directory)?.[1];
-      const layer = libraryPath?.replace(/^src\//u, "");
-      return (
-        (libraryPath !== "src" && (!layer || !DIRECT_LIBRARY_LAYERS.includes(layer))) ||
-        !isWorkspaceMember(excludedBy.directory, path.dirname(directory), excludedBy.declaration)
-      );
+      return !isIncludedLibraryLayer(directory, excludedBy);
     });
   if (lockedRoot) {
     return lockedRoot;
@@ -1978,6 +1984,9 @@ function resolveDeclaredWorkspace(
   // The enclosing workspace's actual member takes precedence over private declarations.
   const owner = declarations.findLast(({ directory, declaration }) => {
     const excludedBy = isNamedPackage(directory) ? findExcludingWorkspace(directory) : undefined;
+    if (excludedBy && isIncludedLibraryLayer(directory, excludedBy)) {
+      return false;
+    }
     const hasExcludedRoot =
       excludedBy &&
       declaration.packageManager === "pnpm" &&
