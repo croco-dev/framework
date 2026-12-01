@@ -1280,6 +1280,15 @@ function readUnaliasedPolicyConstant(
   return declaration.initializer;
 }
 
+function isPolicyPath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value !== "" &&
+    value.length <= MAX_POLICY_PATH_LENGTH &&
+    !value.includes("\0")
+  );
+}
+
 function readTypeScriptPolicyParents(filename: string, contents: string): string[] | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return undefined;
@@ -1322,6 +1331,9 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       continue;
     }
     const specifier = statement.moduleSpecifier.text;
+    if (!isPolicyPath(specifier)) {
+      return undefined;
+    }
     const isLocal = specifier.startsWith(".") || path.isAbsolute(specifier);
     if (isLocal && imported.name) {
       bindings.set(imported.name.text, { name: imported.name, specifier });
@@ -1432,18 +1444,14 @@ function readPolicyExtends(filename: string): readonly string[] | undefined {
         return undefined;
       }
       const parents = "extends" in config ? config.extends : [];
-      if (!Array.isArray(parents) || parents.length > MAX_INHERITED_POLICIES) {
+      if (
+        !Array.isArray(parents) ||
+        parents.length > MAX_INHERITED_POLICIES ||
+        !parents.every(isPolicyPath)
+      ) {
         return undefined;
       }
-      return {
-        extends: parents.filter(
-          (value): value is string =>
-            typeof value === "string" &&
-            value !== "" &&
-            value.length <= MAX_POLICY_PATH_LENGTH &&
-            !value.includes("\0"),
-        ),
-      };
+      return { extends: parents };
     },
     `policy:${filename}`,
   );
@@ -1682,28 +1690,44 @@ function resolveDeclaredWorkspace(
   enclosingRoot: string | undefined,
   usesProjectPolicy: (directory: string) => boolean,
 ): string | undefined {
+  if (declarations.length === 0) {
+    return undefined;
+  }
   const sourceDirectory = path.dirname(filename);
-  const findExcludingWorkspace = (directory: string, index: number) =>
-    declarations.find(
-      ({ directory: outer, declaration }, outerIndex) =>
-        outerIndex > index && workspacePathMembership(outer, directory, declaration) === false,
-    );
-  // An explicitly excluded pnpm root with its own lock owns its entire source tree.
-  const lockedRoot = declarations.find(
-    ({ directory, declaration }, index) =>
-      declaration.packageManager === "pnpm" &&
-      hasRegularWorkspaceEntry(directory, ["pnpm-lock.yaml"]) &&
-      findExcludingWorkspace(directory, index) !== undefined,
-  );
+  const findExcludingWorkspace = (directory: string): DeclaredWorkspace | undefined => {
+    for (const workspace of declarations) {
+      // Both sets of directories were collected from the same source ancestor chain.
+      if (workspace.directory.length >= directory.length) {
+        continue;
+      }
+      const membership = workspacePathMembership(
+        workspace.directory,
+        directory,
+        workspace.declaration,
+      );
+      if (membership !== undefined) {
+        return membership ? undefined : workspace;
+      }
+    }
+    return undefined;
+  };
+  // An excluded project with its own lock owns its source tree, even inside a library.
+  const projectRoots = new Set(sourceProjects);
+  for (const { directory, declaration } of declarations) {
+    if (declaration.packageManager === "pnpm") {
+      projectRoots.add(directory);
+    }
+  }
+  const lockedRoot = Array.from(projectRoots)
+    .sort((first, second) => second.length - first.length)
+    .find((directory) => hasOwnPackageLock(directory) && findExcludingWorkspace(directory));
   if (lockedRoot) {
-    return lockedRoot.directory;
+    return lockedRoot;
   }
 
   // The enclosing workspace's actual member takes precedence over private declarations.
-  const owner = declarations.findLast(({ directory, declaration }, index) => {
-    const excludedBy = isNamedPackage(directory)
-      ? findExcludingWorkspace(directory, index)
-      : undefined;
+  const owner = declarations.findLast(({ directory, declaration }) => {
+    const excludedBy = isNamedPackage(directory) ? findExcludingWorkspace(directory) : undefined;
     const hasExcludedRoot =
       excludedBy &&
       declaration.packageManager === "pnpm" &&

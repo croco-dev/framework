@@ -1892,6 +1892,42 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "an excluded npm archive owns its libraries beneath library src",
+    checkout: "libs/orders/src/demo",
+    source: "libs/inventory/src/service/index.ts",
+    imported: "../../../billing/src/datasource/repository",
+    files: [
+      "package.json",
+      "package-lock.json",
+      "../../package.json",
+      "libs/billing/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/src/demo'\n  - '!libs/orders/src/demo/**'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/inventory/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an excluded npm archive keeps ordinary source outside library rules",
+    checkout: "libs/orders/src/demo",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "package-lock.json",
+      "../../package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/src/demo'\n  - '!libs/orders/src/demo/**'\n",
+    policyPackage: ".",
+    nestedCwd: "otherlibs/inventory/src/service",
+    ruleNames: [],
+  },
+  {
     case: "a Git library with one named layer and an unpackaged datasource layer",
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
@@ -2525,6 +2561,42 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "an invalid TypeScript import path cannot abort lint",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/invalid-policy.mts\0",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an invalid JSON extends array cannot claim the Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
+    invalidInheritedPolicyEntries: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "inactive default policy cannot promote a Git library",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -2924,9 +2996,16 @@ it.each([
       writeFileSync(rootDefaultConfig, policy);
     }
     if (fixture.inactivePolicyExtends) {
+      const parent = JSON.stringify(fixture.inactivePolicyExtends);
       writeFileSync(
         rootDefaultConfig,
-        JSON.stringify({ extends: [fixture.inactivePolicyExtends] }),
+        usesTypeScriptPolicy
+          ? `import inheritedPolicy from ${parent};\nexport default { extends: [inheritedPolicy] };\n`
+          : JSON.stringify({
+              extends: fixture.invalidInheritedPolicyEntries
+                ? [fixture.inactivePolicyExtends, null]
+                : [fixture.inactivePolicyExtends],
+            }),
       );
     }
     if (fixture.inactiveOutsidePolicy) {
