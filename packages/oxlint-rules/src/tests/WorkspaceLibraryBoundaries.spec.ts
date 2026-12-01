@@ -2489,6 +2489,25 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "an unlocked pnpm root package owns its root src files",
+    checkout: "libs/archive",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "packages/api/package.json",
+      "src/datasource/repository.ts",
+      "../peer/package.json",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/peer\n",
+    localWorkspace: "packages:\n  - packages/*\n",
+    policyPackage: ".",
+    nestedCwd: "src/service",
+    ruleNames: [],
+  },
+  {
     case: "a declared npm archive keeps its libraries beneath Git library src",
     checkout: "libs/orders/src/example",
     source: "libs/a/src/service/index.ts",
@@ -3353,7 +3372,7 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
-    case: "an ambient declaration preserves a static default re-export",
+    case: "a local type export preserves a static default re-export",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -4483,7 +4502,7 @@ it.each([
         writeFileSync(
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
-            ? `declare const policyIdentity: string;\nexport { default } from ${specifier};\n`
+            ? `declare const policyIdentity: string;\ntype Marker = string;\nexport { type Marker };\nexport { default } from ${specifier};\n`
             : `import ${usesNamespace ? "* as " : ""}inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {

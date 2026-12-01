@@ -1433,6 +1433,11 @@ function isErasedPolicyDeclaration(ts: typeof TypeScript, node: TypeScript.Node)
   return (
     ts.isInterfaceDeclaration(node) ||
     ts.isTypeAliasDeclaration(node) ||
+    (ts.isExportDeclaration(node) &&
+      !node.moduleSpecifier &&
+      node.exportClause !== undefined &&
+      ts.isNamedExports(node.exportClause) &&
+      node.exportClause.elements.every((entry) => entry.isTypeOnly)) ||
     (ts.canHaveModifiers(node) &&
       Boolean(ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)))
   );
@@ -2531,15 +2536,17 @@ function resolveDeclaredWorkspace(
     const [sourceArea] = path.relative(directory, filename).split(path.sep, 1);
     const library = getLibPathParts(directory, filename);
     const ownsNamedWorkspace =
-      named &&
-      (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory)) &&
-      (library !== null || !LIBRARY_LAYOUT_DIRECTORIES.includes(sourceArea));
+      named && (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory));
+    const ownsRootPackage = ownsNamedWorkspace && library === null && usesProjectPolicy(directory);
+    const ownsNamedLayout =
+      ownsNamedWorkspace && (library !== null || !LIBRARY_LAYOUT_DIRECTORIES.includes(sourceArea));
     return (
       (excludedBy !== undefined ||
-        ownsNamedWorkspace ||
+        ownsNamedLayout ||
+        ownsRootPackage ||
         canClaimSource(directory, filename, enclosingRoot)) &&
       (hasExcludedRoot ||
-        (ownsNamedWorkspace && library === null && usesProjectPolicy(directory)) ||
+        ownsRootPackage ||
         isWorkspaceMember(directory, sourceDirectory, declaration))
     );
   });
