@@ -213,6 +213,16 @@ it.each([
   [
     "project",
     "root",
+    "templates/addon/libs/orders/ui/.oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "direct-layer-policy",
+  ],
+  [
+    "project",
+    "root",
     ".oxlintrc.json",
     undefined,
     "apps/admin/.oxlintrc.json",
@@ -237,6 +247,7 @@ it.each([
     const config = join(workspace, configName);
     const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
     const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
+    const isDirectLayer = layout === "direct-layer" || layout === "direct-layer-policy";
     const orders = isNestedApp ? "apps/admin/libs/orders" : "templates/addon/libs/orders";
     const hasInnerLibs =
       additionalConfig || layout === "inner-libs" || layout === "layer-first-inner";
@@ -245,7 +256,7 @@ it.each([
     const appSource = layout === "root-named-libs" ? "apps/api/src" : "apps";
     const source = isNonLibrary
       ? appSource
-      : layout === "direct-layer"
+      : isDirectLayer
         ? orders
         : hasInnerLibs
           ? `${orders}/src/libs`
@@ -266,7 +277,7 @@ it.each([
       ? "../../../../../payments/src/payment"
       : isNestedApp
         ? `${parent}../../../../../../libs/payments/src/payment`
-        : layout === "direct-layer"
+        : isDirectLayer
           ? "../../payments/src/payment"
           : `${parent}../../../payments/src/payment`;
     const datasourceImport =
@@ -300,7 +311,7 @@ it.each([
         },
       });
       writeFileSync(config, configName.endsWith(".ts") ? `export default ${policy};\n` : policy);
-      if (layout === "private-deep-policy") {
+      if (layout === "private-deep-policy" || layout === "direct-layer-policy") {
         writeFileSync(join(workspace, dirname(service), ".oxlintrc.json"), policy);
       }
       writeFileSync(

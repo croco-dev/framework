@@ -84,9 +84,12 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
 
     const parent = path.dirname(ancestor);
     const sourcePath = getLibPathParts(parent, filename)?.[1];
+    const sourceLayer = sourcePath?.split("/", 1)[0];
+    const policyPath = getLibPathParts(parent, directory)?.[1];
     const directLayer =
-      path.dirname(directory) === ancestor &&
-      /^(?:domain|service|application|datasource|ui)\//.test(sourcePath ?? "");
+      sourceLayer !== undefined &&
+      (policyPath === "" || policyPath === sourceLayer) &&
+      /^(?:domain|service|application|datasource|ui)$/.test(sourceLayer);
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
       continue;
     }
