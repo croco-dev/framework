@@ -316,6 +316,9 @@ function hasLibraryPackage(
   sourceLayer?: string,
 ): boolean {
   try {
+    if (!lstatSync(collection).isDirectory()) {
+      return false;
+    }
     return readdirSync(collection, { withFileTypes: true }).some((entry) => {
       if (!entry.isDirectory() || entry.name === excludedDomain) {
         return false;
@@ -511,6 +514,7 @@ function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
   explicitConfigDirectory: string | undefined,
+  filename: string,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
   if (!sourceProject || !library) {
@@ -523,7 +527,8 @@ function resolveGitWorkspace(
   }
   return checkoutRoot === explicitConfigDirectory ||
     hasDefaultOxlintConfig(checkoutRoot) ||
-    isNamedPackage(checkoutRoot)
+    isNamedPackage(checkoutRoot) ||
+    getLibPathParts(sourceProject, filename) === null
     ? checkoutRoot
     : sourceProject;
 }
@@ -536,31 +541,43 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       : undefined;
   let discoveredRoot: string | undefined;
   let inferredProject: string | undefined;
+  let nonLibraryWorkspace: string | undefined;
   const sourceProjects: string[] = [];
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     // A declared workspace retains ownership of its libraries and their private collections.
     const declaration = readWorkspaceDeclaration(directory);
-    if (
-      declaration &&
-      (!isWithinLibraryTree(path.parse(directory).root, directory) ||
-        getLibPathParts(directory, filename) !== null ||
-        hasLibraryPackage(path.join(directory, "libs")))
-    ) {
-      if (
-        sourceProjects.length === 0 ||
-        isWorkspaceMember(directory, path.dirname(filename), declaration)
-      ) {
-        return directory;
+    if (declaration) {
+      const sourceOutsideCollection = getLibPathParts(directory, filename) === null;
+      if (sourceOutsideCollection && isWithinLibraryTree(path.parse(directory).root, directory)) {
+        // Ownership of ordinary application source depends on any enclosing declared membership.
+        if (!nonLibraryWorkspace && isNamedPackage(directory)) {
+          nonLibraryWorkspace = directory;
+        }
+      } else {
+        if (
+          (sourceProjects.length === 0 && !nonLibraryWorkspace) ||
+          isWorkspaceMember(directory, path.dirname(filename), declaration)
+        ) {
+          return directory;
+        }
+        return (
+          nonLibraryWorkspace ??
+          sourceProjects.findLast(
+            (project) => !isWorkspaceMember(directory, project, declaration),
+          ) ??
+          directory
+        );
       }
-      return (
-        sourceProjects.findLast((project) => !isWorkspaceMember(directory, project, declaration)) ??
-        directory
-      );
     }
     if (existsSync(path.join(directory, ".git"))) {
-      return resolveGitWorkspace(directory, inferredProject, configDirectory);
+      return resolveGitWorkspace(
+        directory,
+        inferredProject ?? nonLibraryWorkspace,
+        configDirectory,
+        filename,
+      );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
     if (projectLayout) {
@@ -592,6 +609,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       }
     }
     directory = path.dirname(directory);
+  }
+  if (nonLibraryWorkspace) {
+    return nonLibraryWorkspace;
   }
   const explicitOwnsLibraries =
     configDirectory &&
