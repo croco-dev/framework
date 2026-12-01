@@ -14,7 +14,7 @@ import {
   isWorkspaceProjectDir,
 } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
-import { parse as parseYaml, YAMLParseError } from "yaml";
+import { parseDocument, YAMLParseError } from "yaml";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
   for (const [index, argument] of args.entries()) {
@@ -158,6 +158,11 @@ function isInvalidMetadata(error: unknown): boolean {
   );
 }
 
+function parseYamlMetadata(contents: string): unknown {
+  const document = parseDocument(contents);
+  return document.errors.length === 0 ? document.toJS() : undefined;
+}
+
 function readPackageManifest(
   directory: string,
   manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
@@ -173,7 +178,7 @@ function readPackageManifest(
           ? JSON.parse(contents)
           : name === "package.json5"
             ? JSON5.parse(contents)
-            : parseYaml(contents, { logLevel: "silent" });
+            : parseYamlMetadata(contents);
       return manifest !== null && typeof manifest === "object" && !Array.isArray(manifest)
         ? manifest
         : undefined;
@@ -221,7 +226,7 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
     return patterns?.length ? { packageManager: "npm", patterns } : undefined;
   }
   try {
-    const config = parseYaml(contents, { logLevel: "silent" }) as { packages?: unknown } | null;
+    const config = parseYamlMetadata(contents) as { packages?: unknown } | null;
     if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
       return undefined;
     }
@@ -541,40 +546,59 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       : undefined;
   let discoveredRoot: string | undefined;
   let inferredProject: string | undefined;
-  let nonLibraryWorkspace: string | undefined;
+  let deferredWorkspace:
+    | { directory: string; ownsSource: boolean; hasMemberPatterns: boolean }
+    | undefined;
   const sourceProjects: string[] = [];
 
-  let directory = path.dirname(filename);
+  const sourceDirectory = path.dirname(filename);
+  let directory = sourceDirectory;
   while (directory !== path.dirname(directory)) {
     // A declared workspace retains ownership of its libraries and their private collections.
     const declaration = readWorkspaceDeclaration(directory);
     if (declaration) {
-      const sourceOutsideCollection = getLibPathParts(directory, filename) === null;
-      if (sourceOutsideCollection && isWithinLibraryTree(path.parse(directory).root, directory)) {
-        // Ownership of ordinary application source depends on any enclosing declared membership.
-        if (!nonLibraryWorkspace && isNamedPackage(directory)) {
-          nonLibraryWorkspace = directory;
-        }
-      } else {
+      if (!isWithinLibraryTree(path.parse(directory).root, directory)) {
         if (
-          (sourceProjects.length === 0 && !nonLibraryWorkspace) ||
-          isWorkspaceMember(directory, path.dirname(filename), declaration)
+          (sourceProjects.length === 0 && !deferredWorkspace) ||
+          isWorkspaceMember(directory, sourceDirectory, declaration)
         ) {
           return directory;
         }
         return (
-          nonLibraryWorkspace ??
+          deferredWorkspace?.directory ??
           sourceProjects.findLast(
             (project) => !isWorkspaceMember(directory, project, declaration),
           ) ??
           directory
         );
       }
+      // Inside an outer libs path, compare declared membership before choosing a root.
+      const ownsSource = isWorkspaceMember(directory, sourceDirectory, declaration);
+      const hasMemberPatterns = declaration.patterns.some(
+        (pattern) =>
+          !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
+      );
+      if (
+        (ownsSource || !deferredWorkspace?.ownsSource) &&
+        (ownsSource ||
+          hasMemberPatterns ||
+          getLibPathParts(directory, filename) ||
+          readPackageManifest(directory))
+      ) {
+        deferredWorkspace = { directory, ownsSource, hasMemberPatterns };
+      }
     }
     if (existsSync(path.join(directory, ".git"))) {
+      if (
+        deferredWorkspace &&
+        (deferredWorkspace.ownsSource || deferredWorkspace.hasMemberPatterns) &&
+        getLibPathParts(directory, deferredWorkspace.directory)?.[1] === ""
+      ) {
+        return deferredWorkspace.directory;
+      }
       return resolveGitWorkspace(
         directory,
-        inferredProject ?? nonLibraryWorkspace,
+        deferredWorkspace?.directory ?? inferredProject,
         configDirectory,
         filename,
       );
@@ -610,8 +634,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  if (nonLibraryWorkspace) {
-    return nonLibraryWorkspace;
+  if (deferredWorkspace) {
+    return deferredWorkspace.directory;
   }
   const explicitOwnsLibraries =
     configDirectory &&

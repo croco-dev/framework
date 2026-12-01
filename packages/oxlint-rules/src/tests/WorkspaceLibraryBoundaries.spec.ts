@@ -508,6 +508,21 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "private source within a library already owned by an enclosing workspace",
+    checkout: ".",
+    source: "libs/orders/src/service/libs/private/src/index.ts",
+    imported: "./datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/service/libs/private/src/datasource/repository.ts",
+    ],
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n",
+    nestedWorkspace: "packages: []\n",
+    nestedWorkspaceRoot: "libs/orders/src/service",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "ordinary source in a declared workspace with only nested library collections",
     checkout: "libs/project",
     source: "src/service/index.ts",
@@ -522,6 +537,46 @@ it.each([
     policyPackage: ".",
     nestedCwd: "src/service",
     ruleNames: [],
+  },
+  {
+    case: "ordinary source in an unnamed declared source export",
+    checkout: "libs/archive",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["apps/admin/libs/orders/package.json", "src/datasource/repository.ts"],
+    workspacePatterns: ["apps/*/libs/*"],
+    nestedCwd: "src/service",
+    ruleNames: [],
+  },
+  {
+    case: "ordinary source in a declared export under a named Git checkout",
+    checkout: "libs/project",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "../../package.json",
+      "apps/admin/libs/orders/package.json",
+      "apps/admin/libs/orders/src/index.ts",
+      "src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    localWorkspace: "packages:\n  - apps/*/libs/*\n",
+    policyPackage: ".",
+    nestedCwd: "src/service",
+    ruleNames: [],
+  },
+  {
+    case: "an enclosing workspace file with multiple YAML documents",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n---\npackages: []\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
   },
   {
     case: "a library collection symlinked outside the source tree",
@@ -810,7 +865,10 @@ it.each([
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.nestedWorkspace) {
-      writeFileSync(join(dirname(source), "pnpm-workspace.yaml"), fixture.nestedWorkspace);
+      const nestedRoot = fixture.nestedWorkspaceRoot
+        ? join(workspace, fixture.nestedWorkspaceRoot)
+        : dirname(source);
+      writeFileSync(join(nestedRoot, "pnpm-workspace.yaml"), fixture.nestedWorkspace);
     }
     if (fixture.localWorkspace) {
       writeFileSync(join(workspace, "pnpm-workspace.yaml"), fixture.localWorkspace);
