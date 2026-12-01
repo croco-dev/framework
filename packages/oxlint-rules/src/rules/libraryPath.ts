@@ -1712,15 +1712,29 @@ function resolveDeclaredWorkspace(
     return undefined;
   };
   // An excluded project with its own lock owns its source tree, even inside a library.
-  const projectRoots = new Set(sourceProjects);
-  for (const { directory, declaration } of declarations) {
-    if (declaration.packageManager === "pnpm") {
-      projectRoots.add(directory);
-    }
-  }
-  const lockedRoot = Array.from(projectRoots)
+  const pnpmRoots = new Set(
+    declarations
+      .filter(({ declaration }) => declaration.packageManager === "pnpm")
+      .map(({ directory }) => directory),
+  );
+  const lockedRoot = Array.from(new Set([...sourceProjects, ...pnpmRoots]))
     .sort((first, second) => second.length - first.length)
-    .find((directory) => hasOwnPackageLock(directory) && findExcludingWorkspace(directory));
+    .find((directory) => {
+      const excludedBy = hasOwnPackageLock(directory) && findExcludingWorkspace(directory);
+      if (!excludedBy) {
+        return false;
+      }
+      if (pnpmRoots.has(directory)) {
+        return true;
+      }
+      // A lock in a conventional layer does not split an included library.
+      const libraryPath = getLibPathParts(excludedBy.directory, directory)?.[1];
+      const layer = libraryPath?.replace(/^src\//u, "");
+      return (
+        (libraryPath !== "src" && (!layer || !DIRECT_LIBRARY_LAYERS.includes(layer))) ||
+        !isWorkspaceMember(excludedBy.directory, path.dirname(directory), excludedBy.declaration)
+      );
+    });
   if (lockedRoot) {
     return lockedRoot;
   }
