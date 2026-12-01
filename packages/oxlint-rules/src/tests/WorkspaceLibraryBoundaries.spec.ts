@@ -870,6 +870,34 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "independent npm exports sharing an outer libs directory",
+    checkout: "libs/project",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "package-lock.json",
+      "otherlibs/orders/src/datasource/repository.ts",
+      "../neighbor/package.json",
+      "../neighbor/package-lock.json",
+      "../neighbor/.oxlintrc.json",
+      "../neighbor/src/index.ts",
+    ],
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src",
+    ruleNames: [],
+  },
+  {
+    case: "private modules of a src-first layer package",
+    checkout: ".",
+    enclosingGit: true,
+    source: "libs/orders/src/service/libs/format/src/index.ts",
+    imported: "../../../../datasource/repository",
+    files: ["libs/orders/src/service/package.json", "libs/orders/src/datasource/repository.ts"],
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "direct layer with a peer library and no sibling layers",
     checkout: "libs/worktrees/project",
     source: "libs/orders/service/entry.ts",
@@ -1847,6 +1875,25 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "invalid inactive default policy with an explicit policy",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    noDefaultPolicy: true,
+    inactiveInvalidPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "invalid ancillary YAML cannot interrupt workspace resolution",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2022,6 +2069,9 @@ it.each([
       usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
     );
     writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
+    if (fixture.inactiveInvalidPolicy) {
+      writeFileSync(rootDefaultConfig, JSON.stringify({ extends: ["invalid\0path"] }));
+    }
     if (
       fixture.ancestorPolicy ||
       fixture.rootDefaultPolicy ||

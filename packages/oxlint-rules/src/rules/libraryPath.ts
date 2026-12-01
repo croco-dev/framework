@@ -138,6 +138,7 @@ function isUnavailableFilesystemEvidence(error: unknown): boolean {
     code === "EPERM" ||
     code === "ENOENT" ||
     code === "ENOTDIR" ||
+    code === "ENAMETOOLONG" ||
     code === "EISDIR" ||
     code === "ELOOP"
   );
@@ -713,7 +714,9 @@ function isWorkspaceMember(
 
 function hasWorkspaceMarker(directory: string): boolean {
   return (
-    existsSync(path.join(directory, ".git")) || readWorkspaceDeclaration(directory) !== undefined
+    existsSync(path.join(directory, ".git")) ||
+    readWorkspaceDeclaration(directory) !== undefined ||
+    hasOwnPackageLock(directory)
   );
 }
 
@@ -762,12 +765,23 @@ function readLibraryDirectoryNames(collection: string): readonly string[] | unde
   return names;
 }
 
+function hasDirectory(directory: string): boolean {
+  try {
+    return lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch (error) {
+    if (isUnavailableFilesystemEvidence(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function hasAppLibraryCollection(directory: string): boolean {
   const appDirectory = path.join(directory, "apps");
   try {
     return (
       readLibraryDirectoryNames(appDirectory)?.some((app) =>
-        lstatSync(path.join(appDirectory, app, "libs"), { throwIfNoEntry: false })?.isDirectory(),
+        hasDirectory(path.join(appDirectory, app, "libs")),
       ) === true
     );
   } catch (error) {
@@ -1111,7 +1125,10 @@ function readPolicyExtends(filename: string): readonly string[] {
       return {
         extends: parents.filter(
           (value): value is string =>
-            typeof value === "string" && value !== "" && value.length <= MAX_POLICY_PATH_LENGTH,
+            typeof value === "string" &&
+            value !== "" &&
+            value.length <= MAX_POLICY_PATH_LENGTH &&
+            !value.includes("\0"),
         ),
       };
     },
@@ -1215,17 +1232,20 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
     return false;
   }
   const enclosingDomain = path.resolve(directory, ...nestedPath.split("/").map(() => ".."));
-  const [layer] = nestedPath.split("/", 1);
+  const [first, second] = nestedPath.split("/", 2);
+  const layer = first === "src" ? second : first;
+  const layerRoot = first === "src" ? path.join(enclosingDomain, first) : enclosingDomain;
   return (
     isNamedPackage(enclosingDomain) ||
     (hasLibraryLayout(enclosingDomain) &&
       hasLibraryPackage(path.dirname(enclosingDomain), {
         excludedDomain: path.basename(enclosingDomain),
       })) ||
-    (DIRECT_LIBRARY_LAYERS.includes(layer) &&
-      isNamedPackage(path.join(enclosingDomain, layer)) &&
+    (layer !== undefined &&
+      DIRECT_LIBRARY_LAYERS.includes(layer) &&
+      isNamedPackage(path.join(layerRoot, layer)) &&
       DIRECT_LIBRARY_LAYERS.some(
-        (peer) => peer !== layer && hasLibraryLayout(path.join(enclosingDomain, peer)),
+        (peer) => peer !== layer && hasDirectory(path.join(layerRoot, peer)),
       ))
   );
 }
