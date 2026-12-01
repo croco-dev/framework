@@ -63,6 +63,47 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "private modules of a standalone library package",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/internal/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    additionalImport: "./datasource/repo",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/service/internal/libs/format/src/datasource/repo.ts",
+      "libs/orders/src/service/internal/libs/theme/src/index.ts",
+    ],
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "library package tests outside src",
+    checkout: "libs/project",
+    source: "libs/orders/test/service/index.ts",
+    imported: "../../../payments/src/index",
+    additionalImport: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/index.ts",
+      "libs/orders/test/datasource/repository.ts",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    nestedCwd: "libs/orders/test",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "declared workspace inside an enclosing Git checkout",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["libs/orders/package.json", "libs/payments/package.json", "libs/payments/src/index.ts"],
+    workspacePatterns: ["libs/*"],
+    enclosingGit: true,
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "flat package in a separate declared collection",
     checkout: "libs/project",
     source: "libs/orders/index.ts",
@@ -103,6 +144,9 @@ it.each([
   try {
     const workspace = join(directory, fixture.checkout);
     const source = join(workspace, fixture.source);
+    if (fixture.enclosingGit) {
+      mkdirSync(join(directory, ".git"));
+    }
     const imports = [fixture.imported, fixture.additionalImport]
       .filter((value) => value !== undefined)
       .map((value) => `export * from '${value}';\n`)
