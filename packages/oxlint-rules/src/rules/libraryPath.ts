@@ -138,6 +138,14 @@ function isNamedPackage(directory: string): boolean {
   return typeof name === "string" && name.trim() !== "";
 }
 
+function hasWorkspaceMarker(directory: string): boolean {
+  return (
+    existsSync(path.join(directory, ".git")) ||
+    existsSync(path.join(directory, "pnpm-workspace.yaml")) ||
+    declaresPackageWorkspaces(directory)
+  );
+}
+
 function hasLibraryPackage(collection: string, excludedDomain?: string): boolean {
   try {
     return readdirSync(collection, { withFileTypes: true }).some(
@@ -146,7 +154,8 @@ function hasLibraryPackage(collection: string, excludedDomain?: string): boolean
         entry.name !== excludedDomain &&
         LIBRARY_LAYOUT_MARKERS.some((source) =>
           existsSync(path.join(collection, entry.name, source)),
-        ),
+        ) &&
+        !hasWorkspaceMarker(path.join(collection, entry.name)),
     );
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
@@ -156,7 +165,11 @@ function hasLibraryPackage(collection: string, excludedDomain?: string): boolean
   }
 }
 
-function resolveUnmarkedWorkspace(directory: string, filename: string): string {
+function resolveUnmarkedWorkspace(
+  directory: string,
+  filename: string,
+  hasSourcePolicy: boolean,
+): string {
   let libraryDirectory: string | undefined;
   // A shared config can sit above the source tree and a nested config can sit inside it.
   for (
@@ -210,7 +223,8 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
       !entrypoint &&
-      !hasNamedManifest()
+      !hasNamedManifest() &&
+      !isNamedPackage(path.join(domainDirectory, sourceLayer))
     ) {
       continue;
     }
@@ -224,6 +238,10 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
+    if (nestedCollection === "libs" && hasNamedManifest() && hasPeer()) {
+      libraryDirectory = ancestor;
+      continue;
+    }
     if (!nestedCollection || !isLibrarySourcePath(nestedCollection)) {
       continue;
     }
@@ -256,6 +274,7 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
 
   const inferredRoot = path.dirname(libraryDirectory);
   if (
+    !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
     isOutsideWorkspace(path.relative(directory, inferredRoot))
   ) {
@@ -279,11 +298,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     // A checkout or workspace marker defines ownership independently of the active lint policy.
-    if (
-      existsSync(path.join(directory, ".git")) ||
-      existsSync(path.join(directory, "pnpm-workspace.yaml")) ||
-      declaresPackageWorkspaces(directory)
-    ) {
+    if (hasWorkspaceMarker(directory)) {
       return directory;
     }
     if (
@@ -312,7 +327,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
   const inferenceRoot =
     configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
-  return inferenceRoot ? resolveUnmarkedWorkspace(inferenceRoot, filename) : cwd;
+  return inferenceRoot
+    ? resolveUnmarkedWorkspace(inferenceRoot, filename, configuredRoot !== undefined)
+    : cwd;
 }
 
 export function getLibPathParts(
