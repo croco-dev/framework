@@ -283,7 +283,12 @@ function parseYamlMetadata(contents: string): unknown {
     return undefined;
   }
   // The default duplicate-key check scans the preceding keys for every map entry.
-  const document = parseDocument(contents, { merge: false, uniqueKeys: false, logLevel: "error" });
+  const document = parseDocument(contents, {
+    merge: false,
+    uniqueKeys: false,
+    logLevel: "error",
+    prettyErrors: false,
+  });
   if (document.errors.length > 0) {
     return undefined;
   }
@@ -1092,6 +1097,19 @@ function resolveUnmarkedWorkspace(
     ) {
       continue;
     }
+    // A peer cannot establish a domain for ordinary source in a separately configured package.
+    if (
+      !libraryDirectory &&
+      hasSourcePolicy &&
+      policyPath &&
+      !isConfiguredCollection &&
+      !isLibrarySourcePath(policyPath) &&
+      !DIRECT_LIBRARY_LAYERS.includes(policyPath.split("/", 1)[0]) &&
+      isNamedPackage(directory) &&
+      !hasLibraryLayout(domainDirectory)
+    ) {
+      continue;
+    }
     const ordinarySourceIndex = sourceSegments.indexOf("src", 1);
     if (
       !libraryDirectory &&
@@ -1434,6 +1452,28 @@ function policyImportLineage(imports: readonly PolicyImport[], complete: boolean
   return { extends: inherited, jsonImports, complete };
 }
 
+function policyImportFormat(
+  ts: typeof TypeScript,
+  attributes: TypeScript.ImportAttributes | undefined,
+): "module" | "json-module" | undefined {
+  if (!attributes) {
+    return "module";
+  }
+  if (attributes.token !== ts.SyntaxKind.WithKeyword) {
+    return undefined;
+  }
+  const [attribute] = attributes.elements;
+  if (attributes.elements.length === 0) {
+    return "module";
+  }
+  return attributes.elements.length === 1 &&
+    attribute?.name.text === "type" &&
+    ts.isStringLiteral(attribute.value) &&
+    attribute.value.text === "json"
+    ? "json-module"
+    : undefined;
+}
+
 function readStaticPolicyImport(
   ts: typeof TypeScript,
   specifier: string,
@@ -1450,17 +1490,8 @@ function readStaticPolicyImport(
   ) {
     return undefined;
   }
-  if (!attributes) {
-    return { specifier, json: false };
-  }
-  const [attribute] = attributes.elements;
-  return attributes.token === ts.SyntaxKind.WithKeyword &&
-    attributes.elements.length === 1 &&
-    attribute?.name.text === "type" &&
-    ts.isStringLiteral(attribute.value) &&
-    attribute.value.text === "json"
-    ? { specifier, json: true }
-    : undefined;
+  const format = policyImportFormat(ts, attributes);
+  return format ? { specifier, json: format === "json-module" } : undefined;
 }
 
 function readCommonJsPolicyExport(
@@ -1636,9 +1667,7 @@ function readTypeScriptPolicyParents(
         if (
           specifier === "oxlint" &&
           (binding.propertyName ?? binding.name).text === "defineConfig" &&
-          (!statement.attributes ||
-            (statement.attributes.token === ts.SyntaxKind.WithKeyword &&
-              statement.attributes.elements.length === 0))
+          policyImportFormat(ts, statement.attributes) === "module"
         ) {
           defineConfig = binding.name.text;
         }
@@ -2162,7 +2191,7 @@ function isIncludedLibraryLayer(directory: string, workspace: DeclaredWorkspace)
   if (!libraryPath) {
     return false;
   }
-  const layer = libraryPath.replace(/^src\/|\/src$/u, "");
+  const layer = libraryPath.replace(/^src\/|\/src$/gu, "");
   if (libraryPath !== "src" && !DIRECT_LIBRARY_LAYERS.includes(layer)) {
     return false;
   }

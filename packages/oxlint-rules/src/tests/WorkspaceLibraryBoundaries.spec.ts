@@ -1647,6 +1647,21 @@ it.each([
     nestedCwd: "otherlibs/orders/src",
     ruleNames: [],
   },
+  ...["worktrees/project", "libs/worktrees/project"].map((checkout) => ({
+    case: `ordinary otherlibs under a named policy root at ${checkout}`,
+    checkout,
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "otherlibs/orders/src/datasource/repository.ts",
+      "../../neighbor/src/index.ts",
+    ],
+    policyPackage: ".",
+    defaultPolicy: true,
+    nestedCwd: "otherlibs/orders/src/service",
+    ruleNames: [],
+  })),
   {
     case: "a named libs checkout keeps ordinary source beside tooling",
     checkout: "libs",
@@ -2755,6 +2770,24 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a lock below a src-first service keeps the included package",
+    checkout: ".",
+    source: "libs/orders/src/service/src/index.ts",
+    imported: "../../../../payments/src/datasource/src/repository",
+    files: [
+      "libs/orders/src/service/package.json",
+      "libs/orders/src/service/src/package.json",
+      "libs/orders/src/service/src/package-lock.json",
+      "libs/payments/src/datasource/package.json",
+      "libs/payments/src/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*/src/*\n  - '!**/service/src/**'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service/src",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "the implicit default Git policy inherits the named archive's policy",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2793,8 +2826,10 @@ it.each([
     diagnosticLine: 1,
     ruleNames: ["no-cross-domain-import"],
   },
-  {
-    case: "the implicit TypeScript policy inherits the named Git archive policy",
+  ...([false, true] as const).map((emptyImportAttributes) => ({
+    case: emptyImportAttributes
+      ? "empty preset attributes preserve Git archive ownership"
+      : "the implicit TypeScript policy inherits the named Git archive policy",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -2807,10 +2842,11 @@ it.each([
     policyPackage: "libs/archive",
     policyFilename: "archive-policy.mts",
     rootDefaultPolicy: true,
+    emptyImportAttributes,
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
-  },
+  })),
   {
     case: "a literal CommonJS preset preserves archive ownership",
     checkout: ".",
@@ -3659,6 +3695,7 @@ it.each([
 ])("keeps ownership from another invocation directory for $case", (testCase) => {
   const fixture = {
     importedDefaultPolicy: undefined,
+    emptyImportAttributes: undefined,
     invalidJsonPolicy: undefined,
     linkedPolicyImport: undefined,
     mutatesInheritedPolicy: undefined,
@@ -3934,7 +3971,7 @@ it.each([
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
             ? `export { default } from ${specifier};\n`
-            : `import inheritedPolicy from ${specifier};\n${rootPolicy}`,
+            : `import inheritedPolicy from ${specifier}${fixture.emptyImportAttributes ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =
