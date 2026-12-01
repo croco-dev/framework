@@ -2707,24 +2707,31 @@ it.each([
     nestedCwd: "libs/orders/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
-  {
-    case: "a lock in layer-first src keeps the included library",
+  ...(["domain", "service"] as const).map((includedPackage) => ({
+    case: `a lock in layer-first src keeps the included ${includedPackage} package`,
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
     imported: "../../../payments/datasource/src/repository",
     files: [
-      "libs/orders/package.json",
+      includedPackage === "service"
+        ? "libs/orders/service/package.json"
+        : "libs/orders/package.json",
+      "libs/orders/domain/src/index.ts",
       "libs/orders/service/src/package.json",
       "libs/orders/service/src/package-lock.json",
       "libs/payments/package.json",
+      "libs/payments/datasource/package.json",
       "libs/payments/datasource/src/repository.ts",
     ],
     enclosingGit: true,
-    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!**/service/**'\n",
+    enclosingPnpmWorkspace:
+      includedPackage === "service"
+        ? "packages:\n  - libs/*/*\n  - '!**/service/src/**'\n"
+        : "packages:\n  - libs/*\n  - '!**/service/**'\n",
     policyPackage: ".",
     nestedCwd: "libs/orders/service/src",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
-  },
+  })),
   {
     case: "an explicitly scoped layer policy retains the included library",
     checkout: ".",
@@ -3182,6 +3189,27 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
+  ...(["wrapper", "dependency"] as const).map((unloadableOwnershipPreset) => ({
+    case: `an unloadable ${unloadableOwnershipPreset} cannot establish policy ownership`,
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends:
+      unloadableOwnershipPreset === "wrapper"
+        ? "./libs/orders/library-policy.mts"
+        : "./node_modules/owner.mts",
+    unloadableOwnershipPreset,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  })),
   {
     case: "duplicate default exports cannot claim inactive ownership",
     checkout: ".",
@@ -3635,6 +3663,7 @@ it.each([
     linkedPolicyImport: undefined,
     mutatesInheritedPolicy: undefined,
     nonErasablePolicy: undefined,
+    unloadableOwnershipPreset: undefined,
     ...testCase,
   };
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
@@ -3772,6 +3801,18 @@ it.each([
       const parent = JSON.stringify(parents[0]);
       const extraParents = fixture.invalidInheritedPolicyEntries ? ", null" : "";
       const attributes = fixture.usesInvalidJsonModule ? ' with { type: "json" }' : "";
+      if (fixture.unloadableOwnershipPreset) {
+        const dependencies = join(workspace, "node_modules");
+        mkdirSync(dependencies);
+        if (fixture.unloadableOwnershipPreset === "dependency") {
+          writeFileSync(
+            resolve(workspace, parents[0]),
+            'export { default } from "../libs/orders/library-policy.mts";\n',
+          );
+        } else {
+          symlinkSync(dirname(dirname(oxlintPath)), join(dependencies, "oxlint"), "dir");
+        }
+      }
       if (fixture.incompatibleCommonJsPolicy) {
         writeFileSync(resolve(workspace, parents[0]), "export default {};\n");
       }
@@ -3807,7 +3848,9 @@ it.each([
           }${
             fixture.forwardEagerPolicyReference
               ? "export default { extends: parents };\nconst parents = [inheritedPolicy];\n"
-              : `export default { extends: [inheritedPolicy${extraParents}] };\n`
+              : fixture.unloadableOwnershipPreset === "wrapper"
+                ? 'import { defineConfig } from "oxlint" with { type: "json" };\nexport default defineConfig({ extends: [inheritedPolicy] });\n'
+                : `export default { extends: [inheritedPolicy${extraParents}] };\n`
           }`
         : fixture.invalidJsonPolicy === "JSON5-only"
           ? `{ extends: [${parent}] }`

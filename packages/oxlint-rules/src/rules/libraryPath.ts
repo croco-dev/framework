@@ -1520,6 +1520,9 @@ function readTypeScriptPolicyParents(
   // Read direct imported policy objects without evaluating a configuration module.
   const ts = loadTypeScript("typescript") as typeof TypeScript;
   const isJavaScript = /\.[cm]?js$/u.test(filename);
+  if (checkNativeSyntax && !isJavaScript && filename.split(path.sep).includes("node_modules")) {
+    return undefined;
+  }
   if (checkNativeSyntax && isJavaScript) {
     const { diagnostics } = ts.transpileModule(contents, {
       fileName: filename,
@@ -1632,7 +1635,10 @@ function readTypeScriptPolicyParents(
         }
         if (
           specifier === "oxlint" &&
-          (binding.propertyName ?? binding.name).text === "defineConfig"
+          (binding.propertyName ?? binding.name).text === "defineConfig" &&
+          (!statement.attributes ||
+            (statement.attributes.token === ts.SyntaxKind.WithKeyword &&
+              statement.attributes.elements.length === 0))
         ) {
           defineConfig = binding.name.text;
         }
@@ -2161,7 +2167,11 @@ function isIncludedLibraryLayer(directory: string, workspace: DeclaredWorkspace)
     return false;
   }
   const library = path.resolve(directory, ...libraryPath.split("/").map(() => ".."));
-  return isWorkspaceMember(workspace.directory, library, workspace.declaration);
+  const parent = path.dirname(directory);
+  return (
+    isWorkspaceMember(workspace.directory, library, workspace.declaration) ||
+    (parent !== library && isWorkspaceMember(workspace.directory, parent, workspace.declaration))
+  );
 }
 
 function canClaimSource(
