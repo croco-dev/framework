@@ -72,6 +72,8 @@ const MAX_METADATA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
 const MAX_LIBRARY_COLLECTION_ENTRIES = 512;
 const MAX_CACHED_LIBRARY_COLLECTIONS = 32;
+const MAX_INHERITED_POLICIES = 32;
+const MAX_POLICY_PATH_LENGTH = 4_096;
 const MAX_YAML_TOKENS = 65_536;
 const MAX_YAML_FIELD_SEPARATORS = 4_096;
 const MAX_YAML_ALIASES = 32;
@@ -145,9 +147,12 @@ function metadataIdentity(stats: BigIntStats): string {
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
 }
 
-function readWorkspaceMetadata<T extends { patterns?: readonly string[] } | null>(
+function readWorkspaceMetadata<
+  T extends { patterns?: readonly string[]; extends?: readonly string[] } | null,
+>(
   filename: string,
   parse: (contents: string) => T | undefined,
+  cacheKey = filename,
 ): T | undefined {
   let descriptor: number | undefined;
   try {
@@ -156,7 +161,7 @@ function readWorkspaceMetadata<T extends { patterns?: readonly string[] } | null
       return undefined;
     }
     const identity = metadataIdentity(stats);
-    const cached = metadataCache.get(filename);
+    const cached = metadataCache.get(cacheKey);
     if (cached?.identity === identity) {
       return cached.value as T | undefined;
     }
@@ -180,12 +185,13 @@ function readWorkspaceMetadata<T extends { patterns?: readonly string[] } | null
       }
     }
     if (cached) {
-      metadataCache.delete(filename);
+      metadataCache.delete(cacheKey);
       cachedMetadataBytes -= cached.bytes;
     }
     // The cache holds only the projected workspace metadata, not the original file.
+    const entries = value?.patterns ?? value?.extends;
     const retainedBytes =
-      128 + (value?.patterns?.reduce((total, pattern) => total + 32 + pattern.length * 2, 0) ?? 0);
+      128 + (entries?.reduce((total, entry) => total + 32 + entry.length * 2, 0) ?? 0);
     while (
       metadataCache.size >= 128 ||
       cachedMetadataBytes + retainedBytes > MAX_CACHED_METADATA_BYTES
@@ -197,7 +203,7 @@ function readWorkspaceMetadata<T extends { patterns?: readonly string[] } | null
       metadataCache.delete(oldest[0]);
       cachedMetadataBytes -= oldest[1].bytes;
     }
-    metadataCache.set(filename, { identity, bytes: retainedBytes, value });
+    metadataCache.set(cacheKey, { identity, bytes: retainedBytes, value });
     cachedMetadataBytes += retainedBytes;
     return value;
   } catch (error) {
@@ -977,6 +983,64 @@ function hasOwnPackageLock(directory: string): boolean {
   return hasRegularWorkspaceEntry(directory, ["package-lock.json", "pnpm-lock.yaml"]);
 }
 
+function readPolicyExtends(filename: string): readonly string[] {
+  const extension = path.extname(filename);
+  if (extension !== ".json" && extension !== ".jsonc") {
+    return [];
+  }
+  const policy = readWorkspaceMetadata(
+    filename,
+    (contents) => {
+      const config: unknown = JSON5.parse(contents);
+      if (config === null || typeof config !== "object" || !("extends" in config)) {
+        return undefined;
+      }
+      const parents: unknown = config.extends;
+      if (!Array.isArray(parents) || parents.length > MAX_INHERITED_POLICIES) {
+        return undefined;
+      }
+      return {
+        extends: parents.filter(
+          (value): value is string =>
+            typeof value === "string" && value !== "" && value.length <= MAX_POLICY_PATH_LENGTH,
+        ),
+      };
+    },
+    `policy:${filename}`,
+  );
+  return policy?.extends ?? [];
+}
+
+function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: string) {
+  let policyDirectories: Set<string> | undefined;
+  return (directory: string): boolean => {
+    if (
+      (!disableNestedConfig || (!explicitPolicy && cwd === directory)) &&
+      hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES)
+    ) {
+      return true;
+    }
+    if (!explicitPolicy) {
+      return false;
+    }
+    if (!policyDirectories) {
+      const policyFiles = new Set([explicitPolicy]);
+      policyDirectories = new Set<string>();
+      for (const filename of policyFiles) {
+        const parent = path.dirname(filename);
+        policyDirectories.add(parent);
+        for (const extended of readPolicyExtends(filename)) {
+          if (policyFiles.size >= MAX_INHERITED_POLICIES) {
+            break;
+          }
+          policyFiles.add(path.resolve(parent, extended));
+        }
+      }
+    }
+    return policyDirectories.has(directory);
+  };
+}
+
 function getSourceProjectLayout(
   directory: string,
   filename: string,
@@ -1053,19 +1117,13 @@ function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
   filename: string,
-  activePolicyDirectory: string | undefined,
+  usesProjectPolicy: (directory: string) => boolean,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
   }
-  const ownsAppScope =
-    hasAppLibraryCollection(sourceProject) &&
-    (activePolicyDirectory === sourceProject ||
-      (!disableNestedConfig && hasRegularWorkspaceEntry(sourceProject, CONFIG_FILENAMES)) ||
-      (!hasDefaultOxlintConfig(checkoutRoot) &&
-        !(disableNestedConfig && activePolicyDirectory === checkoutRoot) &&
-        getLibPathParts(sourceProject, filename) !== null));
+  const ownsAppScope = hasAppLibraryCollection(sourceProject) && usesProjectPolicy(sourceProject);
   if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
     return sourceProject;
   }
@@ -1106,6 +1164,7 @@ function resolveDeclaredWorkspace(
   sourceProjects: readonly string[],
   filename: string,
   enclosingRoot: string | undefined,
+  usesProjectPolicy: (directory: string) => boolean,
 ): string | undefined {
   const sourceDirectory = path.dirname(filename);
   // The enclosing workspace's actual member takes precedence over private declarations.
@@ -1129,6 +1188,9 @@ function resolveDeclaredWorkspace(
     if (directory === enclosingRoot) {
       return true;
     }
+    if (!canClaimSource(directory, filename, enclosingRoot)) {
+      return false;
+    }
     const enclosingLibrary = enclosingRoot && getLibPathParts(enclosingRoot, directory);
     const manifest = readPackageManifest(directory);
     if (
@@ -1140,8 +1202,8 @@ function resolveDeclaredWorkspace(
     }
     return (
       getLibPathParts(directory, filename) !== null ||
-      ((manifest?.named || (manifest && hasOwnPackageLock(directory))) &&
-        canClaimSource(directory, filename, enclosingRoot)) ||
+      manifest?.named ||
+      (manifest !== undefined && hasOwnPackageLock(directory)) ||
       (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>
@@ -1155,21 +1217,30 @@ function resolveDeclaredWorkspace(
   const { directory, declaration } = enclosing;
 
   return (
-    sourceProjects.findLast(
-      (project) =>
-        project !== directory &&
-        !isOutsideWorkspace(path.relative(directory, project)) &&
-        !isWorkspaceMember(directory, project, declaration) &&
-        (workspacePathMembership(directory, project, declaration) === false ||
-          (getLibPathParts(project, filename) !== null &&
-            !isInsideEstablishedLibrary(directory, project) &&
-            isSeparateSourceProject(project, filename))),
-    ) ?? directory
+    sourceProjects.findLast((project) => {
+      if (
+        project === directory ||
+        isOutsideWorkspace(path.relative(directory, project)) ||
+        isWorkspaceMember(directory, project, declaration)
+      ) {
+        return false;
+      }
+      const isolatedCollection =
+        getLibPathParts(project, filename) !== null &&
+        !isInsideEstablishedLibrary(directory, project) &&
+        !existsSync(path.join(project, "src"));
+      if (workspacePathMembership(directory, project, declaration) === false) {
+        return isolatedCollection || hasOwnPackageLock(project) || usesProjectPolicy(project);
+      }
+      return isolatedCollection && isSeparateSourceProject(project, filename);
+    }) ?? directory
   );
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
-  const explicitConfigDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
+  const explicitPolicy = cliConfigPath ? path.resolve(cwd, cliConfigPath) : undefined;
+  const explicitConfigDirectory = explicitPolicy && path.dirname(explicitPolicy);
+  const usesProjectPolicy = createProjectPolicyLookup(explicitPolicy, cwd);
   const configDirectory =
     explicitConfigDirectory && !isOutsideWorkspace(path.relative(explicitConfigDirectory, filename))
       ? explicitConfigDirectory
@@ -1188,12 +1259,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       declarations.push({ directory, declaration });
     }
     if (existsSync(path.join(directory, ".git"))) {
-      const activePolicyDirectory =
-        configDirectory ??
-        (!cliConfigPath && hasRegularWorkspaceEntry(cwd, CONFIG_FILENAMES) ? cwd : undefined);
       return (
-        resolveDeclaredWorkspace(declarations, sourceProjects, filename, directory) ??
-        resolveGitWorkspace(directory, inferredProject, filename, activePolicyDirectory)
+        resolveDeclaredWorkspace(
+          declarations,
+          sourceProjects,
+          filename,
+          directory,
+          usesProjectPolicy,
+        ) ?? resolveGitWorkspace(directory, inferredProject, filename, usesProjectPolicy)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
@@ -1236,6 +1309,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     sourceProjects,
     filename,
     discoveredRoot,
+    usesProjectPolicy,
   );
   if (declaredRoot) {
     return declaredRoot;
