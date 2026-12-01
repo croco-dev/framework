@@ -146,6 +146,34 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "test fixture packages of a named library",
+    checkout: "libs/project",
+    source: "libs/orders/test/fixtures/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/test/fixtures/libs/theme/src/index.ts",
+      "libs/payments/package.json",
+    ],
+    nestedCwd: "libs/orders/test/fixtures",
+    policyPackage: ".",
+    ruleNames: [],
+  },
+  {
+    case: "single library beside its own populated private collection",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/libs/format/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    nestedCwd: "libs/orders/src",
+    policyPackage: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "packages under a custom layer",
     checkout: "libs/project",
     source: "libs/orders/feature/entry.ts",
@@ -166,6 +194,21 @@ it.each([
     files: ["libs/orders/package.json", "../other/libs/payments/src/datasource/repository.ts"],
     siblingCheckout: "../other",
     nestedCwd: "..",
+    ruleNames: [],
+  },
+  {
+    case: "an import outside the archive with a policy in the common parent",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../../../other/libs/payments/src/datasource/repository",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "../other/libs/payments/src/datasource/repository.ts",
+    ],
+    siblingCheckout: "../other",
+    nestedCwd: "..",
+    ancestorPolicy: true,
     ruleNames: [],
   },
   {
@@ -291,9 +334,11 @@ it.each([
       );
     }
 
-    const config = fixture.policyPackage
-      ? join(workspace, fixture.policyPackage, ".oxlintrc.json")
-      : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
+    const config = fixture.ancestorPolicy
+      ? join(dirname(workspace), "policy.json")
+      : fixture.policyPackage
+        ? join(workspace, fixture.policyPackage, ".oxlintrc.json")
+        : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
     mkdirSync(dirname(config), { recursive: true });
     writeFileSync(
       config,
@@ -306,6 +351,9 @@ it.each([
         },
       }),
     );
+    if (fixture.ancestorPolicy) {
+      writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
+    }
 
     const expected = fixture.ruleNames.map((ruleName) => [
       `@croco/oxlint-rules(${ruleName})`,
@@ -313,6 +361,9 @@ it.each([
     ]);
     for (const cwd of [workspace, join(workspace, fixture.nestedCwd)]) {
       const configArgs = fixture.defaultPolicy && cwd === dirname(config) ? [] : ["-c", config];
+      if (fixture.ancestorPolicy) {
+        configArgs.push("--disable-nested-config");
+      }
       const result = spawnSync(
         process.execPath,
         [oxlintPath, "-f", "json", ...configArgs, source],

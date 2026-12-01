@@ -195,11 +195,13 @@ function resolveUnmarkedWorkspace(
     const hasPeer = () => (peerLibrary ??= hasLibraryPackage(ancestor, sourceDomain));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    const ownsNamedDomain = () =>
+      hasNamedManifest() && (hasPeer() || (hasSourcePolicy && parent === directory));
     // A checkout's own collection distinguishes it from a domain under its outer libs path.
     if (
       existsSync(nestedLibraryDirectory) &&
       hasLibraryPackage(nestedLibraryDirectory) &&
-      !(hasNamedManifest() && hasPeer())
+      !ownsNamedDomain()
     ) {
       continue;
     }
@@ -238,7 +240,7 @@ function resolveUnmarkedWorkspace(
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
-    if (nestedCollection === "libs" && hasNamedManifest() && hasPeer()) {
+    if (nestedCollection && ownsNamedDomain()) {
       libraryDirectory = ancestor;
       continue;
     }
@@ -276,7 +278,8 @@ function resolveUnmarkedWorkspace(
   if (
     !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
-    isOutsideWorkspace(path.relative(directory, inferredRoot))
+    isOutsideWorkspace(path.relative(directory, inferredRoot)) ||
+    (directory !== inferredRoot && !hasLibraryPackage(path.join(directory, "libs")))
   ) {
     return inferredRoot;
   }
