@@ -2680,6 +2680,24 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a lock in layer-first src keeps the included library",
+    checkout: ".",
+    source: "libs/orders/service/src/index.ts",
+    imported: "../../../payments/datasource/src/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/service/src/package.json",
+      "libs/orders/service/src/package-lock.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!**/service/**'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/service/src",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an explicitly scoped layer policy retains the included library",
     checkout: ".",
     source: "libs/orders/service/libs/format/src/index.ts",
@@ -2796,7 +2814,7 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  ...(["assignment", "alias"] as const).map((importedDefaultPolicy) => ({
+  ...(["assignment", "alias", "typed assignment"] as const).map((importedDefaultPolicy) => ({
     case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -3079,6 +3097,26 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
+  ...["enum Example { Value };", "namespace Example { export const value = 1; }"].map(
+    (nonErasablePolicy) => ({
+      case: `non-erasable ${nonErasablePolicy.split(" ", 1)[0]} in an inactive TypeScript preset cannot claim ownership`,
+      checkout: ".",
+      source: "libs/orders/src/service/index.ts",
+      imported: "../datasource/repository",
+      files: [
+        "libs/orders/package.json",
+        "libs/orders/apps/private/libs/theme/src/index.ts",
+        "libs/orders/src/datasource/repository.ts",
+      ],
+      enclosingGit: true,
+      policyPackage: "libs/orders",
+      policyFilename: "library-policy.mts",
+      inactivePolicyExtends: "./libs/orders/library-policy.mts",
+      nonErasablePolicy,
+      nestedCwd: "libs/orders/src/service",
+      ruleNames: ["no-datasource-import"],
+    }),
+  ),
   {
     case: "a preset honors the CommonJS mode of its containing package",
     checkout: ".",
@@ -3211,8 +3249,8 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-datasource-import"],
   },
-  {
-    case: "JSON5-only ancestry does not claim a Git library",
+  ...(["JSON5-only", "invalid UTF-8"] as const).map((invalidJsonPolicy) => ({
+    case: `${invalidJsonPolicy} ancestry does not claim a Git library`,
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
     imported: "../datasource/repository",
@@ -3226,10 +3264,10 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "library-policy.json",
     inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
-    json5Policy: true,
+    invalidJsonPolicy,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
-  },
+  })),
   {
     case: "inactive default policy cannot promote a Git library",
     checkout: ".",
@@ -3544,7 +3582,15 @@ it.each([
     nestedCwd: "libs/orders/src",
     ruleNames: [],
   },
-])("keeps ownership from another invocation directory for $case", (fixture) => {
+])("keeps ownership from another invocation directory for $case", (testCase) => {
+  const fixture = {
+    importedDefaultPolicy: undefined,
+    invalidJsonPolicy: undefined,
+    linkedPolicyImport: undefined,
+    mutatesInheritedPolicy: undefined,
+    nonErasablePolicy: undefined,
+    ...testCase,
+  };
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   try {
     const workspace = join(directory, fixture.checkout);
@@ -3709,15 +3755,20 @@ it.each([
           JSON.stringify({ extends: ["./.oxlintrc.json"] }),
         );
       }
+      const inheritedConfig = usesTypeScriptPolicy
+        ? `import inheritedPolicy from ${parent}${attributes};\n${
+            fixture.nonErasablePolicy ? `${fixture.nonErasablePolicy}\n` : ""
+          }export default { extends: [inheritedPolicy${extraParents}] };\n`
+        : fixture.invalidJsonPolicy === "JSON5-only"
+          ? `{ extends: [${parent}] }`
+          : JSON.stringify({
+              extends: fixture.invalidInheritedPolicyEntries ? [...parents, null] : parents,
+            });
       writeFileSync(
         rootDefaultConfig,
-        usesTypeScriptPolicy
-          ? `import inheritedPolicy from ${parent}${attributes};\nexport default { extends: [inheritedPolicy${extraParents}] };\n`
-          : fixture.json5Policy
-            ? `{ extends: [${parent}] }`
-            : JSON.stringify({
-                extends: fixture.invalidInheritedPolicyEntries ? [...parents, null] : parents,
-              }),
+        fixture.invalidJsonPolicy === "invalid UTF-8"
+          ? Buffer.concat([Buffer.from([0x2f, 0x2f, 0xff, 0x0a]), Buffer.from(inheritedConfig)])
+          : inheritedConfig,
       );
     }
     if (fixture.inactiveOutsidePolicy) {
@@ -3780,7 +3831,9 @@ it.each([
                   ? "export default inheritedPolicy;\n"
                   : fixture.importedDefaultPolicy === "alias"
                     ? "export { inheritedPolicy as default };\n"
-                    : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+                    : fixture.importedDefaultPolicy === "typed assignment"
+                      ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
+                      : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );

@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -188,7 +189,10 @@ function readWorkspaceMetadata<
     }
     let value: T | undefined;
     try {
-      value = parse(buffer.toString("utf8", 0, length).replace(/^\uFEFF/u, ""));
+      const contents = buffer.subarray(0, length);
+      if (isUtf8(contents)) {
+        value = parse(contents.toString("utf8").replace(/^\uFEFF/u, ""));
+      }
     } catch (error) {
       if (!isInvalidMetadata(error)) {
         throw error;
@@ -1321,12 +1325,29 @@ function hasLockedLibraryScope(directory: string, filename: string): boolean {
 
 const loadTypeScript = createRequire(import.meta.url);
 
+function isErasedPolicyDeclaration(ts: typeof TypeScript, node: TypeScript.Node): boolean {
+  return (
+    ts.isInterfaceDeclaration(node) ||
+    ts.isTypeAliasDeclaration(node) ||
+    (ts.canHaveModifiers(node) &&
+      Boolean(ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)))
+  );
+}
+
 function* policyNodes(
   ts: typeof TypeScript,
   root: TypeScript.Node,
+  runtimeOnly = false,
 ): IterableIterator<TypeScript.Node> {
   const pending = [root];
   for (let node = pending.pop(); node; node = pending.pop()) {
+    if (
+      runtimeOnly &&
+      ((ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) ||
+        isErasedPolicyDeclaration(ts, node))
+    ) {
+      continue;
+    }
     yield node;
     ts.forEachChild(node, (child) => {
       pending.push(child);
@@ -1360,7 +1381,7 @@ function readUnaliasedPolicyConstant(
 
   // An object bound by const can still be changed through another use of its binding.
   let references = 0;
-  for (const node of policyNodes(ts, source)) {
+  for (const node of policyNodes(ts, source, true)) {
     if (
       ts.isIdentifier(node) &&
       node.text === binding.text &&
@@ -1457,18 +1478,36 @@ function readCommonJsPolicyExport(
     : undefined;
 }
 
+function requiresPolicyTransform(ts: typeof TypeScript, node: TypeScript.Node): boolean {
+  if (ts.isModuleBlock(node)) {
+    return node.statements.some(
+      (statement) =>
+        !ts.isModuleDeclaration(statement) &&
+        !ts.isEmptyStatement(statement) &&
+        !isErasedPolicyDeclaration(ts, statement),
+    );
+  }
+  return (
+    ts.isEnumDeclaration(node) ||
+    ts.isImportEqualsDeclaration(node) ||
+    (ts.isParameter(node) && ts.isParameterPropertyDeclaration(node, node.parent)) ||
+    (ts.canHaveDecorators(node) && Boolean(ts.getDecorators(node)?.length))
+  );
+}
+
 function readTypeScriptPolicyParents(
   filename: string,
   contents: string,
   mode: PolicyModuleMode,
-  checkJavaScriptSyntax: boolean,
+  checkNativeSyntax: boolean,
 ): PolicyLineage | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return undefined;
   }
   // Read direct imported policy objects without evaluating a configuration module.
   const ts = loadTypeScript("typescript") as typeof TypeScript;
-  if (checkJavaScriptSyntax) {
+  const isJavaScript = /\.[cm]?js$/u.test(filename);
+  if (checkNativeSyntax && isJavaScript) {
     const { diagnostics } = ts.transpileModule(contents, {
       fileName: filename,
       compilerOptions: { module: ts.ModuleKind.NodeNext, allowJs: true },
@@ -1495,6 +1534,13 @@ function readTypeScriptPolicyParents(
   for (const node of policyNodes(ts, source)) {
     if (node.flags & ts.NodeFlags.ThisNodeHasError) {
       return undefined;
+    }
+  }
+  if (checkNativeSyntax && !isJavaScript && process.features.typescript === "strip") {
+    for (const node of policyNodes(ts, source, true)) {
+      if (requiresPolicyTransform(ts, node)) {
+        return undefined;
+      }
     }
   }
   const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
@@ -1604,7 +1650,7 @@ function readTypeScriptPolicyParents(
   const readBindingLineage = (parents: readonly TypeScript.Identifier[], complete: boolean) => {
     // A default import used elsewhere may have been customized by this module.
     const knownUses = new Set([...parents, ...Array.from(bindings.values(), ({ name }) => name)]);
-    for (const node of policyNodes(ts, source)) {
+    for (const node of policyNodes(ts, source, true)) {
       if (ts.isIdentifier(node) && !knownUses.has(node) && !isPolicyPropertyName(ts, node)) {
         bindings.delete(node.text);
       }
@@ -1777,7 +1823,7 @@ function readPolicyLineage(
   policyFile: string,
   format: PolicyFormat,
   mode: PolicyModuleMode | undefined,
-  checkJavaScriptSyntax: boolean,
+  checkNativeSyntax: boolean,
 ): PolicyLineage | undefined {
   const extension = path.extname(policyFile);
   if ((format === "module" && !mode) || (format === "json-module" && extension !== ".json")) {
@@ -1787,7 +1833,7 @@ function readPolicyLineage(
     policyFile,
     (contents) => {
       if (mode) {
-        return readTypeScriptPolicyParents(filename, contents, mode, checkJavaScriptSyntax);
+        return readTypeScriptPolicyParents(filename, contents, mode, checkNativeSyntax);
       }
       const config: unknown = JSON.parse(
         format === "json-module" ? contents : stripJsonComments(contents),
@@ -1809,7 +1855,7 @@ function readPolicyLineage(
       }
       return { extends: parents, complete: true };
     },
-    `policy:${format}:${mode ?? "none"}:${checkJavaScriptSyntax}:${filename}`,
+    `policy:${format}:${mode ?? "none"}:${checkNativeSyntax}:${filename}`,
   );
 }
 
@@ -1886,16 +1932,8 @@ function policyDirectories(
     const mode =
       format === "module" ? getPolicyModuleMode(physicalFile, physicalBoundary) : undefined;
     const parseFilename = format === "module" ? physicalFile : filename;
-    const checkJavaScriptSyntax = Boolean(
-      checkoutBoundary && format === "module" && /\.[cm]?js$/u.test(physicalFile),
-    );
-    const lineage = readPolicyLineage(
-      parseFilename,
-      policyFile,
-      format,
-      mode,
-      checkJavaScriptSyntax,
-    );
+    const checkNativeSyntax = Boolean(checkoutBoundary && format === "module");
+    const lineage = readPolicyLineage(parseFilename, policyFile, format, mode, checkNativeSyntax);
     if (checkoutBoundary && !lineage?.complete) {
       return false;
     }
@@ -2105,7 +2143,7 @@ function isIncludedLibraryLayer(directory: string, workspace: DeclaredWorkspace)
   if (!libraryPath) {
     return false;
   }
-  const layer = libraryPath.replace(/^src\//u, "");
+  const layer = libraryPath.replace(/^src\/|\/src$/u, "");
   if (libraryPath !== "src" && !DIRECT_LIBRARY_LAYERS.includes(layer)) {
     return false;
   }
