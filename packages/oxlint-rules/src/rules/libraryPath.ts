@@ -1681,7 +1681,36 @@ function readTypeScriptPolicyParents(
     }
     return value;
   };
-  const bindings = new Map<string, PolicyImport & { name: TypeScript.Identifier }>();
+  const bindings = new Map<
+    string,
+    PolicyImport & { name: TypeScript.Identifier; namespace?: true }
+  >();
+  const defaultBinding = (
+    value: TypeScript.Expression | undefined,
+  ): TypeScript.Identifier | undefined => {
+    if (!value) {
+      return undefined;
+    }
+    if (ts.isIdentifier(value)) {
+      const binding = bindings.get(value.text);
+      return binding && !binding.namespace ? value : undefined;
+    }
+    if (!ts.isPropertyAccessExpression(value) && !ts.isElementAccessExpression(value)) {
+      return undefined;
+    }
+    const propertyName = ts.isPropertyAccessExpression(value)
+      ? value.name.text
+      : ts.isStringLiteralLike(value.argumentExpression)
+        ? value.argumentExpression.text
+        : undefined;
+    if (propertyName !== "default") {
+      return undefined;
+    }
+    const namespace = unwrapConstant(value.expression);
+    return namespace && ts.isIdentifier(namespace) && bindings.get(namespace.text)?.namespace
+      ? namespace
+      : undefined;
+  };
   let defineConfig: string | undefined;
   let delegation: { policy: PolicyImport; declaration: TypeScript.ExportDeclaration } | undefined;
   let exportedConfig = mode === "module" ? undefined : readCommonJsPolicyExport(ts, source);
@@ -1743,6 +1772,10 @@ function readTypeScriptPolicyParents(
     const policyImport = readStaticPolicyImport(ts, specifier, statement.attributes);
     if (policyImport && imported.name) {
       bindings.set(imported.name.text, { name: imported.name, ...policyImport });
+    }
+    if (policyImport && imported.namedBindings && ts.isNamespaceImport(imported.namedBindings)) {
+      const name = imported.namedBindings.name;
+      bindings.set(name.text, { name, namespace: true, ...policyImport });
     }
     if (imported.namedBindings && ts.isNamedImports(imported.namedBindings)) {
       for (const binding of imported.namedBindings.elements) {
@@ -1808,8 +1841,9 @@ function readTypeScriptPolicyParents(
   ) {
     config = unwrapConstant(config.arguments[0]);
   }
-  if (config && ts.isIdentifier(config) && bindings.has(config.text)) {
-    return readBindingLineage([config], true);
+  const preset = defaultBinding(config);
+  if (preset) {
+    return readBindingLineage([preset], true);
   }
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return undefined;
@@ -1896,10 +1930,11 @@ function readTypeScriptPolicyParents(
         return;
       }
       const parent = unwrapConstant(element);
+      const binding = defaultBinding(parent);
       if (parent && ts.isSpreadElement(parent)) {
         readParents(parent.expression, depth + 1, false);
-      } else if (parent && ts.isIdentifier(parent) && bindings.has(parent.text)) {
-        parentBindings.push(parent);
+      } else if (binding) {
+        parentBindings.push(binding);
       } else if (parent && ts.isObjectLiteralExpression(parent)) {
         const inlineParents = findExtends(parent, depth + 1);
         if (inlineParents) {
@@ -2494,16 +2529,18 @@ function resolveDeclaredWorkspace(
       declaration.packageManager === "pnpm" &&
       !isInsideEstablishedLibrary(excludedBy.directory, directory);
     const [sourceArea] = path.relative(directory, filename).split(path.sep, 1);
+    const library = getLibPathParts(directory, filename);
     const ownsNamedWorkspace =
       named &&
       (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory)) &&
-      (getLibPathParts(directory, filename) !== null ||
-        !LIBRARY_LAYOUT_DIRECTORIES.includes(sourceArea));
+      (library !== null || !LIBRARY_LAYOUT_DIRECTORIES.includes(sourceArea));
     return (
       (excludedBy !== undefined ||
         ownsNamedWorkspace ||
         canClaimSource(directory, filename, enclosingRoot)) &&
-      (hasExcludedRoot || isWorkspaceMember(directory, sourceDirectory, declaration))
+      (hasExcludedRoot ||
+        (ownsNamedWorkspace && library === null && usesProjectPolicy(directory)) ||
+        isWorkspaceMember(directory, sourceDirectory, declaration))
     );
   });
   if (owner) {

@@ -2470,6 +2470,25 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "an unlocked pnpm root package owns its ordinary source",
+    checkout: "libs/archive",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "packages/api/package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+      "../peer/package.json",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/peer\n",
+    localWorkspace: "packages:\n  - packages/*\n",
+    policyPackage: ".",
+    nestedCwd: "otherlibs/inventory/src/service",
+    ruleNames: [],
+  },
+  {
     case: "a declared npm archive keeps its libraries beneath Git library src",
     checkout: "libs/orders/src/example",
     source: "libs/a/src/service/index.ts",
@@ -3287,7 +3306,14 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   ...(
-    ["direct preset", "empty attributes", "preset alias", "undefined inline extends"] as const
+    [
+      "direct preset",
+      "empty attributes",
+      "preset alias",
+      "undefined inline extends",
+      "namespace property",
+      "namespace key",
+    ] as const
   ).map((archivePolicy) => ({
     case: `${archivePolicy} preserves Git archive ownership`,
     checkout: ".",
@@ -4421,29 +4447,36 @@ it.each([
         if (fixture.linkedPolicyImport) {
           symlinkSync(config, policyImport, "file");
         }
-        const rootPolicy = fixture.overridesInheritedPolicy
-          ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
-          : fixture.archivePolicy === "preset alias"
-            ? "const selected = inheritedPolicy;\nexport default { extends: [selected] };\n"
-            : fixture.archivePolicy === "undefined inline extends"
-              ? "export default { extends: [inheritedPolicy, { extends: undefined }] };\n"
-              : fixture.spreadsInheritedPolicies === "literal"
-                ? 'export default { ...{ ["extends"]: [inheritedPolicy] } };\n'
-                : fixture.spreadsInheritedPolicies === "constant"
-                  ? 'const base = { ["extends"]: [inheritedPolicy] };\nexport default { ...base };\n'
-                  : fixture.spreadsInheritedPolicies
-                    ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
-                    : fixture.namedDefaultPolicy
-                      ? "export { config as default };\nconst config = { extends: [inheritedPolicy] };\n"
-                      : fixture.importedDefaultPolicy === "assignment"
-                        ? "export default inheritedPolicy;\n"
-                        : fixture.importedDefaultPolicy === "alias"
-                          ? "export { inheritedPolicy as default };\n"
-                          : fixture.importedDefaultPolicy === "typed assignment"
-                            ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
-                            : fixture.importedDefaultPolicy === "chained assignment"
-                              ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
-                              : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+        const usesNamespace =
+          fixture.archivePolicy === "namespace property" ||
+          fixture.archivePolicy === "namespace key";
+        const rootPolicy = usesNamespace
+          ? fixture.archivePolicy === "namespace property"
+            ? "export default { extends: [inheritedPolicy.default] };\n"
+            : 'export default { extends: [inheritedPolicy["default"]] };\n'
+          : fixture.overridesInheritedPolicy
+            ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
+            : fixture.archivePolicy === "preset alias"
+              ? "const selected = inheritedPolicy;\nexport default { extends: [selected] };\n"
+              : fixture.archivePolicy === "undefined inline extends"
+                ? "export default { extends: [inheritedPolicy, { extends: undefined }] };\n"
+                : fixture.spreadsInheritedPolicies === "literal"
+                  ? 'export default { ...{ ["extends"]: [inheritedPolicy] } };\n'
+                  : fixture.spreadsInheritedPolicies === "constant"
+                    ? 'const base = { ["extends"]: [inheritedPolicy] };\nexport default { ...base };\n'
+                    : fixture.spreadsInheritedPolicies
+                      ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
+                      : fixture.namedDefaultPolicy
+                        ? "export { config as default };\nconst config = { extends: [inheritedPolicy] };\n"
+                        : fixture.importedDefaultPolicy === "assignment"
+                          ? "export default inheritedPolicy;\n"
+                          : fixture.importedDefaultPolicy === "alias"
+                            ? "export { inheritedPolicy as default };\n"
+                            : fixture.importedDefaultPolicy === "typed assignment"
+                              ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
+                              : fixture.importedDefaultPolicy === "chained assignment"
+                                ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
+                                : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );
@@ -4451,7 +4484,7 @@ it.each([
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
             ? `declare const policyIdentity: string;\nexport { default } from ${specifier};\n`
-            : `import inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
+            : `import ${usesNamespace ? "* as " : ""}inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =
