@@ -78,6 +78,40 @@ describe("generated DI graph", () => {
     secondScope.dispose();
   });
 
+  it.each([undefined, new Error("generated metadata")])(
+    "preserves generated source locations with an extra error field (%s)",
+    (error) => {
+      class Service {}
+      const sourceLocation = { ...SOURCE, error, cwd: "generated metadata" };
+      const graph = defineGeneratedDiGraph({
+        version: GENERATED_DI_GRAPH_VERSION,
+        graphId: "test.extra-source-location-fields",
+        compilerVersion: "test",
+        inputHash: "input",
+        roots: [Service],
+        providers: [
+          {
+            token: Service,
+            tokenId: "app:Service",
+            debugName: "Service",
+            scope: "singleton",
+            dependencies: [],
+            factory: () => new Service(),
+            sourceLocation,
+          },
+        ],
+      });
+      Container.installGeneratedGraph(graph);
+
+      const manifest = Container.createDependencyGraphManifest({ roots: [Service] });
+
+      expect(manifest.status).toBe("ready");
+      expect(
+        manifest.providers.find((provider) => provider.tokenId === "app:Service")?.sourceLocation,
+      ).toEqual(sourceLocation);
+    },
+  );
+
   it("uses generated dependency metadata without reflection", () => {
     const CONFIG = new Token<string>("app.config");
     class Service {
@@ -109,6 +143,7 @@ describe("generated DI graph", () => {
       ],
     });
     Container.set(CONFIG, "ready");
+    Container.register(Service, "singleton");
     Container.installGeneratedGraph(graph);
 
     expect(Container.get(Service).config).toBe("ready");
@@ -116,7 +151,11 @@ describe("generated DI graph", () => {
       status: "ready",
       rootIds: ["app:Service"],
       providers: expect.arrayContaining([
-        expect.objectContaining({ tokenId: "app:Service", dependencyIds: ["app:config"] }),
+        expect.objectContaining({
+          tokenId: "app:Service",
+          dependencyIds: ["app:config"],
+          sourceLocation: SOURCE,
+        }),
       ]),
     });
   });

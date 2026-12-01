@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Container, Inject, MetadataStorage, Token } from "../index";
 import { registerInjectionMetadata } from "../libs/InjectionMetadata";
 import { Component } from "./registerTestComponent";
+import { registerSourceLocationFixture } from "./fixtures/registerSourceLocationFixture";
 
 describe("Dependency graph manifest", () => {
   beforeEach(() => {
@@ -285,6 +286,121 @@ describe("Dependency graph manifest", () => {
     expect(
       manifest.providers.find((provider) => provider.token === "SecondRoot")?.dependencyIds,
     ).toEqual([sharedProviders[1]?.tokenId]);
+  });
+
+  it("retains the registration caller when a manifest is read later in another scope", async () => {
+    class FixtureService {}
+    const firstScope = Container.createScope();
+    const secondScope = Container.createScope();
+    try {
+      firstScope.run(() => registerSourceLocationFixture(FixtureService));
+      secondScope.run(() => {
+        withSourceStack(["    at /app/SecondService.ts:30:4"], () => {
+          Container.register(FixtureService, "singleton");
+        });
+      });
+      await Promise.resolve();
+
+      const manifest = firstScope.run(() =>
+        Container.createDependencyGraphManifest({ roots: [FixtureService] }),
+      );
+      expect(getProvider(manifest, "FixtureService")?.sourceLocation).toMatchObject({
+        file: expect.stringContaining("src/tests/fixtures/registerSourceLocationFixture.ts"),
+        line: 5,
+        column: expect.any(Number),
+      });
+      expect(
+        secondScope.run(
+          () =>
+            getProvider(
+              Container.createDependencyGraphManifest({ roots: [FixtureService] }),
+              "FixtureService",
+            )?.sourceLocation,
+        ),
+      ).toEqual({ file: "/app/SecondService.ts", line: 30, column: 4 });
+    } finally {
+      firstScope.dispose();
+      secondScope.dispose();
+    }
+  });
+
+  it("normalizes a deferred caller against the registration cwd", () => {
+    class AppService {}
+    withCwd("/app", () => {
+      withSourceStack(["    at /app/src/libs/AppService.ts:21:7"], () => {
+        Container.register(AppService, "singleton");
+      });
+    });
+
+    withCwd("/repo/packages/framework-context", () => {
+      const manifest = Container.createDependencyGraphManifest({ roots: [AppService] });
+      expect(getProvider(manifest, "AppService")?.sourceLocation).toEqual({
+        file: "src/libs/AppService.ts",
+        line: 21,
+        column: 7,
+      });
+    });
+  });
+
+  it("restores unread registration locations after rollback resolves a replacement", async () => {
+    class FixtureService {}
+    const scope = Container.createScope();
+    try {
+      scope.run(() => registerSourceLocationFixture(FixtureService));
+      await expect(
+        scope.runWithRollback(async () => {
+          withSourceStack(["    at /app/Replacement.ts:10:2"], () => {
+            Container.register(FixtureService, "singleton");
+          });
+          expect(
+            getProvider(
+              Container.createDependencyGraphManifest({ roots: [FixtureService] }),
+              "FixtureService",
+            )?.sourceLocation?.file,
+          ).toBe("/app/Replacement.ts");
+          throw new Error("rollback");
+        }),
+      ).rejects.toThrow("rollback");
+
+      scope.run(() => {
+        const manifest = Container.createDependencyGraphManifest({ roots: [FixtureService] });
+        expect(getProvider(manifest, "FixtureService")?.sourceLocation).toMatchObject({
+          file: expect.stringContaining("src/tests/fixtures/registerSourceLocationFixture.ts"),
+          line: 5,
+        });
+        Container.setComponentSourceLocation(FixtureService, { file: "generated.ts", line: 2 });
+        expect(
+          getProvider(
+            Container.createDependencyGraphManifest({ roots: [FixtureService] }),
+            "FixtureService",
+          )?.sourceLocation,
+        ).toEqual({ file: "generated.ts", line: 2 });
+      });
+    } finally {
+      scope.dispose();
+    }
+  });
+
+  it.each(["remove", "reset", "clear"] as const)("discards unread locations on %s", (operation) => {
+    class FixtureService {}
+    registerSourceLocationFixture(FixtureService);
+    if (operation === "remove") Container.remove(FixtureService);
+    if (operation === "reset") Container.reset();
+    if (operation === "clear") Container.setComponentSourceLocation(FixtureService, undefined);
+    if (operation !== "clear") {
+      withSourceStack(["    at /app/Replacement.ts:10:2"], () => {
+        Container.register(FixtureService, "singleton");
+      });
+    }
+    const manifest = Container.createDependencyGraphManifest({ roots: [FixtureService] });
+    const provider = getProvider(manifest, "FixtureService");
+    if (operation === "clear") expect(provider).not.toHaveProperty("sourceLocation");
+    else
+      expect(provider?.sourceLocation).toEqual({
+        file: "/app/Replacement.ts",
+        line: 10,
+        column: 2,
+      });
   });
 
   it("captures best-effort source locations from common stack trace formats", () => {
