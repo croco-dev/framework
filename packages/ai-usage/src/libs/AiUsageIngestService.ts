@@ -20,7 +20,7 @@ import type {
   ModelPricing,
 } from "./types";
 
-const USD_NANOS_PER_USD = 1_000_000_000;
+const USD_NANODOLLAR_DECIMAL_PLACES = 9;
 
 type MeterRecordAttempt = {
   meterId: string;
@@ -568,11 +568,18 @@ export class AiUsageIngestService {
         new TypeError("AI token counts must be non-negative safe integers"),
       );
     }
-    const inputPriceNanos = this.toExactUsdNanos(pricing.inputPricePerToken);
-    const outputPriceNanos = this.toExactUsdNanos(pricing.outputPricePerToken);
-    const total = inputPriceNanos * BigInt(inputTokens) + outputPriceNanos * BigInt(outputTokens);
-    if (total >= 0 && total <= BigInt(Number.MAX_SAFE_INTEGER)) {
-      return Number(total);
+    const input = this.toScaledUsdNanos(pricing.inputPricePerToken, inputTokens);
+    const output = this.toScaledUsdNanos(pricing.outputPricePerToken, outputTokens);
+    if (input && output) {
+      const scale = Math.min(input.scale, output.scale, 0);
+      const total =
+        input.coefficient * BigInt(10) ** BigInt(input.scale - scale) +
+        output.coefficient * BigInt(10) ** BigInt(output.scale - scale);
+      const divisor = BigInt(10) ** BigInt(-scale);
+      const nanos = total / divisor;
+      if (total % divisor === BigInt(0) && nanos <= BigInt(Number.MAX_SAFE_INTEGER)) {
+        return Number(nanos);
+      }
     }
 
     throw new AiUsageRecordFailedProblem(
@@ -584,25 +591,26 @@ export class AiUsageIngestService {
     );
   }
 
-  private toExactUsdNanos(priceUsd: number): bigint {
-    const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(priceUsd).toLowerCase());
+  private toScaledUsdNanos(
+    priceUsd: number,
+    tokens: number,
+  ): { coefficient: bigint; scale: number } | undefined {
+    if (tokens === 0) {
+      return { coefficient: BigInt(0), scale: 0 };
+    }
+
+    const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(priceUsd));
     if (!match) {
-      return BigInt(Number.MAX_SAFE_INTEGER) + BigInt(1);
+      return undefined;
     }
 
     const integerDigits = match[1] ?? "0";
     const fractionalDigits = match[2] ?? "";
     const exponent = Number(match[3] ?? "0");
-    const digits = BigInt(`${integerDigits}${fractionalDigits}`);
-    const scale = exponent - fractionalDigits.length + Math.log10(USD_NANOS_PER_USD);
-    if (scale >= 0) {
-      return digits * BigInt(10) ** BigInt(scale);
-    }
-
-    const divisor = BigInt(10) ** BigInt(-scale);
-    return digits % divisor === BigInt(0)
-      ? digits / divisor
-      : BigInt(Number.MAX_SAFE_INTEGER) + BigInt(1);
+    return {
+      coefficient: BigInt(`${integerDigits}${fractionalDigits}`) * BigInt(tokens),
+      scale: exponent - fractionalDigits.length + USD_NANODOLLAR_DECIMAL_PLACES,
+    };
   }
 
   private async assertRecordAttempts(

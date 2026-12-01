@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "ai-usage",
+      "classification": "pure-contract",
+      "reason": "Validate exact USD nanodollars after summing the input and output token costs. The usage service still supplies safe-integer nanodollars to its existing quota and metering contracts.",
+      "files": {
+        "packages/ai-usage/src/libs/AiUsageIngestService.ts": "8b8b5163515157c6612b437f150d47b336a1048d4ba2eb9f9b5804e705f6e4e2"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The cost calculation uses ECMAScript arithmetic and has no Node Host, storage, or shutdown requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/ai-usage/src/libs/AiUsageIngestService.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The cost calculation is synchronous and requires no Lambda API, invocation lifecycle, or storage behavior.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/ai-usage/src/libs/AiUsageIngestService.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The cost calculation requires no Workers bindings, storage, or request lifecycle behavior.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/ai-usage/src/libs/AiUsageIngestService.ts"]
+        }
+      }
+    }
+  ]
+}
