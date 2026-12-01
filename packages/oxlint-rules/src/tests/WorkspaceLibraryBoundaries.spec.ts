@@ -1623,6 +1623,47 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "ordinary otherlibs in an explicitly excluded locked archive",
+    checkout: "libs/archive",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["package.json", "package-lock.json", "otherlibs/orders/src/datasource/repository.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - packages/*\n  - '!**/archive'\n",
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src",
+    ruleNames: [],
+  },
+  {
+    case: "ordinary source in an unnamed root-only pnpm archive",
+    checkout: "libs/project",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["pnpm-lock.yaml", "src/datasource/repository.ts"],
+    workspacePatterns: [],
+    localWorkspace: "linkWorkspacePackages: true\n",
+    nestedCwd: "src/service",
+    ruleNames: [],
+  },
+  {
+    case: "an ignored policy in a real Git library cannot claim an app collection",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/src/datasource/repository.ts",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1723,13 +1764,15 @@ it.each([
             })
           : name === "package-lock.json"
             ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
-            : name === "package.yaml" || name.endsWith("/package.yaml")
-              ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
-              : name === "package.json5"
-                ? "{ name: 'project', }\n"
-                : name.endsWith("/.oxlintrc.json")
-                  ? "{}\n"
-                  : "export {};\n";
+            : name === "pnpm-lock.yaml"
+              ? "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
+              : name === "package.yaml" || name.endsWith("/package.yaml")
+                ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
+                : name === "package.json5"
+                  ? "{ name: 'project', }\n"
+                  : name.endsWith("/.oxlintrc.json")
+                    ? "{}\n"
+                    : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.projectGit) {

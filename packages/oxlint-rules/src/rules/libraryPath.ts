@@ -960,8 +960,8 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
-function hasOwnPackageLock(directory: string): boolean {
-  return ["package-lock.json", "pnpm-lock.yaml"].some((name) => {
+function hasRegularWorkspaceEntry(directory: string, names: readonly string[]): boolean {
+  return names.some((name) => {
     try {
       return lstatSync(path.join(directory, name), { throwIfNoEntry: false })?.isFile() === true;
     } catch (error) {
@@ -973,14 +973,25 @@ function hasOwnPackageLock(directory: string): boolean {
   });
 }
 
+function hasOwnPackageLock(directory: string): boolean {
+  return hasRegularWorkspaceEntry(directory, ["package-lock.json", "pnpm-lock.yaml"]);
+}
+
 function getSourceProjectLayout(
   directory: string,
   filename: string,
 ): "direct" | "nested" | "project" | undefined {
-  if (!isNamedPackage(directory)) {
+  const manifest = readPackageManifest(directory);
+  if (!manifest) {
     return undefined;
   }
-  if (hasOwnPackageLock(directory) || hasAppLibraryCollection(directory)) {
+  if (hasOwnPackageLock(directory)) {
+    return "project";
+  }
+  if (!manifest.named) {
+    return undefined;
+  }
+  if (hasAppLibraryCollection(directory)) {
     return "project";
   }
   if (hasLibraryPackage(path.join(directory, "libs"))) {
@@ -1042,7 +1053,7 @@ function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
   filename: string,
-  configDirectory: string | undefined,
+  activePolicyDirectory: string | undefined,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
@@ -1050,9 +1061,11 @@ function resolveGitWorkspace(
   }
   const ownsAppScope =
     hasAppLibraryCollection(sourceProject) &&
-    (configDirectory === sourceProject ||
-      hasDefaultOxlintConfig(sourceProject) ||
-      (!hasDefaultOxlintConfig(checkoutRoot) && getLibPathParts(sourceProject, filename) !== null));
+    (activePolicyDirectory === sourceProject ||
+      (!disableNestedConfig && hasRegularWorkspaceEntry(sourceProject, CONFIG_FILENAMES)) ||
+      (!hasDefaultOxlintConfig(checkoutRoot) &&
+        !(disableNestedConfig && activePolicyDirectory === checkoutRoot) &&
+        getLibPathParts(sourceProject, filename) !== null));
   if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
     return sourceProject;
   }
@@ -1127,7 +1140,8 @@ function resolveDeclaredWorkspace(
     }
     return (
       getLibPathParts(directory, filename) !== null ||
-      (isNamedPackage(directory) && canClaimSource(directory, filename, enclosingRoot)) ||
+      ((manifest?.named || (manifest && hasOwnPackageLock(directory))) &&
+        canClaimSource(directory, filename, enclosingRoot)) ||
       (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>
@@ -1145,10 +1159,10 @@ function resolveDeclaredWorkspace(
       (project) =>
         project !== directory &&
         !isOutsideWorkspace(path.relative(directory, project)) &&
-        getLibPathParts(project, filename) !== null &&
         !isWorkspaceMember(directory, project, declaration) &&
         (workspacePathMembership(directory, project, declaration) === false ||
-          (!isInsideEstablishedLibrary(directory, project) &&
+          (getLibPathParts(project, filename) !== null &&
+            !isInsideEstablishedLibrary(directory, project) &&
             isSeparateSourceProject(project, filename))),
     ) ?? directory
   );
@@ -1174,9 +1188,12 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       declarations.push({ directory, declaration });
     }
     if (existsSync(path.join(directory, ".git"))) {
+      const activePolicyDirectory =
+        configDirectory ??
+        (!cliConfigPath && hasRegularWorkspaceEntry(cwd, CONFIG_FILENAMES) ? cwd : undefined);
       return (
         resolveDeclaredWorkspace(declarations, sourceProjects, filename, directory) ??
-        resolveGitWorkspace(directory, inferredProject, filename, configDirectory)
+        resolveGitWorkspace(directory, inferredProject, filename, activePolicyDirectory)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
