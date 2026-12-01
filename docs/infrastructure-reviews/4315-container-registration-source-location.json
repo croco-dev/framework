@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "framework-context",
+      "classification": "internal-pure-refactor",
+      "reason": "Capture the registration stack and working directory immediately, then format and parse the retained stack only when a manifest or diagnostic requests the source location. Cache the parsed location in the existing scope-owned map. No public API, provider, runtime claim, persistence or lifecycle contract changes.",
+      "files": {
+        "packages/framework-context/src/libs/Container.ts": "56376e2aabbafc63a424abb65900ce1d12c82c90430fa8f569823908f3ead7dc"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This internal source-location refactor preserves existing Container behavior for the Kubernetes Node Host. It adds no Host, Provider, storage, capability or lifecycle requirement.",
+          "providers": [],
+          "constraints": [
+            "The package runtime catalog remains unclaimed; this review does not certify a deployment host.",
+            "Automatic caller locations remain best-effort stack diagnostics; explicit and generated locations keep their existing behavior."
+          ],
+          "references": [
+            "packages/framework-context/src/libs/Container.ts",
+            "packages/framework-context/src/tests/DependencyGraphManifest.spec.ts",
+            "docs/package-catalog.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "This internal source-location refactor preserves existing Container behavior for the Lambda Host. It adds no Host, Provider, storage, capability or lifecycle requirement.",
+          "providers": [],
+          "constraints": [
+            "The package runtime catalog remains unclaimed; this review does not certify a deployment host.",
+            "Automatic caller locations remain best-effort stack diagnostics; explicit and generated locations keep their existing behavior."
+          ],
+          "references": [
+            "packages/framework-context/src/libs/Container.ts",
+            "packages/framework-context/src/tests/DependencyGraphManifest.spec.ts",
+            "docs/package-catalog.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "This internal source-location refactor preserves existing Container behavior for the Cloudflare Workers or Node Container Host. It adds no Host, Provider, storage, capability or lifecycle requirement.",
+          "providers": [],
+          "constraints": [
+            "The package runtime catalog remains unclaimed; this review does not certify a deployment host.",
+            "Automatic caller locations remain best-effort stack diagnostics; explicit and generated locations keep their existing behavior."
+          ],
+          "references": [
+            "packages/framework-context/src/libs/Container.ts",
+            "packages/framework-context/src/tests/DependencyGraphManifest.spec.ts",
+            "docs/package-catalog.json"
+          ]
+        }
+      }
+    }
+  ]
+}

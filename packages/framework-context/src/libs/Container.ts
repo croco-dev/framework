@@ -56,9 +56,18 @@ const MAX_RESET_CLEANUP_FAILURE_MESSAGES = 100;
 const MAX_RESET_CLEANUP_FAILURE_MESSAGE_LENGTH = 2048;
 let containerScopeCounter = 0;
 
+class CapturedSourceLocation {
+  constructor(
+    readonly error: Error,
+    readonly cwd: string,
+  ) {}
+}
+
+type ComponentSourceLocation = DependencySourceLocation | CapturedSourceLocation;
+
 type ContainerScopeState = {
   readonly componentRegistrationOrder: Map<Constructor, number>;
-  readonly componentSourceLocations: Map<Constructor, DependencySourceLocation>;
+  readonly componentSourceLocations: Map<Constructor, ComponentSourceLocation>;
   readonly components: Map<Constructor, ComponentMetadata>;
   readonly explicitComponentSourceLocations: Map<Constructor, DependencySourceLocation>;
   readonly generatedProviders: Map<
@@ -92,7 +101,7 @@ type ContainerScopeServiceAccess = {
 
 type ContainerScopeSnapshot = {
   readonly componentRegistrationOrder: Map<Constructor, number>;
-  readonly componentSourceLocations: Map<Constructor, DependencySourceLocation>;
+  readonly componentSourceLocations: Map<Constructor, ComponentSourceLocation>;
   readonly components: Map<Constructor, ComponentMetadata>;
   readonly explicitComponentSourceLocations: Map<Constructor, DependencySourceLocation>;
   readonly generatedProviders: Map<
@@ -522,7 +531,7 @@ export class Container {
   private static readonly symbolTokens = new Map<symbol, CrocoToken<unknown>>();
   private static readonly componentSourceLocations = new Map<
     Constructor,
-    DependencySourceLocation
+    ComponentSourceLocation
   >();
   private static readonly explicitComponentSourceLocations = new Map<
     Constructor,
@@ -982,12 +991,10 @@ export class Container {
     }
     const explicitSourceLocations = Container.getExplicitComponentSourceLocations();
     const sourceLocations = Container.getComponentSourceLocations();
-    const sourceLocation = explicitSourceLocations.get(token) ?? Container.captureSourceLocation();
-    if (sourceLocation) {
-      sourceLocations.set(token, sourceLocation);
-    } else {
-      sourceLocations.delete(token);
-    }
+    sourceLocations.set(
+      token,
+      explicitSourceLocations.get(token) ?? Container.captureSourceLocation(),
+    );
     Container.setValidated(false);
   }
 
@@ -1327,24 +1334,39 @@ export class Container {
     readonly sourceLocation?: DependencySourceLocation;
   } {
     const token = Container.getTokenIdentityOwners().get(tokenId);
-    const sourceLocation =
-      token && Container.isConstructorToken(token)
-        ? Container.getComponentSourceLocations().get(token)
-        : undefined;
+    if (!token || !Container.isConstructorToken(token)) return {};
 
+    const sourceLocations = Container.getComponentSourceLocations();
+    const captured = sourceLocations.get(token);
+    if (!captured) return {};
+    if (!(captured instanceof CapturedSourceLocation)) return { sourceLocation: captured };
+
+    const sourceLocation = Container.resolveSourceLocation(captured.error, captured.cwd);
+    if (sourceLocation) {
+      sourceLocations.set(token, sourceLocation);
+    } else {
+      sourceLocations.delete(token);
+    }
     return sourceLocation ? { sourceLocation } : {};
   }
 
-  private static captureSourceLocation(): DependencySourceLocation | undefined {
-    const stack = new Error().stack?.split("\n").slice(2) ?? [];
+  private static captureSourceLocation(): ComponentSourceLocation {
+    return new CapturedSourceLocation(new Error(), process.cwd());
+  }
+
+  private static resolveSourceLocation(
+    error: Error,
+    cwd: string,
+  ): DependencySourceLocation | undefined {
+    const stack = error.stack?.split("\n").slice(2) ?? [];
 
     for (const line of stack) {
-      const sourceLocation = Container.parseStackSourceLocation(line);
+      const sourceLocation = Container.parseStackSourceLocation(line, cwd);
       if (!sourceLocation) {
         continue;
       }
 
-      if (Container.isInternalSourceLocation(sourceLocation.file)) {
+      if (Container.isInternalSourceLocation(sourceLocation.file, cwd)) {
         continue;
       }
 
@@ -1354,7 +1376,10 @@ export class Container {
     return undefined;
   }
 
-  private static parseStackSourceLocation(line: string): DependencySourceLocation | undefined {
+  private static parseStackSourceLocation(
+    line: string,
+    cwd: string,
+  ): DependencySourceLocation | undefined {
     const trimmed = line.trim();
     const match =
       trimmed.match(/\(([^()]+):(\d+):(\d+)\)$/) ??
@@ -1370,11 +1395,14 @@ export class Container {
       return undefined;
     }
 
-    return Container.normalizeSourceLocation({
-      file: rawFile,
-      line: Number(match[2]),
-      column: Number(match[3]),
-    });
+    return Container.normalizeSourceLocation(
+      {
+        file: rawFile,
+        line: Number(match[2]),
+        column: Number(match[3]),
+      },
+      cwd,
+    );
   }
 
   private static isStackSourceLocationCandidate(file: string): boolean {
@@ -1388,13 +1416,13 @@ export class Container {
     );
   }
 
-  private static isInternalSourceLocation(file: string): boolean {
+  private static isInternalSourceLocation(file: string, cwd: string): boolean {
     const internalMatchFile = file.replace(/\\/g, "/").replace(/\/\.\//g, "/");
 
     return (
-      (internalMatchFile.startsWith("src/libs/") && Container.isFrameworkContextPackageCwd()) ||
+      (internalMatchFile.startsWith("src/libs/") && Container.isFrameworkContextPackageCwd(cwd)) ||
       (internalMatchFile.startsWith("src/tests/registerTestComponent") &&
-        Container.isFrameworkContextPackageCwd()) ||
+        Container.isFrameworkContextPackageCwd(cwd)) ||
       internalMatchFile.startsWith("packages/framework-context/src/libs/") ||
       internalMatchFile.startsWith("packages/framework-context/src/tests/registerTestComponent") ||
       internalMatchFile.startsWith("packages/framework-context/dist/") ||
@@ -1407,24 +1435,24 @@ export class Container {
     );
   }
 
-  private static isFrameworkContextPackageCwd(): boolean {
-    return process.cwd().replace(/\\/g, "/").endsWith("/packages/framework-context");
+  private static isFrameworkContextPackageCwd(cwd: string): boolean {
+    return cwd.replace(/\\/g, "/").endsWith("/packages/framework-context");
   }
 
   private static normalizeSourceLocation(
     sourceLocation: DependencySourceLocation,
+    cwd = process.cwd(),
   ): DependencySourceLocation {
     return {
-      file: Container.normalizeSourceFile(sourceLocation.file.replace(/^file:\/\//, "")),
+      file: Container.normalizeSourceFile(sourceLocation.file.replace(/^file:\/\//, ""), cwd),
       ...(sourceLocation.line === undefined ? {} : { line: sourceLocation.line }),
       ...(sourceLocation.column === undefined ? {} : { column: sourceLocation.column }),
     };
   }
 
-  private static normalizeSourceFile(file: string): string {
+  private static normalizeSourceFile(file: string, cwd: string): string {
     const normalizedFile = file.replace(/\\/g, "/");
-    const cwd = process.cwd().replace(/\\/g, "/");
-    const prefix = `${cwd}/`;
+    const prefix = `${cwd.replace(/\\/g, "/")}/`;
 
     return normalizedFile.startsWith(prefix) ? normalizedFile.slice(prefix.length) : normalizedFile;
   }
@@ -1477,7 +1505,7 @@ export class Container {
     );
   }
 
-  private static getComponentSourceLocations(): Map<Constructor, DependencySourceLocation> {
+  private static getComponentSourceLocations(): Map<Constructor, ComponentSourceLocation> {
     return (
       Container.getScopeState()?.componentSourceLocations ?? Container.componentSourceLocations
     );
