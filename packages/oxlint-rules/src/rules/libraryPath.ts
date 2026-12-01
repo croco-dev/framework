@@ -40,6 +40,15 @@ function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean 
   return !isOutsideWorkspace(relativePath) && relativePath.split(path.sep).includes("libs");
 }
 
+function findLibraryParent(directory: string): string | undefined {
+  for (let parent = directory; parent !== path.dirname(parent); parent = path.dirname(parent)) {
+    if (path.basename(parent) === "libs") {
+      return path.dirname(parent);
+    }
+  }
+  return undefined;
+}
+
 export function findWorkspaceRoot(filename: string, cwd: string): string {
   const configDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
   let workspaceRoot =
@@ -67,6 +76,10 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         : directory;
     }
     directory = path.dirname(directory);
+  }
+  // An exported workspace may have a policy in a library and no enclosing project marker.
+  if (workspaceRoot && workspaceRoot !== cwd && !getLibPathParts(workspaceRoot, filename)) {
+    return findLibraryParent(workspaceRoot) ?? workspaceRoot;
   }
   return workspaceRoot ?? cwd;
 }

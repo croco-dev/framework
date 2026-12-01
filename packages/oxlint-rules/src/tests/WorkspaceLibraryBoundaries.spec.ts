@@ -38,9 +38,36 @@ it.each([
   ["project", "root", ".oxlintrc.json", undefined, "templates/addon/libs/.oxlintrc.json"],
   ["libs/worktrees/service/project", "inside", ".oxlintrc.json", "-c=", "shared"],
   ["project", "inside", "templates/addon/libs/.oxlintrc.json", "-c="],
+  ["project", "root", "templates/addon/libs/.oxlintrc.json", undefined, undefined, false, false],
+  [
+    "libs/worktrees/service/project",
+    "inside",
+    "templates/addon/libs/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+  ],
+  [
+    "libs/worktrees/service/project",
+    "inside",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
-  (checkout, invocation, configName, inlineConfig, additionalConfig, disableNestedConfig) => {
+  (
+    checkout,
+    invocation,
+    configName,
+    inlineConfig,
+    additionalConfig,
+    disableNestedConfig,
+    hasGit = true,
+  ) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
@@ -52,7 +79,9 @@ it.each([
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
-      mkdirSync(join(workspace, ".git"));
+      if (hasGit) {
+        mkdirSync(join(workspace, ".git"));
+      }
       writeFileSync(
         config,
         JSON.stringify({
