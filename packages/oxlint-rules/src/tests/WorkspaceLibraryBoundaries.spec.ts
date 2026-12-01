@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { findWorkspaceRoot } from "../rules/libraryPath.ts";
 
 const pluginPath = fileURLToPath(new URL("../index.ts", import.meta.url));
 const OXLINT_TIMEOUT_MS = 30_000;
+const backslashArchive = String.raw`libs/outer/archive\one\two\three`;
 const oxlintPath = fileURLToPath(
   new URL("../../../../node_modules/oxlint/bin/oxlint", import.meta.url),
 );
@@ -250,24 +251,26 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  ...["json", "mts"].map((extension) => ({
-    case: `equivalent custom ${extension} policies for a Git archive with nested library collections`,
-    checkout: ".",
-    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
-    imported: "../../../../backoffice/libs/payments/src/index",
-    files: [
-      "libs/archive/package.json",
-      "libs/archive/src/index.ts",
-      "libs/archive/apps/admin/package.json",
-      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
-    ],
-    enclosingGit: true,
-    policyPackage: "libs/archive",
-    policyFilename: `archive-policy.${extension}`,
-    rootCustomPolicy: true,
-    nestedCwd: ".",
-    ruleNames: ["no-cross-domain-import"],
-  })),
+  ...["apps", "templates"].flatMap((group) =>
+    ["json", "mts"].map((extension) => ({
+      case: `equivalent ${group} ${extension} policies for a Git archive with nested library collections`,
+      checkout: ".",
+      source: `libs/archive/${group}/admin/libs/orders/src/index.ts`,
+      imported: "../../../../backoffice/libs/payments/src/index",
+      files: [
+        "libs/archive/package.json",
+        "libs/archive/src/index.ts",
+        `libs/archive/${group}/admin/package.json`,
+        `libs/archive/${group}/backoffice/libs/payments/src/index.ts`,
+      ],
+      enclosingGit: true,
+      policyPackage: "libs/archive",
+      policyFilename: `archive-policy.${extension}`,
+      rootCustomPolicy: true,
+      nestedCwd: ".",
+      ruleNames: ["no-cross-domain-import"],
+    })),
+  ),
   {
     case: "the selected checkout policy supersedes a default policy for archive ownership",
     checkout: ".",
@@ -502,6 +505,27 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
+  ...(process.platform === "win32"
+    ? []
+    : [
+        {
+          case: "a literal backslash stays inside the Git checkout",
+          checkout: "project",
+          source: `${backslashArchive}/libs/orders/src/index.ts`,
+          imported: "../../payments/src/index",
+          files: [
+            "../package.json",
+            `${backslashArchive}/package.json`,
+            `${backslashArchive}/package-lock.json`,
+            `${backslashArchive}/libs/payments/src/index.ts`,
+          ],
+          projectGit: true,
+          policyPackage: backslashArchive,
+          policyFilename: "archive-policy.json",
+          nestedCwd: `${backslashArchive}/libs/orders/src`,
+          ruleNames: ["no-cross-domain-import"],
+        },
+      ]),
   ...["", "apps/admin/", "templates/addon/"].map((collectionParent) => ({
     case: `a locked export with ${collectionParent}libs keeps ordinary source outside library rules`,
     checkout: "libs/archive",
@@ -2442,17 +2466,21 @@ it.each([
     nestedCwd: "src/service",
     ruleNames: [],
   })),
-  {
-    case: "ordinary source in a named app archive under a different Git root",
+  ...["apps", "templates"].map((group) => ({
+    case: `ordinary source in a named ${group} archive under a different Git root`,
     checkout: "libs/archive",
     source: "src/service/index.ts",
     imported: "../datasource/repository",
-    files: ["package.json", "apps/admin/libs/orders/src/index.ts", "src/datasource/repository.ts"],
+    files: [
+      "package.json",
+      `${group}/admin/libs/orders/src/index.ts`,
+      "src/datasource/repository.ts",
+    ],
     enclosingGit: true,
     policyPackage: ".",
     nestedCwd: "src/service",
     ruleNames: [],
-  },
+  })),
   {
     case: "a named nested app inherits the archive's root policy",
     checkout: "project",
@@ -3906,15 +3934,17 @@ it.each([
       );
     }
 
-    const expected = fixture.ruleNames.map((ruleName) => [
-      `@croco/oxlint-rules(${ruleName})`,
-      source,
-    ]);
     const workingDirectories = [workspace, join(workspace, fixture.nestedCwd)];
     if (fixture.useInvocationParentPolicy) {
       mkdirSync(workingDirectories[1], { recursive: true });
     }
     for (const [index, cwd] of workingDirectories.entries()) {
+      // Oxlint's JSON formatter renders relative display paths with forward slashes.
+      const displaySource = resolve(cwd, relative(cwd, source).replaceAll("\\", "/"));
+      const expected = fixture.ruleNames.map((ruleName) => [
+        `@croco/oxlint-rules(${ruleName})`,
+        displaySource,
+      ]);
       const useDefaultPolicy =
         fixture.linkedDefaultPolicy ||
         (fixture.defaultPolicy &&

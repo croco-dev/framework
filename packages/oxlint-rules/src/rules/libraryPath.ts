@@ -124,7 +124,7 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   ) {
     return false;
   }
-  const relativeSource = relativePath.replace(/\\/g, "/");
+  const relativeSource = relativePath.split(path.sep).join("/");
   return (
     hasDirectory(path.join(directory, "libs")) ||
     (!isLibrarySourcePath(relativeSource) && getLibPathParts(directory, filename) !== null)
@@ -783,7 +783,7 @@ function workspacePathMembership(
   directory: string,
   declaration: WorkspaceDeclaration,
 ): boolean | undefined {
-  const relative = path.relative(root, directory).replace(/\\/g, "/");
+  const relative = path.relative(root, directory).split(path.sep).join("/");
   if (workspacePathDepth(relative) > MAX_WORKSPACE_PATH_COMPONENTS) {
     return undefined;
   }
@@ -936,11 +936,17 @@ function hasNestedLibraryCollection(
   }
 }
 
+function hasGroupedLibraryCollections(directory: string): boolean {
+  return (
+    hasNestedLibraryCollection(path.join(directory, "apps")) === true ||
+    hasNestedLibraryCollection(path.join(directory, "templates")) === true
+  );
+}
+
 function hasProjectLibraryCollections(directory: string): boolean {
   return (
     hasLibraryPackage(path.join(directory, "libs")) === true ||
-    hasNestedLibraryCollection(path.join(directory, "apps")) === true ||
-    hasNestedLibraryCollection(path.join(directory, "templates")) === true
+    hasGroupedLibraryCollections(directory)
   );
 }
 
@@ -2033,7 +2039,7 @@ function getSourceProjectLayout(
   if (!manifest.named) {
     return undefined;
   }
-  if (hasNestedLibraryCollection(path.join(directory, "apps"))) {
+  if (hasGroupedLibraryCollections(directory)) {
     return "project";
   }
   if (hasLibraryPackage(path.join(directory, "libs"))) {
@@ -2107,8 +2113,8 @@ function resolveGitWorkspace(
   if (!library) {
     return hasLockedLibraryScope(sourceProject, filename) ? sourceProject : checkoutRoot;
   }
-  let ownsAppScope = false;
-  if (hasNestedLibraryCollection(path.join(sourceProject, "apps"))) {
+  let ownsGroupedScope = false;
+  if (hasGroupedLibraryCollections(sourceProject)) {
     // A library-local config can override rules without changing the checkout's boundary.
     const selectedDirectory = explicitPolicy
       ? path.dirname(explicitPolicy)
@@ -2120,7 +2126,7 @@ function resolveGitWorkspace(
     const checkoutPolicy = usesPolicyOutsideLibrary
       ? undefined
       : defaultPolicyFile(checkoutRoot, selectedDirectory === checkoutRoot);
-    ownsAppScope = checkoutPolicy
+    ownsGroupedScope = checkoutPolicy
       ? policyDirectories(
           checkoutPolicy,
           selectedDirectory === checkoutRoot ? undefined : checkoutRoot,
@@ -2128,7 +2134,7 @@ function resolveGitWorkspace(
         ).has(sourceProject)
       : usesProjectPolicy(sourceProject);
   }
-  if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
+  if (library[1] || hasOwnPackageLock(sourceProject) || ownsGroupedScope) {
     return sourceProject;
   }
   // An ordinary library can keep its own source beside a private collection.
@@ -2487,7 +2493,10 @@ export function getLibPathParts(
     return null;
   }
 
-  const match = relativePath.replace(/\\/g, "/").match(/(?:^|\/)libs\/([^/]+)(?:\/(.*))?$/);
+  const match = relativePath
+    .split(path.sep)
+    .join("/")
+    .match(/(?:^|\/)libs\/([^/]+)(?:\/(.*))?$/);
   return match ? [match[1], match[2] ?? ""] : null;
 }
 
