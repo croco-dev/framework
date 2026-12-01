@@ -40,12 +40,20 @@ function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean 
   return !isOutsideWorkspace(relativePath) && relativePath.split(path.sep).includes("libs");
 }
 
-function resolveUnmarkedWorkspace(directory: string, filename: string): string {
-  const relativeSource = path.relative(directory, filename);
-  if (!relativeSource.startsWith(`src${path.sep}`) && getLibPathParts(directory, filename)) {
-    return directory;
-  }
+function constrainWorkspaceRoot(boundary: string, candidate: string | undefined): string {
+  return candidate &&
+    !isOutsideWorkspace(path.relative(boundary, candidate)) &&
+    !isWithinLibraryTree(boundary, candidate)
+    ? candidate
+    : boundary;
+}
 
+function isLibrarySourcePath(relativePath: string | undefined): boolean {
+  return relativePath?.split("/", 2).includes("src") === true;
+}
+
+function resolveUnmarkedWorkspace(directory: string, filename: string): string {
+  let inferredRoot: string | undefined;
   // Recover the conventional libs/<domain>/src layout when only a nested policy is present.
   for (
     let ancestor = directory;
@@ -57,18 +65,30 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
 
     const parent = path.dirname(ancestor);
-    const parts = getLibPathParts(parent, filename);
-    return ancestor === directory || parts?.[1].startsWith("src/") ? parent : directory;
+    if (!isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
+      continue;
+    }
+    if (isLibrarySourcePath(getLibPathParts(parent, directory)?.[1])) {
+      return parent;
+    }
+    inferredRoot ??= parent;
   }
-  return directory;
+
+  const relativeSource = path.relative(directory, filename);
+  const ownsLibraryCollection =
+    existsSync(path.join(directory, "libs")) ||
+    (!relativeSource.startsWith(`src${path.sep}`) && getLibPathParts(directory, filename));
+  return ownsLibraryCollection ? directory : (inferredRoot ?? directory);
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
-  const configDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
-  let workspaceRoot =
-    configDirectory && !isOutsideWorkspace(path.relative(configDirectory, filename))
-      ? configDirectory
+  const explicitConfigDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
+  const configDirectory =
+    explicitConfigDirectory && !isOutsideWorkspace(path.relative(explicitConfigDirectory, filename))
+      ? explicitConfigDirectory
       : undefined;
+  let discoveredRoot: string | undefined;
+  let projectRoot: string | undefined;
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
@@ -77,24 +97,26 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       existsSync(path.join(directory, ".oxlintrc.jsonc"))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
-      if (!workspaceRoot || isWithinLibraryTree(directory, workspaceRoot)) {
-        workspaceRoot = directory;
+      if (!discoveredRoot || isWithinLibraryTree(directory, discoveredRoot)) {
+        discoveredRoot = directory;
       }
     }
     if (
       existsSync(path.join(directory, ".git")) ||
       existsSync(path.join(directory, "pnpm-workspace.yaml"))
     ) {
-      // A config outside the project or inside one of its libraries does not set the boundary.
-      return workspaceRoot &&
-        !isOutsideWorkspace(path.relative(directory, workspaceRoot)) &&
-        !isWithinLibraryTree(directory, workspaceRoot)
-        ? workspaceRoot
-        : directory;
+      projectRoot = directory;
+      break;
     }
     directory = path.dirname(directory);
   }
-  return workspaceRoot ? resolveUnmarkedWorkspace(workspaceRoot, filename) : cwd;
+  const configuredRoot = discoveredRoot
+    ? constrainWorkspaceRoot(discoveredRoot, configDirectory)
+    : configDirectory;
+  if (projectRoot) {
+    return constrainWorkspaceRoot(projectRoot, configuredRoot);
+  }
+  return configuredRoot ? resolveUnmarkedWorkspace(configuredRoot, filename) : cwd;
 }
 
 export function getLibPathParts(

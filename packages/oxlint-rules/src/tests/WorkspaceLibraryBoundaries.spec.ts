@@ -88,6 +88,18 @@ it.each([
     false,
     false,
   ],
+  [
+    "project",
+    "inside",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "layer-first",
+  ],
+  ["libs/tool", "outside", ".oxlintrc.json", "-c=", "shared", false, false],
+  ["libs", "root", ".oxlintrc.json", undefined, undefined, false, false, "root-named-libs"],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -105,11 +117,19 @@ it.each([
     const config = join(workspace, configName);
     const orders = "templates/addon/libs/orders";
     const hasInnerLibs = additionalConfig || layout === "inner-libs";
-    const isNonLibrary = layout === "non-library";
-    const source = isNonLibrary ? "apps" : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
+    const isNonLibrary = layout === "non-library" || layout === "root-named-libs";
+    const isLayerFirst = layout === "layer-first";
+    const appSource = layout === "root-named-libs" ? "apps/api/src" : "apps";
+    const source = isNonLibrary ? appSource : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
     const parent = hasInnerLibs ? "../" : "";
-    const ui = `${source}/ui/entry.ts`;
-    const service = `${source}/service/entry.ts`;
+    const ui = isLayerFirst ? `${orders}/ui/src/entry.ts` : `${source}/ui/entry.ts`;
+    const service = isLayerFirst ? `${orders}/service/src/entry.ts` : `${source}/service/entry.ts`;
+    const datasourceImport =
+      layout === "root-named-libs"
+        ? "../../../../libs/orders/src/datasource/repository"
+        : isLayerFirst
+          ? "../../datasource/src/repository"
+          : `${parent}../datasource/repository`;
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
@@ -118,6 +138,11 @@ it.each([
       }
       if (layout === "pnpm-workspace") {
         writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages: []\n");
+      }
+      if (layout === "root-named-libs") {
+        const datasource = join(workspace, "libs/orders/src/datasource/repository.ts");
+        mkdirSync(dirname(datasource), { recursive: true });
+        writeFileSync(datasource, "export {};\n");
       }
       writeFileSync(
         config,
@@ -132,12 +157,9 @@ it.each([
       );
       writeFileSync(
         join(workspace, ui),
-        `import '${parent}../../../payments/src/payment';\nimport '${parent}../datasource/repository';\n`,
+        `import '${parent}../../../payments/src/payment';\nimport '${datasourceImport}';\n`,
       );
-      writeFileSync(
-        join(workspace, service),
-        `export * from '${parent}../datasource/repository';\n`,
-      );
+      writeFileSync(join(workspace, service), `export * from '${datasourceImport}';\n`);
 
       const selectedConfig =
         additionalConfig === "shared"
