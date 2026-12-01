@@ -1549,19 +1549,24 @@ function isPolicyPath(value: unknown): value is string {
 type PolicyLineage = {
   extends: readonly string[];
   jsonImports?: readonly string[];
+  localSideEffects?: readonly string[];
   complete: boolean;
 };
 type PolicyFormat = "json-file" | "module" | "json-module";
 type PolicyModuleMode = PackageModuleType | "syntax";
 type PolicyImport = { specifier: string; json: boolean };
 
-function policyImportLineage(imports: readonly PolicyImport[], complete: boolean): PolicyLineage {
+function policyImportLineage(
+  imports: readonly PolicyImport[],
+  complete: boolean,
+  localSideEffects: readonly string[],
+): PolicyLineage {
   const inherited: string[] = [];
   const jsonImports: string[] = [];
   for (const { specifier, json } of imports) {
     (json ? jsonImports : inherited).push(specifier);
   }
-  return { extends: inherited, jsonImports, complete };
+  return { extends: inherited, jsonImports, localSideEffects, complete };
 }
 
 function policyImportFormat(
@@ -1586,20 +1591,21 @@ function policyImportFormat(
     : undefined;
 }
 
+function isLocalPolicySpecifier(specifier: string): boolean {
+  return (
+    specifier.startsWith("./") ||
+    specifier.startsWith("../") ||
+    specifier.startsWith("file:") ||
+    path.isAbsolute(specifier)
+  );
+}
+
 function readStaticPolicyImport(
   ts: typeof TypeScript,
   specifier: string,
   attributes: TypeScript.ImportAttributes | undefined,
 ): PolicyImport | undefined {
-  if (
-    !isPolicyPath(specifier) ||
-    !(
-      specifier.startsWith("./") ||
-      specifier.startsWith("../") ||
-      specifier.startsWith("file:") ||
-      path.isAbsolute(specifier)
-    )
-  ) {
+  if (!isPolicyPath(specifier) || !isLocalPolicySpecifier(specifier)) {
     return undefined;
   }
   const format = policyImportFormat(ts, attributes);
@@ -1746,6 +1752,14 @@ function readTypeScriptPolicyParents(
     string,
     PolicyImport & { name: TypeScript.Identifier; namespace?: true }
   >();
+  const localSideEffects: string[] = [];
+  const hasOnlyDefaultBindings = (
+    entries: readonly (TypeScript.ImportSpecifier | TypeScript.ExportSpecifier)[],
+  ) =>
+    !checkNativeSyntax ||
+    entries.every(
+      (entry) => entry.isTypeOnly || (entry.propertyName ?? entry.name).text === "default",
+    );
   const defaultBinding = (
     value: TypeScript.Expression | undefined,
   ): TypeScript.Identifier | undefined => {
@@ -1801,7 +1815,8 @@ function readTypeScriptPolicyParents(
         } else if (
           name.text === "default" &&
           statement.moduleSpecifier &&
-          ts.isStringLiteral(statement.moduleSpecifier)
+          ts.isStringLiteral(statement.moduleSpecifier) &&
+          hasOnlyDefaultBindings(statement.exportClause.elements)
         ) {
           const policy = readStaticPolicyImport(
             ts,
@@ -1823,14 +1838,31 @@ function readTypeScriptPolicyParents(
       continue;
     }
     const imported = statement.importClause;
-    if (!imported || imported.isTypeOnly) {
+    if (imported?.isTypeOnly) {
       continue;
     }
     const specifier = statement.moduleSpecifier.text;
     if (!isPolicyPath(specifier)) {
       return undefined;
     }
-    const policyImport = readStaticPolicyImport(ts, specifier, statement.attributes);
+    const namedImports =
+      imported?.namedBindings && ts.isNamedImports(imported.namedBindings)
+        ? imported.namedBindings.elements
+        : undefined;
+    if (!imported || (!imported.name && namedImports?.every((entry) => entry.isTypeOnly))) {
+      if (checkNativeSyntax && isLocalPolicySpecifier(specifier)) {
+        if (localSideEffects.length >= MAX_INHERITED_POLICIES) {
+          return undefined;
+        }
+        localSideEffects.push(specifier);
+      }
+      continue;
+    }
+    // An inactive edge can verify the preset's default binding and aliases of it.
+    const policyImport =
+      !namedImports || hasOnlyDefaultBindings(namedImports)
+        ? readStaticPolicyImport(ts, specifier, statement.attributes)
+        : undefined;
     if (policyImport && imported.name) {
       bindings.set(imported.name.text, { name: imported.name, ...policyImport });
     }
@@ -1870,7 +1902,7 @@ function readTypeScriptPolicyParents(
         isLocalTypeOnlyExport(ts, statement) ||
         isErasedPolicyDeclaration(ts, statement),
     );
-    return policyImportLineage(complete ? [policy] : [], complete);
+    return policyImportLineage(complete ? [policy] : [], complete, localSideEffects);
   }
   const readBindingLineage = (parents: readonly TypeScript.Identifier[], complete: boolean) => {
     // A default import used elsewhere may have been customized by this module.
@@ -1889,7 +1921,7 @@ function readTypeScriptPolicyParents(
         imports.push(binding);
       }
     }
-    return policyImportLineage(imports, complete);
+    return policyImportLineage(imports, complete, localSideEffects);
   };
   let config = unwrapConstant(exportedConfig);
   if (
@@ -1948,7 +1980,7 @@ function readTypeScriptPolicyParents(
   };
   const parents = findExtends(config, 0);
   if (!parents) {
-    return { extends: [], complete: parents === undefined };
+    return { extends: [], localSideEffects, complete: parents === undefined };
   }
   const parentBindings: TypeScript.Identifier[] = [];
   let remainingElements = MAX_INHERITED_POLICIES * 4;
@@ -2009,7 +2041,7 @@ function readTypeScriptPolicyParents(
   };
   readParents(parents, 0);
   if (remainingElements < 0 || parentBindings.length === 0) {
-    return { extends: [], complete };
+    return { extends: [], localSideEffects, complete };
   }
   return readBindingLineage(parentBindings, complete);
 }
@@ -2228,6 +2260,24 @@ function policyDirectories(
     const checkNativeSyntax = Boolean(checkoutBoundary && format === "module");
     const lineage = readPolicyLineage(parseFilename, policyFile, format, mode, checkNativeSyntax);
     if (checkoutBoundary && !lineage?.complete) {
+      return false;
+    }
+    // Check direct local dependencies without reading or evaluating their contents.
+    if (
+      physicalBoundary &&
+      lineage?.localSideEffects?.some((specifier) => {
+        const imported = resolveTypeScriptPolicyImport(physicalFile, specifier);
+        const physicalImport =
+          imported && !isOutsideWorkspace(path.relative(physicalBoundary, imported))
+            ? resolvePhysicalPath(imported)
+            : undefined;
+        return (
+          !physicalImport ||
+          isOutsideWorkspace(path.relative(physicalBoundary, physicalImport)) ||
+          !hasRegularWorkspaceEntry(path.dirname(physicalImport), [path.basename(physicalImport)])
+        );
+      })
+    ) {
       return false;
     }
     if (

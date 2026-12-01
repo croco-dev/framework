@@ -3332,6 +3332,7 @@ it.each([
       "undefined inline extends",
       "namespace property",
       "namespace key",
+      "local side-effect import",
     ] as const
   ).map((archivePolicy) => ({
     case: `${archivePolicy} preserves Git archive ownership`,
@@ -3342,6 +3343,7 @@ it.each([
       "libs/archive/package.json",
       "libs/archive/src/index.ts",
       "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+      ...(archivePolicy === "local side-effect import" ? ["setup.mts"] : []),
     ],
     enclosingGit: true,
     policyPackage: "libs/archive",
@@ -3768,6 +3770,24 @@ it.each([
         ? "./libs/orders/library-policy.mts"
         : "./node_modules/owner.mts",
     unloadableOwnershipPreset,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  })),
+  ...(["side effect", "named import", "named re-export"] as const).map((invalidPresetLink) => ({
+    case: `a missing ${invalidPresetLink} cannot claim inactive ownership`,
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/library-policy.mts",
+    invalidPresetLink,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   })),
@@ -4222,6 +4242,7 @@ it.each([
     importedDefaultPolicy: undefined,
     archivePolicy: undefined,
     invalidJsonPolicy: undefined,
+    invalidPresetLink: undefined,
     jsonPolicySyntax: undefined,
     linkedPolicyImport: undefined,
     mutatesInheritedPolicy: undefined,
@@ -4418,21 +4439,27 @@ it.each([
           JSON.stringify({ extends: ["./.oxlintrc.json"] }),
         );
       }
-      const inheritedConfig = usesTypeScriptPolicy
-        ? `import inheritedPolicy from ${parent}${attributes};\n${
-            fixture.nonErasablePolicy ? `${fixture.nonErasablePolicy}\n` : ""
-          }${
-            fixture.forwardEagerPolicyReference
-              ? "export default { extends: parents };\nconst parents = [inheritedPolicy];\n"
-              : fixture.unloadableOwnershipPreset === "wrapper"
-                ? 'import { defineConfig } from "oxlint" with { type: "json" };\nexport default defineConfig({ extends: [inheritedPolicy] });\n'
-                : `export default { extends: [inheritedPolicy${extraParents}] };\n`
-          }`
-        : fixture.invalidJsonPolicy === "JSON5-only"
-          ? `{ extends: [${parent}] }`
-          : JSON.stringify({
-              extends: fixture.invalidInheritedPolicyEntries ? [...parents, null] : parents,
-            });
+      const sideEffect =
+        fixture.invalidPresetLink === "side effect" ? 'import "./missing.mts";\n' : "";
+      const named = fixture.invalidPresetLink === "named import" ? ", { missing }" : "";
+      const inheritedConfig =
+        fixture.invalidPresetLink === "named re-export"
+          ? `export { default, missing } from ${parent};\n`
+          : usesTypeScriptPolicy
+            ? `${sideEffect}import inheritedPolicy${named} from ${parent}${attributes};\n${
+                fixture.nonErasablePolicy ? `${fixture.nonErasablePolicy}\n` : ""
+              }${
+                fixture.forwardEagerPolicyReference
+                  ? "export default { extends: parents };\nconst parents = [inheritedPolicy];\n"
+                  : fixture.unloadableOwnershipPreset === "wrapper"
+                    ? 'import { defineConfig } from "oxlint" with { type: "json" };\nexport default defineConfig({ extends: [inheritedPolicy] });\n'
+                    : `export default { extends: [inheritedPolicy${extraParents}] };\n`
+              }`
+            : fixture.invalidJsonPolicy === "JSON5-only"
+              ? `{ extends: [${parent}] }`
+              : JSON.stringify({
+                  extends: fixture.invalidInheritedPolicyEntries ? [...parents, null] : parents,
+                });
       writeFileSync(
         rootDefaultConfig,
         fixture.invalidJsonPolicy === "invalid UTF-8"
@@ -4525,11 +4552,13 @@ it.each([
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );
+        const prelude =
+          fixture.archivePolicy === "local side-effect import" ? 'import "./setup.mts";\n' : "";
         writeFileSync(
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
-            ? `declare const policyIdentity: string;\nnamespace Types.Inner { export type Marker = string; }\ntype Marker = string;\nexport { type Marker };\nexport { default } from ${specifier};\n`
-            : `import ${usesNamespace ? "* as " : ""}inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
+            ? `declare const policyIdentity: string;\nnamespace Types.Inner { export type Marker = string; }\ntype Marker = string;\nexport { type Marker };\nexport { default, default as original } from ${specifier};\n`
+            : `${prelude}import ${usesNamespace ? "* as " : ""}inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =
