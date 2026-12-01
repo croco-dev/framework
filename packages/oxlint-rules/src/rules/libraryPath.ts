@@ -332,7 +332,8 @@ function hasBoundedGlobMatching(glob: string): boolean {
   for (const component of glob.split("/")) {
     // Escaped characters and character classes consume at most one character.
     const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "");
-    if (/[+*]\(/u.test(operators)) {
+    // Allow bounded glob groups, but leave raw regex groups and repetition out of lint metadata.
+    if (/(?<![!@?])\(|\)[+?]/u.test(operators)) {
       return false;
     }
     const spans = operators.match(/\*+|\(/gu)?.length ?? 0;
@@ -496,8 +497,8 @@ function preparePnpmWorkspace(
   ) {
     return undefined;
   }
-  const includesManifest = picomatch(includes);
-  const excludesManifest = picomatch(excludes, { dot: true });
+  const includesManifest = picomatch(includes, { regex: false });
+  const excludesManifest = picomatch(excludes, { dot: true, regex: false });
   return {
     packageManager: "pnpm",
     patterns,
@@ -823,11 +824,10 @@ function canClaimSource(
     return true;
   }
   const library = getLibPathParts(enclosingRoot, directory);
-  // A declaration can describe an independent export even without a root package.
+  // Peer libraries establish the outer collection even when this domain has no manifest.
   return (
     !library ||
     library[1] !== "" ||
-    !isNamedPackage(directory) ||
     !hasLibraryPackage(path.dirname(directory), { excludedDomain: path.basename(directory) })
   );
 }
@@ -975,6 +975,15 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       return configuredRoot;
     }
     return inferredProject;
+  }
+  const [sourceProject] = sourceProjects;
+  if (
+    !configuredRoot &&
+    sourceProjects.length === 1 &&
+    hasOwnLibraryCollection(sourceProject, filename) &&
+    isSeparateSourceProject(sourceProject, filename)
+  ) {
+    return sourceProject;
   }
   const inferenceRoot =
     configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
