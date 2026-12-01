@@ -5,7 +5,7 @@ import {
   fstatSync,
   lstatSync,
   openSync,
-  readdirSync,
+  opendirSync,
   readSync,
 } from "node:fs";
 import path from "node:path";
@@ -70,6 +70,8 @@ const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"]
 type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
+const MAX_LIBRARY_COLLECTION_ENTRIES = 512;
+const MAX_CACHED_LIBRARY_COLLECTIONS = 32;
 const MAX_YAML_TOKENS = 65_536;
 const MAX_YAML_FIELD_SEPARATORS = 4_096;
 const MAX_YAML_ALIASES = 32;
@@ -619,6 +621,47 @@ function hasLibraryLayout(directory: string): boolean {
   return LIBRARY_LAYOUT_MARKERS.some((marker) => existsSync(path.join(directory, marker)));
 }
 
+const libraryCollectionCache = new Map<
+  string,
+  { identity: string; names: readonly string[] | undefined }
+>();
+
+function readLibraryDirectoryNames(collection: string): readonly string[] | undefined {
+  const stats = lstatSync(collection, { bigint: true });
+  if (!stats.isDirectory()) {
+    return [];
+  }
+  const identity = metadataIdentity(stats);
+  const cached = libraryCollectionCache.get(collection);
+  if (cached?.identity === identity) {
+    return cached.names;
+  }
+
+  const directory = opendirSync(collection);
+  let names: readonly string[] | undefined;
+  try {
+    const candidates: string[] = [];
+    for (let index = 0; index <= MAX_LIBRARY_COLLECTION_ENTRIES; index += 1) {
+      const entry = directory.readSync();
+      if (!entry) {
+        names = candidates;
+        break;
+      }
+      if (entry.isDirectory()) {
+        candidates.push(entry.name);
+      }
+    }
+  } finally {
+    directory.closeSync();
+  }
+  const oldest = libraryCollectionCache.keys().next().value;
+  if (!cached && libraryCollectionCache.size >= MAX_CACHED_LIBRARY_COLLECTIONS && oldest) {
+    libraryCollectionCache.delete(oldest);
+  }
+  libraryCollectionCache.set(collection, { identity, names });
+  return names;
+}
+
 function hasLibraryPackage(
   collection: string,
   {
@@ -632,16 +675,13 @@ function hasLibraryPackage(
     namedOnly?: boolean;
     includeUnmarked?: boolean;
   } = {},
-): boolean {
+): boolean | undefined {
   try {
-    if (!lstatSync(collection).isDirectory()) {
-      return false;
-    }
-    return readdirSync(collection, { withFileTypes: true }).some((entry) => {
-      if (!entry.isDirectory() || entry.name === excludedDomain) {
+    return readLibraryDirectoryNames(collection)?.some((name) => {
+      if (name === excludedDomain) {
         return false;
       }
-      const library = path.join(collection, entry.name);
+      const library = path.join(collection, name);
       if (namedOnly && !isNamedPackage(library)) {
         return false;
       }
@@ -823,10 +863,15 @@ function getSourceProjectLayout(
   filename: string,
 ): "direct" | "nested" | undefined {
   const libraries = path.join(directory, "libs");
-  if (existsSync(libraries) && hasLibraryPackage(libraries) && isNamedPackage(directory)) {
+  const hasCollection = existsSync(libraries);
+  const inLibraryPath = getLibPathParts(directory, filename) !== null;
+  if ((!hasCollection && !inLibraryPath) || !isNamedPackage(directory)) {
+    return undefined;
+  }
+  if (hasCollection && hasLibraryPackage(libraries)) {
     return "direct";
   }
-  return getLibPathParts(directory, filename) && isNamedPackage(directory) ? "nested" : undefined;
+  return inLibraryPath ? "nested" : undefined;
 }
 
 function isSeparateSourceProject(directory: string, filename: string): boolean {
@@ -844,7 +889,7 @@ function isSeparateSourceProject(directory: string, filename: string): boolean {
     hasLibraryPackage(parent, {
       excludedDomain: path.basename(directory),
       namedOnly: !enclosingProjectIsNamed,
-    })
+    }) !== false
   ) {
     return false;
   }
@@ -911,7 +956,8 @@ function canClaimSource(
   return (
     !library ||
     library[1] !== "" ||
-    !hasLibraryPackage(path.dirname(directory), { excludedDomain: path.basename(directory) })
+    hasLibraryPackage(path.dirname(directory), { excludedDomain: path.basename(directory) }) ===
+      false
   );
 }
 
@@ -1050,8 +1096,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     configDirectory &&
     discoveredRoot &&
     hasOwnLibraryCollection(configDirectory, filename) &&
-    (!hasOwnLibraryCollection(discoveredRoot, filename) ||
-      (disableNestedConfig && hasLibraryPackage(path.join(configDirectory, "libs"))));
+    (disableNestedConfig || !hasOwnLibraryCollection(discoveredRoot, filename));
   const configuredRoot =
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
