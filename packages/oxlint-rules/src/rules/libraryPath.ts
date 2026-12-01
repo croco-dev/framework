@@ -2004,8 +2004,12 @@ function resolveDeclaredWorkspace(
       excludedBy &&
       declaration.packageManager === "pnpm" &&
       !isInsideEstablishedLibrary(excludedBy.directory, directory);
+    const [sourceArea] = path.relative(directory, filename).split(path.sep, 1);
     const ownsNamedWorkspace =
-      named && (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory));
+      named &&
+      (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory)) &&
+      (getLibPathParts(directory, filename) !== null ||
+        !LIBRARY_LAYOUT_DIRECTORIES.includes(sourceArea));
     return (
       (excludedBy !== undefined ||
         ownsNamedWorkspace ||
