@@ -2796,6 +2796,25 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
+  ...(["assignment", "alias"] as const).map((importedDefaultPolicy) => ({
+    case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    importedDefaultPolicy,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  })),
   {
     case: "a TypeScript local export alias keeps inherited archive scope",
     checkout: ".",
@@ -2815,8 +2834,8 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  {
-    case: "a TypeScript preset link uses the loaded module format",
+  ...(["adjacent", "root"] as const).map((linkedPolicyImport) => ({
+    case: `a ${linkedPolicyImport} preset link uses the loaded module owner and format`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -2828,12 +2847,12 @@ it.each([
     enclosingGit: true,
     policyPackage: "libs/archive",
     policyFilename: "archive-policy.mts",
-    linkedPolicyImport: true,
+    linkedPolicyImport,
     rootDefaultPolicy: true,
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
-  },
+  })),
   {
     case: "TypeScript policy imports resolve encoded filenames",
     checkout: ".",
@@ -2891,8 +2910,8 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  {
-    case: "a modified TypeScript preset does not inherit its discarded policy",
+  ...(["extends", "re-export"] as const).map((mutatesInheritedPolicy) => ({
+    case: `a modified preset via ${mutatesInheritedPolicy} discards its inherited policy`,
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
     imported: "../datasource/repository",
@@ -2905,12 +2924,12 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "private-policy.mts",
     rootDefaultPolicy: true,
-    mutatesInheritedPolicy: true,
-    explicitRootDefaultPolicy: true,
+    mutatesInheritedPolicy,
+    explicitRootDefaultPolicy: mutatesInheritedPolicy === "extends",
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-datasource-import"],
-  },
+  })),
   {
     case: "a replaced TypeScript extends does not claim a private Git library",
     checkout: ".",
@@ -3723,17 +3742,28 @@ it.each([
       ) {
         writeFileSync(
           join(workspace, "preset.mts"),
-          `import privatePolicy from ${JSON.stringify(config)};\nexport const checkoutPolicy = { ...privatePolicy, extends: [] };\nexport default { extends: [privatePolicy] };\n`,
+          `import privatePolicy from ${JSON.stringify(config)};\n${
+            fixture.usesNamedPolicyExport
+              ? "export const checkoutPolicy = { ...privatePolicy, extends: [] };\n"
+              : ""
+          }export default { ...${policy}, extends: [privatePolicy] };\n`,
         );
         writeFileSync(
           rootDefaultConfig,
           fixture.mutatesInheritedPolicy
-            ? `import preset from "./preset.mts";\npreset.extends = [];\nexport default { ...${policy}, extends: [preset] };\n`
+            ? `import preset from "./preset.mts";\npreset.extends = [];\n${
+                fixture.mutatesInheritedPolicy === "re-export"
+                  ? 'export { default } from "./preset.mts";'
+                  : `export default { ...${policy}, extends: [preset] };`
+              }\n`
             : 'import { checkoutPolicy } from "./preset.mts";\nexport default { extends: [checkoutPolicy] };\n',
         );
       } else if (usesTypeScriptPolicy) {
         const policyImport = fixture.linkedPolicyImport
-          ? join(dirname(config), "linked-preset")
+          ? join(
+              fixture.linkedPolicyImport === "root" ? workspace : dirname(config),
+              "linked-preset",
+            )
           : config;
         if (fixture.linkedPolicyImport) {
           symlinkSync(config, policyImport, "file");
@@ -3746,7 +3776,11 @@ it.each([
               ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
               : fixture.namedDefaultPolicy
                 ? "const config = { extends: [inheritedPolicy] };\nexport { config as default };\n"
-                : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+                : fixture.importedDefaultPolicy === "assignment"
+                  ? "export default inheritedPolicy;\n"
+                  : fixture.importedDefaultPolicy === "alias"
+                    ? "export { inheritedPolicy as default };\n"
+                    : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );

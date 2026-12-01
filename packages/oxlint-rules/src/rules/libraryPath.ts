@@ -1391,6 +1391,15 @@ type PolicyFormat = "json-file" | "module" | "json-module";
 type PolicyModuleMode = PackageModuleType | "syntax";
 type PolicyImport = { specifier: string; json: boolean };
 
+function policyImportLineage(imports: readonly PolicyImport[], complete: boolean): PolicyLineage {
+  const inherited: string[] = [];
+  const jsonImports: string[] = [];
+  for (const { specifier, json } of imports) {
+    (json ? jsonImports : inherited).push(specifier);
+  }
+  return { extends: inherited, jsonImports, complete };
+}
+
 function readStaticPolicyImport(
   ts: typeof TypeScript,
   specifier: string,
@@ -1496,7 +1505,7 @@ function readTypeScriptPolicyParents(
   };
   const bindings = new Map<string, PolicyImport & { name: TypeScript.Identifier }>();
   let defineConfig: string | undefined;
-  let delegatedPolicy: PolicyImport | undefined;
+  let delegation: { policy: PolicyImport; declaration: TypeScript.ExportDeclaration } | undefined;
   let exportedConfig = mode === "module" ? undefined : readCommonJsPolicyExport(ts, source);
   if (mode === "commonjs" && !exportedConfig) {
     return undefined;
@@ -1526,11 +1535,14 @@ function readTypeScriptPolicyParents(
           statement.moduleSpecifier &&
           ts.isStringLiteral(statement.moduleSpecifier)
         ) {
-          delegatedPolicy = readStaticPolicyImport(
+          const policy = readStaticPolicyImport(
             ts,
             statement.moduleSpecifier.text,
             statement.attributes,
           );
+          if (policy) {
+            delegation = { policy, declaration: statement };
+          }
         }
       }
     } else if (
@@ -1575,12 +1587,40 @@ function readTypeScriptPolicyParents(
   if (defaultExports !== 1) {
     return undefined;
   }
-  if (delegatedPolicy) {
-    return delegatedPolicy.json
-      ? { extends: [], jsonImports: [delegatedPolicy.specifier], complete: true }
-      : { extends: [delegatedPolicy.specifier], complete: true };
+  if (delegation) {
+    const { policy, declaration } = delegation;
+    // Additional runtime statements can change the object before the re-export is read.
+    const complete = source.statements.every(
+      (statement) =>
+        statement === declaration ||
+        ts.isEmptyStatement(statement) ||
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) ||
+        (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
+        (ts.isExportDeclaration(statement) && statement.isTypeOnly),
+    );
+    return policyImportLineage(complete ? [policy] : [], complete);
   }
-  let config = unwrapConstant(exportedConfig);
+  const readBindingLineage = (parents: readonly TypeScript.Identifier[], complete: boolean) => {
+    // A default import used elsewhere may have been customized by this module.
+    const knownUses = new Set([...parents, ...Array.from(bindings.values(), ({ name }) => name)]);
+    for (const node of policyNodes(ts, source)) {
+      if (ts.isIdentifier(node) && !knownUses.has(node) && !isPolicyPropertyName(ts, node)) {
+        bindings.delete(node.text);
+      }
+    }
+    const imports: PolicyImport[] = [];
+    for (const parent of parents) {
+      const binding = bindings.get(parent.text);
+      if (!binding) {
+        complete = false;
+      } else {
+        imports.push(binding);
+      }
+    }
+    return policyImportLineage(imports, complete);
+  };
+  let config = unwrapConstant(exportedConfig) ?? unwrap(exportedConfig);
   if (
     config &&
     ts.isCallExpression(config) &&
@@ -1588,7 +1628,10 @@ function readTypeScriptPolicyParents(
     config.expression.text === defineConfig &&
     config.arguments.length === 1
   ) {
-    config = unwrapConstant(config.arguments[0]);
+    config = unwrapConstant(config.arguments[0]) ?? unwrap(config.arguments[0]);
+  }
+  if (config && ts.isIdentifier(config) && bindings.has(config.text)) {
+    return readBindingLineage([config], true);
   }
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return undefined;
@@ -1670,27 +1713,7 @@ function readTypeScriptPolicyParents(
   if (remainingElements < 0 || parentBindings.length === 0) {
     return { extends: [], complete };
   }
-  // A default import used outside the inherited list may have been customized by this module.
-  const knownUses = new Set([
-    ...parentBindings,
-    ...Array.from(bindings.values(), ({ name }) => name),
-  ]);
-  for (const node of policyNodes(ts, source)) {
-    if (ts.isIdentifier(node) && !knownUses.has(node) && !isPolicyPropertyName(ts, node)) {
-      bindings.delete(node.text);
-    }
-  }
-  const inherited: string[] = [];
-  const jsonImports: string[] = [];
-  for (const parent of parentBindings) {
-    const binding = bindings.get(parent.text);
-    if (!binding) {
-      complete = false;
-    } else {
-      (binding.json ? jsonImports : inherited).push(binding.specifier);
-    }
-  }
-  return { extends: inherited, jsonImports, complete };
+  return readBindingLineage(parentBindings, complete);
 }
 
 function isModulePolicyFile(filename: string): boolean {
@@ -1908,9 +1931,12 @@ function policyDirectories(
     }
     activeFiles.delete(physicalFile);
     if (complete) {
-      const directory = parent.split(path.sep).includes("..")
-        ? resolvePhysicalPath(parent)
-        : path.normalize(parent);
+      const directory =
+        format !== "json-file" && filename !== selectedPolicy
+          ? path.dirname(physicalFile)
+          : parent.split(path.sep).includes("..")
+            ? resolvePhysicalPath(parent)
+            : path.normalize(parent);
       if (directory) {
         directories.add(directory);
       }
