@@ -41,6 +41,26 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "shared and datasource exceptions apply beneath an outer libs directory",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/datasource/index.ts",
+    imported: "../../../shared/src/format",
+    additionalImport: [
+      "../../../billing/src/datasource/repository",
+      "../../../billing/src/service/payment",
+    ],
+    files: [
+      "libs/shared/src/format.ts",
+      "libs/billing/src/datasource/repository.ts",
+      "libs/billing/src/service/payment.ts",
+    ],
+    projectGit: true,
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    diagnosticLine: 3,
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "a deep private source collection",
     checkout: "libs/project",
     source: "libs/orders/src/internal/libs/format/src/index.ts",
@@ -1928,6 +1948,28 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "an excluded npm workspace owns ordinary source at a conventional layer path",
+    checkout: "libs/orders/service",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package-lock.json",
+      "../package.json",
+      "libs/billing/package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/service'\n  - '!libs/orders/service/**'\n",
+    workspacePackageName: "project",
+    workspacePatterns: ["libs/*"],
+    policyAtExportRoot: true,
+    disabledNested: true,
+    noDefaultPolicy: true,
+    nestedCwd: "../../..",
+    ruleNames: [],
+  },
+  {
     case: "a Git library with one named layer and an unpackaged datasource layer",
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
@@ -2597,6 +2639,25 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "JSON5-only ancestry does not claim a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
+    json5Policy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "inactive default policy cannot promote a Git library",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -2906,6 +2967,7 @@ it.each([
       mkdirSync(join(workspace, fixture.siblingCheckout, ".git"), { recursive: true });
     }
     const imports = [fixture.imported, fixture.additionalImport]
+      .flat()
       .filter((value) => value !== undefined)
       .map((value) => `export * from '${value}';\n`)
       .join("");
@@ -3001,11 +3063,13 @@ it.each([
         rootDefaultConfig,
         usesTypeScriptPolicy
           ? `import inheritedPolicy from ${parent};\nexport default { extends: [inheritedPolicy] };\n`
-          : JSON.stringify({
-              extends: fixture.invalidInheritedPolicyEntries
-                ? [fixture.inactivePolicyExtends, null]
-                : [fixture.inactivePolicyExtends],
-            }),
+          : fixture.json5Policy
+            ? `{ extends: [${parent}] }`
+            : JSON.stringify({
+                extends: fixture.invalidInheritedPolicyEntries
+                  ? [fixture.inactivePolicyExtends, null]
+                  : [fixture.inactivePolicyExtends],
+              }),
       );
     }
     if (fixture.inactiveOutsidePolicy) {
@@ -3051,7 +3115,9 @@ it.each([
       } else {
         writeFileSync(
           rootDefaultConfig,
-          fixture.rootOwnPolicy ? policy : JSON.stringify({ extends: [config] }),
+          fixture.rootOwnPolicy
+            ? policy
+            : `// Inherit the source policy.\n${JSON.stringify({ extends: [config] })}`,
         );
       }
     }
@@ -3101,10 +3167,16 @@ it.each([
       expect(result.error).toBeUndefined();
       expect(result.stderr).toBe("");
       const { diagnostics } = JSON.parse(result.stdout) as {
-        diagnostics: { code: string; filename: string }[];
+        diagnostics: { code: string; filename: string; labels: { span: { line: number } }[] }[];
       };
       const reports = diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)]);
       expect(reports.sort(), cwd).toEqual(expected);
+      if (fixture.diagnosticLine !== undefined) {
+        expect(
+          diagnostics.map(({ labels }) => labels[0]?.span.line),
+          cwd,
+        ).toEqual([fixture.diagnosticLine]);
+      }
       expect(result.status).toBe(expected.length ? 1 : 0);
     }
   } finally {

@@ -16,6 +16,7 @@ import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
 import { braceExpand, Minimatch } from "minimatch";
 import picomatch from "picomatch";
+import stripJsonComments from "strip-json-comments";
 import { CST, isScalar, Lexer, parseDocument, visit, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
 import type { BigIntStats } from "node:fs";
@@ -1439,7 +1440,7 @@ function readPolicyExtends(filename: string): readonly string[] | undefined {
         const parents = readTypeScriptPolicyParents(filename, contents);
         return parents && { extends: parents };
       }
-      const config: unknown = JSON5.parse(contents);
+      const config: unknown = JSON.parse(stripJsonComments(contents));
       if (!config || typeof config !== "object" || Array.isArray(config)) {
         return undefined;
       }
@@ -1712,19 +1713,15 @@ function resolveDeclaredWorkspace(
     return undefined;
   };
   // An excluded project with its own lock owns its source tree, even inside a library.
-  const pnpmRoots = new Set(
-    declarations
-      .filter(({ declaration }) => declaration.packageManager === "pnpm")
-      .map(({ directory }) => directory),
-  );
-  const lockedRoot = Array.from(new Set([...sourceProjects, ...pnpmRoots]))
+  const declaredRoots = new Set(declarations.map(({ directory }) => directory));
+  const lockedRoot = Array.from(new Set([...sourceProjects, ...declaredRoots]))
     .sort((first, second) => second.length - first.length)
     .find((directory) => {
       const excludedBy = hasOwnPackageLock(directory) && findExcludingWorkspace(directory);
       if (!excludedBy) {
         return false;
       }
-      if (pnpmRoots.has(directory)) {
+      if (declaredRoots.has(directory)) {
         return true;
       }
       // A lock in a conventional layer does not split an included library.
