@@ -1494,7 +1494,7 @@ function readPolicyExtends(filename: string, policyFile: string): readonly strin
       if (
         !Array.isArray(parents) ||
         parents.length > MAX_INHERITED_POLICIES ||
-        !parents.every(isPolicyPath)
+        !parents.every((parent): parent is string => isPolicyPath(parent) && parent.includes("."))
       ) {
         return undefined;
       }
@@ -1528,28 +1528,37 @@ function policyDirectories(
   selectedPolicy: string | undefined,
   checkoutBoundary?: string,
 ): ReadonlySet<string> {
-  const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
   const directories = new Set<string>();
   const physicalBoundary = checkoutBoundary && resolvePhysicalPath(checkoutBoundary);
-  if (checkoutBoundary && !physicalBoundary) {
+  if (!selectedPolicy || (checkoutBoundary && !physicalBoundary)) {
     return directories;
   }
-  for (const filename of policyFiles) {
-    if (physicalBoundary) {
-      const physicalFile = resolvePhysicalPath(filename);
-      if (!physicalFile || isOutsideWorkspace(path.relative(physicalBoundary, physicalFile))) {
-        continue;
-      }
+  const visited = new Map<string, string | null>();
+  const activeFiles = new Set<string>();
+  const visitPolicy = (filename: string): boolean => {
+    const cached = visited.get(filename);
+    if (cached !== undefined) {
+      return cached !== null && !activeFiles.has(cached);
     }
+    if (visited.size >= MAX_INHERITED_POLICIES) {
+      return false;
+    }
+    visited.set(filename, null);
+    if (checkoutBoundary && isOutsideWorkspace(path.relative(checkoutBoundary, filename))) {
+      return false;
+    }
+    const physicalFile = resolvePhysicalPath(filename);
+    if (
+      !physicalFile ||
+      activeFiles.has(physicalFile) ||
+      (physicalBoundary && isOutsideWorkspace(path.relative(physicalBoundary, physicalFile)))
+    ) {
+      return false;
+    }
+
     const parent = path.dirname(filename);
-    // Resolve links only on the selected policy's lineage. Inactive metadata keeps no-follow reads.
-    const policyFile =
-      checkoutBoundary || hasRegularWorkspaceEntry(parent, [path.basename(filename)])
-        ? filename
-        : resolvePhysicalPath(filename);
-    if (!policyFile) {
-      continue;
-    }
+    // Native-selected policies may resolve through links. Inactive metadata keeps no-follow reads.
+    const policyFile = checkoutBoundary ? filename : physicalFile;
     const extendedPolicies = readPolicyExtends(filename, policyFile);
     if (
       !extendedPolicies &&
@@ -1557,19 +1566,39 @@ function policyDirectories(
         filename !== selectedPolicy ||
         !hasRegularWorkspaceEntry(path.dirname(policyFile), [path.basename(policyFile)]))
     ) {
-      continue;
+      return false;
     }
-    directories.add(parent);
-    const extendsDirectory = isTypeScriptPolicyFile(filename) ? path.dirname(policyFile) : parent;
+
+    activeFiles.add(physicalFile);
+    let complete = true;
     for (const extended of extendedPolicies ?? []) {
-      if (policyFiles.size >= MAX_INHERITED_POLICIES) {
+      // JSON is opened by Oxlint with parent components intact; TS imports use Node resolution.
+      const inherited = isTypeScriptPolicyFile(filename)
+        ? path.resolve(path.dirname(physicalFile), extended)
+        : path.isAbsolute(extended)
+          ? extended
+          : `${parent}${path.sep}${extended}`;
+      if (!visitPolicy(inherited) && checkoutBoundary) {
+        complete = false;
         break;
       }
-      const inherited = path.resolve(extendsDirectory, extended);
-      if (!checkoutBoundary || !isOutsideWorkspace(path.relative(checkoutBoundary, inherited))) {
-        policyFiles.add(inherited);
+    }
+    activeFiles.delete(physicalFile);
+    if (complete) {
+      const directory = parent.split(path.sep).includes("..")
+        ? resolvePhysicalPath(parent)
+        : path.normalize(parent);
+      if (directory) {
+        directories.add(directory);
       }
     }
+    if (complete) {
+      visited.set(filename, physicalFile);
+    }
+    return complete;
+  };
+  if (!visitPolicy(selectedPolicy) && checkoutBoundary) {
+    directories.clear();
   }
   return directories;
 }
@@ -1772,16 +1801,26 @@ function resolveDeclaredWorkspace(
     }
     return undefined;
   };
-  // An excluded project with its own lock owns its source tree, even inside a library.
+  // A declared project with its own lock owns its source tree absent enclosing workspace ownership.
   const declaredRoots = new Set(declarations.map(({ directory }) => directory));
   const lockedRoot = Array.from(new Set([...sourceProjects, ...declaredRoots]))
     .sort((first, second) => second.length - first.length)
     .find((directory) => {
-      const excludedBy = hasOwnPackageLock(directory) && findExcludingWorkspace(directory);
+      if (!hasOwnPackageLock(directory)) {
+        return false;
+      }
+      const isDeclaredRoot = declaredRoots.has(directory);
+      if (
+        isDeclaredRoot &&
+        !declarations.some((workspace) => workspace.directory.length < directory.length)
+      ) {
+        return true;
+      }
+      const excludedBy = findExcludingWorkspace(directory);
       if (!excludedBy) {
         return false;
       }
-      if (declaredRoots.has(directory)) {
+      if (isDeclaredRoot) {
         return true;
       }
       // A lock in a conventional layer does not split an included library.

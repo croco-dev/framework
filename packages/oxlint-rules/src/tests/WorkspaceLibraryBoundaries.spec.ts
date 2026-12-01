@@ -1980,6 +1980,45 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a declared pnpm member keeps its scope beside a Git library",
+    checkout: "libs/archive",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "pnpm-lock.yaml",
+      "otherlibs/inventory/package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+      "../peer/package.json",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    localWorkspace: "packages:\n  - otherlibs/*\n",
+    pnpmLockMember: "otherlibs/inventory",
+    policyAtExportRoot: true,
+    nestedCwd: "../..",
+    ruleNames: [],
+  },
+  {
+    case: "a declared npm archive keeps its libraries beneath Git library src",
+    checkout: "libs/orders/src/example",
+    source: "libs/a/src/service/index.ts",
+    imported: "../../../b/src/datasource/repository",
+    files: [
+      "../../package.json",
+      "package-lock.json",
+      "libs/a/package.json",
+      "libs/b/package.json",
+      "libs/b/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    workspacePackageName: "project",
+    workspacePatterns: ["libs/*"],
+    policyPackage: ".",
+    nestedCwd: "libs/a/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "a Git library with one named layer and an unpackaged datasource layer",
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
@@ -2724,6 +2763,46 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "an incomplete inactive extends graph cannot claim a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactivePolicyExtends: ["./libs/orders/.oxlintrc.json", "./missing-policy.json"],
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a JSON ancestry link resolves before a parent component",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+      "policy-files/libs/orders/.oxlintrc.json",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    rootDefaultPolicy: true,
+    rootOwnPolicy: true,
+    explicitRootDefaultPolicy: true,
+    inheritsThroughParentLink: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "JSON5-only ancestry does not claim a Git library",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -3092,7 +3171,7 @@ it.each([
             : name.endsWith("/pnpm-workspace.yaml")
               ? "packages: [\n"
               : name === "pnpm-lock.yaml"
-                ? "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
+                ? `lockfileVersion: '9.0'\nimporters:\n  .: {}\n${fixture.pnpmLockMember ? `  ${fixture.pnpmLockMember}: {}\n` : ""}`
                 : name === "package.yaml" || name.endsWith("/package.yaml")
                   ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
                   : name === "package.json5"
@@ -3168,7 +3247,8 @@ it.each([
       writeFileSync(rootDefaultConfig, policy);
     }
     if (fixture.inactivePolicyExtends) {
-      const parent = JSON.stringify(fixture.inactivePolicyExtends);
+      const parents = [fixture.inactivePolicyExtends].flat();
+      const parent = JSON.stringify(parents[0]);
       writeFileSync(
         rootDefaultConfig,
         usesTypeScriptPolicy
@@ -3176,9 +3256,7 @@ it.each([
           : fixture.json5Policy
             ? `{ extends: [${parent}] }`
             : JSON.stringify({
-                extends: fixture.invalidInheritedPolicyEntries
-                  ? [fixture.inactivePolicyExtends, null]
-                  : [fixture.inactivePolicyExtends],
+                extends: fixture.invalidInheritedPolicyEntries ? [...parents, null] : parents,
               }),
       );
     }
@@ -3239,6 +3317,18 @@ it.each([
           symlinkSync(linkedRoot, rootDefaultConfig, "file");
         }
       }
+    }
+    if (fixture.inheritsThroughParentLink) {
+      const nestedPolicyDirectory = join(workspace, "policy-files", "nested");
+      mkdirSync(nestedPolicyDirectory);
+      symlinkSync(nestedPolicyDirectory, join(workspace, "policy-link"), "dir");
+      writeFileSync(
+        rootDefaultConfig,
+        JSON.stringify({
+          ...(JSON.parse(policy) as object),
+          extends: ["./policy-link/../libs/orders/.oxlintrc.json"],
+        }),
+      );
     }
     const rootConfig = join(
       fixture.rootPolicyOutsideExport ? directory : workspace,
