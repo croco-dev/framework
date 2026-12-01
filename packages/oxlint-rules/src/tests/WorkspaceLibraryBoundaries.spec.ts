@@ -93,6 +93,52 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "single package with its own lint policy",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["libs/orders/package.json", "libs/orders/src/datasource/repository.ts"],
+    nestedCwd: "libs/orders/src",
+    policyPackage: "libs/orders",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "test code in a single library package",
+    checkout: "libs/project",
+    source: "libs/orders/test/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/index.ts",
+      "libs/orders/test/datasource/repository.ts",
+    ],
+    nestedCwd: "libs/orders/test",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "top-level source next to the project's own libraries",
+    checkout: "libs/project",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["src/datasource/repository.ts", "libs/orders/package.json", "libs/orders/src/index.ts"],
+    nestedCwd: "src",
+    ruleNames: [],
+  },
+  {
+    case: "invocation directory with an unrelated library collection",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+      "tools/libs/standalone/src/index.ts",
+    ],
+    nestedCwd: "tools",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "declared workspace inside an enclosing Git checkout",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -166,8 +212,10 @@ it.each([
       );
     }
 
-    const config = join(directory, "lint", "policy.json");
-    mkdirSync(dirname(config));
+    const config = fixture.policyPackage
+      ? join(workspace, fixture.policyPackage, ".oxlintrc.json")
+      : join(directory, "lint", "policy.json");
+    mkdirSync(dirname(config), { recursive: true });
     writeFileSync(
       config,
       JSON.stringify({
@@ -196,7 +244,7 @@ it.each([
       };
       const reports = diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)]);
       expect(reports.sort(), cwd).toEqual(expected);
-      expect(result.status).toBe(1);
+      expect(result.status).toBe(expected.length ? 1 : 0);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });

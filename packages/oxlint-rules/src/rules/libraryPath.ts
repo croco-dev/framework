@@ -77,10 +77,11 @@ function isLibrarySourcePath(relativePath: string | undefined): boolean {
 }
 
 function hasOwnLibraryCollection(directory: string, filename: string): boolean {
-  if (path.basename(directory) === "src") {
+  const relativePath = path.relative(directory, filename);
+  if (path.basename(directory) === "src" || isOutsideWorkspace(relativePath)) {
     return false;
   }
-  const relativeSource = path.relative(directory, filename).replace(/\\/g, "/");
+  const relativeSource = relativePath.replace(/\\/g, "/");
   return (
     existsSync(path.join(directory, "libs")) ||
     (!isLibrarySourcePath(relativeSource) && getLibPathParts(directory, filename) !== null)
@@ -174,10 +175,16 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
     const [sourceDomain, sourcePath] = source;
     const domainDirectory = path.join(ancestor, sourceDomain);
+    // A checkout can sit under libs while keeping its own top-level source outside its libraries.
+    if (existsSync(path.join(domainDirectory, "libs"))) {
+      continue;
+    }
     const sourceLayer = sourcePath.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
     let peerLibrary: boolean | undefined;
     const hasPeer = () => (peerLibrary ??= hasPeerLibrary(ancestor, sourceDomain));
+    let manifestNamesDomain: boolean | undefined;
+    const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
     const namedLayer = DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
     const hasPeerLayer = () =>
       DIRECT_LIBRARY_LAYERS.some(
@@ -198,12 +205,12 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
       !entrypoint &&
-      !(isNamedPackage(domainDirectory) && hasPeer())
+      !hasNamedManifest()
     ) {
       continue;
     }
     // A policy at a domain-shaped path could belong to a checkout under an outer libs directory.
-    if (policyPath === "" && !directLayer && !hasPeer()) {
+    if (policyPath === "" && !directLayer && !hasPeer() && !hasNamedManifest()) {
       continue;
     }
     if (!libraryDirectory) {
@@ -226,7 +233,7 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
       // A cwd or policy inside src/libs cannot distinguish a private collection from a checkout.
       hasPeer() ||
       (namedLayer && hasPeerLayer()) ||
-      isNamedPackage(domainDirectory) ||
+      hasNamedManifest() ||
       DIRECT_LIBRARY_LAYERS.some(
         (layer) => layer !== nestedBranch && existsSync(path.join(enclosingSourceDirectory, layer)),
       )
