@@ -72,7 +72,8 @@ const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"]
 const NPM_PACKAGE_MANIFESTS = ["package.json"] as const;
 type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
-const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
+// Fit the largest decoded file and its bounded projected strings in one cache entry.
+const MAX_CACHED_METADATA_BYTES = 18 * 1024 * 1024;
 const MAX_LIBRARY_COLLECTION_ENTRIES = 512;
 const MAX_CACHED_METADATA_ENTRIES = MAX_LIBRARY_COLLECTION_ENTRIES * 2;
 const MAX_CACHED_LIBRARY_COLLECTIONS = 32;
@@ -969,8 +970,7 @@ function resolveUnmarkedWorkspace(
       !libraryDirectory &&
       otherLibsIndex === 0 &&
       domainDirectory === directory &&
-      hasSourcePolicy &&
-      hasPeer() === false
+      hasSourcePolicy
     ) {
       continue;
     }
@@ -1130,6 +1130,20 @@ function resolveUnmarkedWorkspace(
 
 function hasDefaultOxlintConfig(directory: string): boolean {
   return hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES);
+}
+
+function findInvocationPolicyDirectory(cwd: string): string | undefined {
+  let directory = cwd;
+  while (true) {
+    if (hasDefaultOxlintConfig(directory)) {
+      return directory;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) {
+      return undefined;
+    }
+    directory = parent;
+  }
 }
 
 function hasRegularWorkspaceEntry(directory: string, names: readonly string[]): boolean {
@@ -1385,7 +1399,11 @@ function policyDirectories(selectedPolicy: string | undefined): ReadonlySet<stri
   return directories;
 }
 
-function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: string) {
+function createProjectPolicyLookup(
+  explicitPolicy: string | undefined,
+  cwd: string,
+  invocationPolicyDirectory: string | undefined,
+) {
   let inheritedDirectories: ReadonlySet<string> | undefined;
   return (directory: string): boolean => {
     if (
@@ -1395,7 +1413,9 @@ function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: stri
     ) {
       return true;
     }
-    inheritedDirectories ??= policyDirectories(explicitPolicy ?? defaultPolicyFile(cwd));
+    inheritedDirectories ??= policyDirectories(
+      explicitPolicy ?? (invocationPolicyDirectory && defaultPolicyFile(invocationPolicyDirectory)),
+    );
     return inheritedDirectories.has(directory);
   };
 }
@@ -1622,8 +1642,14 @@ function resolveDeclaredWorkspace(
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
   const explicitPolicy = cliConfigPath ? path.resolve(cwd, cliConfigPath) : undefined;
+  const invocationPolicyDirectory = explicitPolicy ? undefined : findInvocationPolicyDirectory(cwd);
+  const nestedConfigsDisabled = Boolean(explicitPolicy) || disableNestedConfig;
   const explicitConfigDirectory = explicitPolicy && path.dirname(explicitPolicy);
-  const usesProjectPolicy = createProjectPolicyLookup(explicitPolicy, cwd);
+  const usesProjectPolicy = createProjectPolicyLookup(
+    explicitPolicy,
+    cwd,
+    invocationPolicyDirectory,
+  );
   const configDirectory =
     explicitConfigDirectory && !isOutsideWorkspace(path.relative(explicitConfigDirectory, filename))
       ? explicitConfigDirectory
@@ -1669,7 +1695,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     if (
       hasDefaultOxlintConfig(directory) &&
-      (!disableNestedConfig ||
+      (!nestedConfigsDisabled ||
         (!cliConfigPath && !isOutsideWorkspace(path.relative(directory, cwd))) ||
         directory === configDirectory ||
         isNamedPackage(directory) ||
@@ -1701,7 +1727,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   }
   const prefersExplicitPolicy =
     configDirectory &&
-    (disableNestedConfig ||
+    (nestedConfigsDisabled ||
       (discoveredRoot &&
         hasOwnLibraryCollection(configDirectory, filename) &&
         !hasOwnLibraryCollection(discoveredRoot, filename)));
@@ -1732,7 +1758,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       (isNamedPackage(configuredRoot) ||
         ((configuredRoot === configDirectory || hasDefaultOxlintConfig(configuredRoot)) &&
           !hasDefaultOxlintConfig(sourceProject)) ||
-        (disableNestedConfig &&
+        (nestedConfigsDisabled &&
           configDirectory === configuredRoot &&
           (path.dirname(sourceProject) !== configuredRoot ||
             hasDefaultOxlintConfig(configuredRoot) ||
@@ -1742,8 +1768,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     return sourceProject;
   }
-  const inferenceRoot =
-    configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
+  const inferenceRoot = configuredRoot ?? (explicitPolicy ? cwd : invocationPolicyDirectory);
   return inferenceRoot
     ? resolveUnmarkedWorkspace(
         inferenceRoot,

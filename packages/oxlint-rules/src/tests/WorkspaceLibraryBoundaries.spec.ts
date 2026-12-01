@@ -1437,10 +1437,27 @@ it.each([
     checkout: "libs/project",
     source: "otherlibs/orders/src/service/index.ts",
     imported: "../datasource/repository",
-    files: ["package.json", "otherlibs/orders/src/datasource/repository.ts"],
+    files: [
+      "package.json",
+      "otherlibs/orders/src/datasource/repository.ts",
+      "libs/billing/src/index.ts",
+      "../neighbor/package.json",
+      "../neighbor/src/index.ts",
+    ],
     policyPackage: ".",
     nestedCwd: "otherlibs/orders/src",
     ruleNames: [],
+  },
+  {
+    case: "an implicit shared policy above the invocation directory",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    defaultPolicy: true,
+    useInvocationParentPolicy: true,
+    nestedCwd: "../../../lint/scripts",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
     case: "an inherited project policy recognizes deep direct library layers",
@@ -1717,7 +1734,6 @@ it.each([
     ],
     policyPackage: ".",
     policyFilename: "project-policy.json",
-    disabledNested: true,
     nestedCwd: "apps/admin",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
@@ -2537,9 +2553,13 @@ it.each([
       source,
     ]);
     const workingDirectories = [workspace, join(workspace, fixture.nestedCwd)];
+    if (fixture.useInvocationParentPolicy) {
+      mkdirSync(workingDirectories[1], { recursive: true });
+    }
     for (const [index, cwd] of workingDirectories.entries()) {
       const useDefaultPolicy =
-        (fixture.defaultPolicy && cwd === dirname(config)) ||
+        (fixture.defaultPolicy &&
+          (cwd === dirname(config) || (fixture.useInvocationParentPolicy && index === 1))) ||
         (fixture.rootDefaultPolicy && index === 0);
       const selectedConfig = fixture.explicitRootDefaultPolicy
         ? rootDefaultConfig
