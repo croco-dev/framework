@@ -503,6 +503,25 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a locked export beside a Git library keeps ordinary source outside library rules",
+    checkout: "libs/archive",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "package-lock.json",
+      "libs/orders/src/service/index.ts",
+      "libs/payments/src/datasource/repository.ts",
+      "otherlibs/orders/src/datasource/repository.ts",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "archive-policy.json",
+    nestedCwd: "otherlibs/orders/src/service",
+    ruleNames: [],
+  },
+  {
     case: "a locked app export keeps its own scope inside Git",
     checkout: ".",
     source: "apps/admin/libs/orders/src/service/index.ts",
@@ -2080,6 +2099,25 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a declared pnpm member owns its source before a neighboring workspace install",
+    checkout: "libs/archive",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "otherlibs/inventory/package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+      "../peer/package.json",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/peer\n",
+    localWorkspace: "packages:\n  - otherlibs/*\n",
+    policyAtExportRoot: true,
+    nestedCwd: "../..",
+    ruleNames: [],
+  },
+  {
     case: "a declared npm archive keeps its libraries beneath Git library src",
     checkout: "libs/orders/src/example",
     source: "libs/a/src/service/index.ts",
@@ -2913,6 +2951,24 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "a legacy JSON import assertion cannot claim inactive ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/legacy-policy.mjs",
+    legacyJsonImport: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "an incomplete TypeScript extends list cannot claim a Git library",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -3123,6 +3179,19 @@ it.each([
     policyPackage: ".",
     nestedCwd: "libs/orders/src",
     ruleNames: [],
+  },
+  {
+    case: "duplicate workspace metadata includes alias keys",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "fieldName: &packageField packages\npackages: [unused/*]\n*packageField : [libs/archive]\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
   },
   {
     case: "duplicate workspace metadata does not claim an export",
@@ -3438,6 +3507,14 @@ it.each([
       const parent = JSON.stringify(parents[0]);
       const extraParents = fixture.invalidInheritedPolicyEntries ? ", null" : "";
       const attributes = fixture.usesInvalidJsonModule ? ' with { type: "json" }' : "";
+      if (fixture.legacyJsonImport) {
+        const legacyPolicy = resolve(workspace, parents[0]);
+        writeFileSync(join(dirname(legacyPolicy), "legacy-config.json"), "{}\n");
+        writeFileSync(
+          legacyPolicy,
+          'import preset from "./legacy-config.json" assert { type: "json" };\nexport default { extends: [preset] };\n',
+        );
+      }
       if (fixture.usesInvalidJsonModule) {
         writeFileSync(
           resolve(workspace, parents[0]),

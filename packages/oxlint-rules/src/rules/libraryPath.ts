@@ -19,7 +19,7 @@ import JSON5 from "json5";
 import { braceExpand, Minimatch } from "minimatch";
 import picomatch from "picomatch";
 import stripJsonComments from "strip-json-comments";
-import { CST, isScalar, Lexer, parseDocument, visit, YAMLParseError } from "yaml";
+import { CST, isAlias, isScalar, Lexer, parseDocument, visit, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
 import type { BigIntStats } from "node:fs";
 import type * as TypeScript from "typescript";
@@ -286,7 +286,8 @@ function parseYamlMetadata(contents: string): unknown {
     Map(_key, map) {
       const keys = new Set<unknown>();
       for (const { key } of map.items) {
-        const identity = isScalar(key) ? key.value : key;
+        const resolved = isAlias(key) ? key.resolve(document) : key;
+        const identity = isScalar(resolved) ? resolved.value : resolved;
         if (keys.has(identity)) {
           hasAmbiguousKey = true;
           return visit.BREAK;
@@ -1275,8 +1276,16 @@ function hasOwnPackageLock(directory: string): boolean {
   ]);
 }
 
-function hasLockedLibraryScope(directory: string, filename: string): boolean {
-  return hasOwnPackageLock(directory) && getLibPathParts(directory, filename) !== null;
+function hasLockedLibraryScope(
+  directory: string,
+  filename: string,
+  usesProjectPolicy: (directory: string) => boolean,
+): boolean {
+  return (
+    hasOwnPackageLock(directory) &&
+    (getLibPathParts(directory, filename) !== null ||
+      (usesProjectPolicy(directory) && hasLibraryPackage(path.join(directory, "libs")) === true))
+  );
 }
 
 const loadTypeScript = createRequire(import.meta.url);
@@ -1419,6 +1428,7 @@ function readTypeScriptPolicyParents(
     const attributes = statement.attributes?.elements;
     const jsonAttribute = attributes?.[0];
     const isJsonImport =
+      statement.attributes?.token === ts.SyntaxKind.WithKeyword &&
       attributes?.length === 1 &&
       jsonAttribute?.name.text === "type" &&
       ts.isStringLiteral(jsonAttribute.value) &&
@@ -1848,7 +1858,9 @@ function resolveGitWorkspace(
   }
   const library = getLibPathParts(checkoutRoot, sourceProject);
   if (!library) {
-    return hasLockedLibraryScope(sourceProject, filename) ? sourceProject : checkoutRoot;
+    return hasLockedLibraryScope(sourceProject, filename, usesProjectPolicy)
+      ? sourceProject
+      : checkoutRoot;
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
@@ -1983,7 +1995,8 @@ function resolveDeclaredWorkspace(
 
   // The enclosing workspace's actual member takes precedence over private declarations.
   const owner = declarations.findLast(({ directory, declaration }) => {
-    const excludedBy = isNamedPackage(directory) ? findExcludingWorkspace(directory) : undefined;
+    const named = isNamedPackage(directory);
+    const excludedBy = named ? findExcludingWorkspace(directory) : undefined;
     if (excludedBy && isIncludedLibraryLayer(directory, excludedBy)) {
       return false;
     }
@@ -1991,8 +2004,12 @@ function resolveDeclaredWorkspace(
       excludedBy &&
       declaration.packageManager === "pnpm" &&
       !isInsideEstablishedLibrary(excludedBy.directory, directory);
+    const ownsNamedWorkspace =
+      named && (!enclosingRoot || !isInsideEstablishedLibrary(enclosingRoot, directory));
     return (
-      (excludedBy !== undefined || canClaimSource(directory, filename, enclosingRoot)) &&
+      (excludedBy !== undefined ||
+        ownsNamedWorkspace ||
+        canClaimSource(directory, filename, enclosingRoot)) &&
       (hasExcludedRoot || isWorkspaceMember(directory, sourceDirectory, declaration))
     );
   });
@@ -2108,7 +2125,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       sourceProjects.push(directory);
       const ownsProjectBoundary = projectLayout === "project";
       const ownsLockedCollection =
-        ownsProjectBoundary && hasLockedLibraryScope(directory, filename);
+        ownsProjectBoundary && hasLockedLibraryScope(directory, filename, usesProjectPolicy);
       if (
         (!inferredProject || !hasOwnPackageLock(inferredProject)) &&
         (ownsProjectBoundary ||
