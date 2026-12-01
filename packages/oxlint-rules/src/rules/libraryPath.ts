@@ -109,7 +109,10 @@ function isLibrarySourcePath(relativePath: string | undefined): boolean {
 
 function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   const relativePath = path.relative(directory, filename);
-  if (path.basename(directory) === "src" || isOutsideWorkspace(relativePath)) {
+  if (
+    isOutsideWorkspace(relativePath) ||
+    (path.basename(directory) === "src" && !isNamedPackage(directory))
+  ) {
     return false;
   }
   const relativeSource = relativePath.replace(/\\/g, "/");
@@ -329,12 +332,17 @@ const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
 
 function hasBoundedGlobMatching(glob: string): boolean {
   let ambiguousComponents = 0;
+  let hasGroup = false;
   for (const component of glob.split("/")) {
     // Escaped characters and character classes consume at most one character.
     const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "");
-    // Allow bounded glob groups, but leave raw regex groups and repetition out of lint metadata.
-    if (/(?<![!@?])\(|\)[+?]/u.test(operators)) {
-      return false;
+    const group = operators.match(/[()]/gu)?.join("");
+    if (group) {
+      // A finite glob group stays in one component and cannot repeat.
+      if (hasGroup || group !== "()" || !/[!@?]\(/u.test(operators) || /\)[+?]/u.test(operators)) {
+        return false;
+      }
+      hasGroup = true;
     }
     const spans = operators.match(/\*+|\(/gu)?.length ?? 0;
     if (spans > 2) {
@@ -560,7 +568,13 @@ function hasLibraryPackage(
     excludedDomain,
     sourceLayer,
     namedOnly,
-  }: { excludedDomain?: string; sourceLayer?: string; namedOnly?: boolean } = {},
+    includeUnmarked,
+  }: {
+    excludedDomain?: string;
+    sourceLayer?: string;
+    namedOnly?: boolean;
+    includeUnmarked?: boolean;
+  } = {},
 ): boolean {
   try {
     if (!lstatSync(collection).isDirectory()) {
@@ -583,7 +597,8 @@ function hasLibraryPackage(
         return false;
       }
       return (
-        (hasLibraryLayout(library) ||
+        (includeUnmarked ||
+          hasLibraryLayout(library) ||
           Boolean(sourceLayer && existsSync(path.join(library, sourceLayer)))) &&
         !hasWorkspaceMarker(library)
       );
@@ -622,6 +637,7 @@ function resolveUnmarkedWorkspace(
     const nestedLibraryDirectory = path.join(domainDirectory, "libs");
     const [sourceLayer, nestedLayer] = sourcePath.split("/", 2);
     const policyPath = getLibPathParts(parent, directory)?.[1];
+    const isConfiguredCollection = hasSourcePolicy && parent === directory;
     let peerLibrary: boolean | undefined;
     const hasPeer = () =>
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
@@ -659,7 +675,7 @@ function resolveUnmarkedWorkspace(
     const entrypoint = sourcePath !== "" && !sourcePath.includes("/");
     const nestedLayerEvidence =
       DIRECT_LIBRARY_LAYERS.includes(nestedLayer) &&
-      ((hasSourcePolicy && parent === directory) ||
+      (isConfiguredCollection ||
         DIRECT_LIBRARY_LAYERS.some(
           (layer) =>
             layer !== nestedLayer && existsSync(path.join(domainDirectory, sourceLayer, layer)),
@@ -675,7 +691,11 @@ function resolveUnmarkedWorkspace(
       !hasLayerManifest() &&
       !(
         sourcePath.includes("/") &&
-        hasLibraryPackage(ancestor, { excludedDomain: sourceDomain, sourceLayer })
+        hasLibraryPackage(ancestor, {
+          excludedDomain: sourceDomain,
+          sourceLayer,
+          includeUnmarked: isConfiguredCollection,
+        })
       )
     ) {
       continue;
@@ -784,14 +804,15 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
   const [layer] = nestedPath.split("/", 1);
   return (
     isNamedPackage(enclosingDomain) ||
+    (hasLibraryLayout(enclosingDomain) &&
+      hasLibraryPackage(path.dirname(enclosingDomain), {
+        excludedDomain: path.basename(enclosingDomain),
+      })) ||
     (DIRECT_LIBRARY_LAYERS.includes(layer) &&
       isNamedPackage(path.join(enclosingDomain, layer)) &&
-      (DIRECT_LIBRARY_LAYERS.some(
+      DIRECT_LIBRARY_LAYERS.some(
         (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
-      ) ||
-        hasLibraryPackage(path.dirname(enclosingDomain), {
-          excludedDomain: path.basename(enclosingDomain),
-        })))
+      ))
   );
 }
 
@@ -864,7 +885,7 @@ function resolveDeclaredWorkspace(
     }
     return (
       getLibPathParts(directory, filename) !== null ||
-      (!enclosingLibrary && isNamedPackage(directory)) ||
+      (isNamedPackage(directory) && canClaimSource(directory, filename, enclosingRoot)) ||
       (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>
@@ -965,24 +986,21 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
-  if (inferredProject) {
+  const sourceProject = configuredRoot
+    ? inferredProject
+    : sourceProjects.findLast(
+        (project) =>
+          hasOwnLibraryCollection(project, filename) && isSeparateSourceProject(project, filename),
+      );
+  if (sourceProject) {
     if (
       configuredRoot &&
-      !isOutsideWorkspace(path.relative(configuredRoot, inferredProject)) &&
-      !isWithinLibraryTree(configuredRoot, inferredProject) &&
+      !isOutsideWorkspace(path.relative(configuredRoot, sourceProject)) &&
+      !isWithinLibraryTree(configuredRoot, sourceProject) &&
       isNamedPackage(configuredRoot)
     ) {
       return configuredRoot;
     }
-    return inferredProject;
-  }
-  const [sourceProject] = sourceProjects;
-  if (
-    !configuredRoot &&
-    sourceProjects.length === 1 &&
-    hasOwnLibraryCollection(sourceProject, filename) &&
-    isSeparateSourceProject(sourceProject, filename)
-  ) {
     return sourceProject;
   }
   const inferenceRoot =
