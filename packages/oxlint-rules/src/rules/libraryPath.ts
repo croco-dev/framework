@@ -1351,14 +1351,19 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return [];
   }
-  // A spread or computed write may replace an earlier literal extends property.
+  const mayWriteExtends = (property: TypeScript.ObjectLiteralElementLike): boolean =>
+    ts.isSpreadAssignment(property) ||
+    ts.isComputedPropertyName(property.name) ||
+    ((ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === "extends");
+  // Keep earlier extends when a later literal spread only writes unrelated keys.
   const parents = config.properties.findLast((property) => {
-    if (ts.isSpreadAssignment(property) || ts.isComputedPropertyName(property.name)) {
-      return true;
+    if (!ts.isSpreadAssignment(property)) {
+      return mayWriteExtends(property);
     }
+    const spread = unwrap(property.expression);
     return (
-      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === "extends"
+      !spread || !ts.isObjectLiteralExpression(spread) || spread.properties.some(mayWriteExtends)
     );
   });
   if (!parents || !ts.isPropertyAssignment(parents) || ts.isComputedPropertyName(parents.name)) {
@@ -1636,21 +1641,31 @@ function resolveDeclaredWorkspace(
   usesProjectPolicy: (directory: string) => boolean,
 ): string | undefined {
   const sourceDirectory = path.dirname(filename);
+  const findExcludingWorkspace = (directory: string, index: number) =>
+    declarations.find(
+      ({ directory: outer, declaration }, outerIndex) =>
+        outerIndex > index && workspacePathMembership(outer, directory, declaration) === false,
+    );
+  // An explicitly excluded pnpm root with its own lock owns its entire source tree.
+  const lockedRoot = declarations.find(
+    ({ directory, declaration }, index) =>
+      declaration.packageManager === "pnpm" &&
+      hasRegularWorkspaceEntry(directory, ["pnpm-lock.yaml"]) &&
+      findExcludingWorkspace(directory, index) !== undefined,
+  );
+  if (lockedRoot) {
+    return lockedRoot.directory;
+  }
+
   // The enclosing workspace's actual member takes precedence over private declarations.
   const owner = declarations.findLast(({ directory, declaration }, index) => {
     const excludedBy = isNamedPackage(directory)
-      ? declarations
-          .slice(index + 1)
-          .find(
-            ({ directory: outer, declaration: enclosing }) =>
-              workspacePathMembership(outer, directory, enclosing) === false,
-          )
+      ? findExcludingWorkspace(directory, index)
       : undefined;
     const hasExcludedRoot =
       excludedBy &&
       declaration.packageManager === "pnpm" &&
-      (!isInsideEstablishedLibrary(excludedBy.directory, directory) ||
-        hasLockedLibraryScope(directory, filename));
+      !isInsideEstablishedLibrary(excludedBy.directory, directory);
     return (
       (excludedBy !== undefined || canClaimSource(directory, filename, enclosingRoot)) &&
       (hasExcludedRoot || isWorkspaceMember(directory, sourceDirectory, declaration))

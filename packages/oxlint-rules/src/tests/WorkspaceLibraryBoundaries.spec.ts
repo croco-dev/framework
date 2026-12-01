@@ -1844,6 +1844,44 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "an excluded locked workspace with no root manifest owns its libraries",
+    checkout: "libs/orders/src/demo",
+    source: "libs/inventory/src/service/index.ts",
+    imported: "../../../billing/src/datasource/repository",
+    files: [
+      "pnpm-lock.yaml",
+      "../../package.json",
+      "packages/api/package.json",
+      "libs/billing/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/src/demo'\n  - '!libs/orders/src/demo/**'\n",
+    localWorkspace: "packages:\n  - packages/*\n",
+    policyPackage: ".",
+    nestedCwd: "libs/inventory/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an excluded locked project keeps ordinary source outside library rules",
+    checkout: "libs/orders/src/demo",
+    source: "otherlibs/inventory/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "pnpm-lock.yaml",
+      "../../package.json",
+      "otherlibs/inventory/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/src/demo'\n  - '!libs/orders/src/demo/**'\n",
+    localWorkspace: "packages: []\n",
+    policyPackage: ".",
+    nestedCwd: "otherlibs/inventory/src/service",
+    ruleNames: [],
+  },
+  {
     case: "a Git library with one named layer and an unpackaged datasource layer",
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
@@ -2854,7 +2892,7 @@ it.each([
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
           : fixture.spreadsInheritedPolicies
-            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], settings: { inheritedPolicy: true } };\n"
+            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
             : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
