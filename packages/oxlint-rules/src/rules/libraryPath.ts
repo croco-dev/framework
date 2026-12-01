@@ -69,6 +69,7 @@ const LIBRARY_LAYOUT_MARKERS = [
   "index.cjs",
 ];
 const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"] as const;
+const NPM_PACKAGE_MANIFESTS = ["package.json"] as const;
 type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
@@ -403,7 +404,7 @@ type WorkspaceDeclaration =
 const npmWorkspaceDeclarations = new WeakMap<object, WorkspaceDeclaration | null>();
 
 function readNpmWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
-  const manifest = readPackageManifest(directory);
+  const manifest = readPackageManifest(directory, NPM_PACKAGE_MANIFESTS);
   if (!manifest) {
     return undefined;
   }
@@ -730,7 +731,7 @@ function isWorkspaceMember(
   declaration: WorkspaceDeclaration,
 ): boolean {
   const manifestNames: readonly PackageManifestName[] =
-    declaration.packageManager === "pnpm" ? PNPM_PACKAGE_MANIFESTS : ["package.json"];
+    declaration.packageManager === "pnpm" ? PNPM_PACKAGE_MANIFESTS : NPM_PACKAGE_MANIFESTS;
   for (let directory = project; directory !== root; directory = path.dirname(directory)) {
     if (!readPackageManifest(directory, manifestNames)) {
       continue;
@@ -762,7 +763,7 @@ function hasWorkspaceMarker(directory: string): boolean {
     : undefined;
   return (
     pnpmMarker?.workspace ??
-    readPackageManifest(directory, PNPM_PACKAGE_MANIFESTS, true)?.workspace ??
+    readPackageManifest(directory, NPM_PACKAGE_MANIFESTS, true)?.workspace ??
     false
   );
 }
@@ -932,6 +933,7 @@ function resolveUnmarkedWorkspace(
       sourceLayer === "src" &&
       nestedLayer === "src" &&
       !hasNamedManifest() &&
+      !hasPeer() &&
       !hasSiblingLibraryLayer(path.join(domainDirectory, "src"), "src")
     ) {
       continue;
@@ -1066,7 +1068,11 @@ function resolveUnmarkedWorkspace(
   if (!libraryDirectory) {
     return path.dirname(filename);
   }
-  if (libraryDirectory === directory && hasOwnLibraryCollection(directory, filename)) {
+  if (
+    libraryDirectory === directory &&
+    (getLibPathParts(directory, filename) ||
+      (hasSourcePolicy && hasOwnLibraryCollection(directory, filename)))
+  ) {
     return directory;
   }
 
@@ -1162,6 +1168,12 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     return expression;
   };
   const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest);
+  const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
+    const value = unwrap(expression);
+    return value && ts.isIdentifier(value)
+      ? unwrap(readUnaliasedPolicyConstant(ts, source, value))
+      : value;
+  };
   const bindings = new Map<string, string>();
   let defineConfig: string | undefined;
   for (const statement of source.statements) {
@@ -1195,10 +1207,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       }
     }
   }
-  let config = unwrap(source.statements.find(ts.isExportAssignment)?.expression);
-  if (config && ts.isIdentifier(config)) {
-    config = unwrap(readUnaliasedPolicyConstant(ts, source, config));
-  }
+  let config = unwrapConstant(source.statements.find(ts.isExportAssignment)?.expression);
   if (
     config &&
     ts.isCallExpression(config) &&
@@ -1206,7 +1215,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     config.expression.text === defineConfig &&
     config.arguments.length === 1
   ) {
-    config = unwrap(config.arguments[0]);
+    config = unwrapConstant(config.arguments[0]);
   }
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return [];
@@ -1224,7 +1233,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   if (!parents || !ts.isPropertyAssignment(parents) || ts.isComputedPropertyName(parents.name)) {
     return [];
   }
-  const list = unwrap(parents.initializer);
+  const list = unwrapConstant(parents.initializer);
   if (!list || !ts.isArrayLiteralExpression(list)) {
     return [];
   }
@@ -1477,7 +1486,7 @@ function resolveDeclaredWorkspace(
     return (
       getLibPathParts(directory, filename) !== null ||
       manifest?.named ||
-      (manifest !== undefined && hasOwnPackageLock(directory)) ||
+      hasOwnPackageLock(directory) ||
       (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>

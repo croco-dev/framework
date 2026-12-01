@@ -1371,6 +1371,25 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a second src folder inside a configured library",
+    checkout: "project",
+    source: "libs/orders/src/src/service/index.ts",
+    imported: "../../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "a library named libs next to the source domain",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts", "libs/libs/src/index.ts"],
+    nestedCwd: "libs",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "ordinary otherlibs layers beneath a shared ancestor policy",
     checkout: "libs/worktrees/project",
     source: "otherlibs/orders/service/index.ts",
@@ -1808,6 +1827,17 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a locked pnpm workspace without a root package manifest",
+    checkout: "libs/project",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["pnpm-lock.yaml", "apps/admin/package.json", "src/datasource/repository.ts"],
+    localWorkspace: "packages:\n  - apps/*\n",
+    policyAtExportRoot: true,
+    nestedCwd: "../..",
+    ruleNames: [],
+  },
+  {
     case: "an ignored policy in a real Git library cannot claim an app collection",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -2089,6 +2119,22 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "workspaces in a YAML package manifest are not an npm workspace marker",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/package-lock.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    yamlPackageWorkspaces: "libs/payments/package.yaml",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2209,6 +2255,12 @@ it.each([
     if (fixture.projectGit) {
       mkdirSync(join(workspace, ".git"));
     }
+    if (fixture.yamlPackageWorkspaces) {
+      writeFileSync(
+        join(workspace, fixture.yamlPackageWorkspaces),
+        "name: payments\nworkspaces:\n  - packages/*\n",
+      );
+    }
     if (fixture.nestedWorkspace) {
       const nestedRoot = fixture.nestedWorkspaceRoot
         ? join(workspace, fixture.nestedWorkspaceRoot)
@@ -2302,7 +2354,7 @@ it.each([
       writeFileSync(
         rootConfig,
         usesTypeScriptPolicy
-          ? `import inherited from ${JSON.stringify(config)};\nconst policy = { extends: [inherited] };\nexport default policy;\n`
+          ? `import inherited from ${JSON.stringify(config)};\nconst parents = [inherited];\nconst policy = { extends: parents };\nexport default policy;\n`
           : JSON.stringify({ extends: [config] }),
       );
     }
