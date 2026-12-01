@@ -8,6 +8,7 @@ import {
   RuntimeContainer as Container,
   ServiceNotFoundError,
 } from "@croco/framework-context";
+import { compareStrings } from "../../../tooling/compareStrings.mjs";
 import { detectCircularDependency } from "./CircularDependencyDetector";
 import { ModuleContext } from "./ModuleContext";
 import { getModuleTokenLabel } from "./moduleTokenLabels";
@@ -928,7 +929,7 @@ function createModuleGraphManifestInState(
     status: diagnostics.length === 0 ? "ready" : "failed",
     modules: modules
       .map(createModuleGraphModule)
-      .sort((left, right) => left.name.localeCompare(right.name)),
+      .sort((left, right) => compareStrings(left.name, right.name)),
     diagnostics,
   };
 }
@@ -1073,13 +1074,13 @@ function createModuleGraphDiagnostics(
   }
 
   return diagnostics.sort((left, right) => {
-    const codeOrder = left.code.localeCompare(right.code);
+    const codeOrder = compareStrings(left.code, right.code);
     if (codeOrder !== 0) {
       return codeOrder;
     }
 
-    const moduleOrder = left.moduleName.localeCompare(right.moduleName);
-    return moduleOrder === 0 ? (left.token ?? "").localeCompare(right.token ?? "") : moduleOrder;
+    const moduleOrder = compareStrings(left.moduleName, right.moduleName);
+    return moduleOrder === 0 ? compareStrings(left.token ?? "", right.token ?? "") : moduleOrder;
   });
 }
 
@@ -1088,7 +1089,7 @@ function createModuleGraphModule(module: ModuleOptions): ModuleGraphModule {
     name: module.name,
     imports: (module.imports?.map((importedModule) => importedModule.name) ?? []).sort(),
     providers: (module.providers?.map(createModuleGraphProvider) ?? []).sort((left, right) =>
-      left.token.localeCompare(right.token),
+      compareStrings(left.token, right.token),
     ),
     exports: (module.exports?.map(getModuleTokenLabel) ?? []).sort(),
     controllers: (module.controllers?.map(getModuleTokenLabel) ?? []).sort(),
@@ -1316,16 +1317,17 @@ function getProviderOwnershipConflicts(
       return sortedOwners.length > 1 ? [{ token, owners: sortedOwners }] : [];
     })
     .sort((left, right) => {
-      const tokenOrder = getModuleTokenLabel(left.token).localeCompare(
+      const tokenOrder = compareStrings(
+        getModuleTokenLabel(left.token),
         getModuleTokenLabel(right.token),
       );
       if (tokenOrder !== 0) {
         return tokenOrder;
       }
 
-      const ownerOrder = (left.owners[0] ?? "").localeCompare(right.owners[0] ?? "");
+      const ownerOrder = compareStrings(left.owners[0] ?? "", right.owners[0] ?? "");
       return ownerOrder === 0
-        ? left.owners.join("\u0000").localeCompare(right.owners.join("\u0000"))
+        ? compareStrings(left.owners.join("\u0000"), right.owners.join("\u0000"))
         : ownerOrder;
     });
 }
@@ -1461,7 +1463,7 @@ function getApplicationReplacementDependencies(
     }
   }
 
-  return [...dependencies.values()].sort((left, right) => left.name.localeCompare(right.name));
+  return [...dependencies.values()].sort((left, right) => compareStrings(left.name, right.name));
 }
 
 function getApplicationReplacementDependenciesInState(
@@ -1521,8 +1523,8 @@ function getContributionIdentityConflicts(
     .map((entry) => ({ ...entry, owners: [...entry.owners].sort() }))
     .sort((left, right) =>
       left.kind === right.kind
-        ? left.id.localeCompare(right.id)
-        : left.kind.localeCompare(right.kind),
+        ? compareStrings(left.id, right.id)
+        : compareStrings(left.kind, right.kind),
     );
 }
 
@@ -1557,9 +1559,9 @@ function compareContributionMetadata(
   right: { readonly id: string; readonly kind: string; readonly order: number },
 ): number {
   return (
-    left.kind.localeCompare(right.kind) ||
+    compareStrings(left.kind, right.kind) ||
     left.order - right.order ||
-    left.id.localeCompare(right.id)
+    compareStrings(left.id, right.id)
   );
 }
 
@@ -1582,8 +1584,8 @@ function getResolvedContributions<T, TKind extends string>(
     .sort(
       (left, right) =>
         left.order - right.order ||
-        left.id.localeCompare(right.id) ||
-        left.moduleName.localeCompare(right.moduleName),
+        compareStrings(left.id, right.id) ||
+        compareStrings(left.moduleName, right.moduleName),
     );
 }
 

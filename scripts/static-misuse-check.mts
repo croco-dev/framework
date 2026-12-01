@@ -316,12 +316,13 @@ const deterministicPackageNames = new Set([
   "framework-routes",
   "esbuild-plugin",
   "admin-generated",
+  "framework-module",
 ]);
 
 const deterministicLocaleCompareRule: StaticMisuseRule = {
   id: "deterministic-locale-compare",
   code: "CROCO_STATIC_DETERMINISTIC_LOCALE_COMPARE",
-  title: "Generated artifacts must not depend on the default locale",
+  title: "Deterministic ordering must not depend on the default locale",
   targetDir: ".",
   sourceDirs: [
     "scripts",
@@ -329,7 +330,7 @@ const deterministicLocaleCompareRule: StaticMisuseRule = {
     ...[...deterministicPackageNames].map((name) => `packages/${name}/src`),
   ],
   description:
-    "Generation, contract, and drift-check sources must use locale-independent ordering so artifacts are identical across environments.",
+    "Generation, contract, drift-check, and application composition sources must use locale-independent ordering so artifacts and contribution order are identical across environments.",
   limitation:
     "This syntax-aware rule detects direct localeCompare calls, including literal computed properties and optional calls, with an omitted or explicitly undefined locale. Aliased methods and dynamic property names are not resolved.",
   recovery:

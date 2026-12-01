@@ -366,6 +366,44 @@ describe("plugin composition", () => {
     await runtime.dispose();
   });
 
+  it("orders contribution IDs and manifest modules by code unit", async () => {
+    const runtime = createApplicationRuntime(
+      defineCrocoApplication({
+        imports: [
+          defineCrocoModule({
+            name: "ctx",
+            contributions: [
+              { kind: "example", id: "csrf-protection", value: "protection" },
+              { kind: "example", id: "zz-priority", order: -1, value: "priority" },
+              { kind: "example", id: "Z-extra", value: "extra" },
+            ],
+          }),
+          defineCrocoModule({
+            name: "csrf",
+            contributions: [{ kind: "example", id: "ctx-logger", value: "context" }],
+          }),
+        ],
+      }),
+    );
+    await runtime.initialize();
+    try {
+      const expectedIds = ["zz-priority", "Z-extra", "csrf-protection", "ctx-logger"];
+      const manifest = runtime.createGraphManifest();
+      expect.soft(manifest.moduleGraph.modules.map(({ name }) => name)).toEqual(["csrf", "ctx"]);
+      expect
+        .soft(
+          manifest.moduleGraph.modules
+            .find(({ name }) => name === "ctx")
+            ?.contributions.map(({ id }) => id),
+        )
+        .toEqual(["zz-priority", "Z-extra", "csrf-protection"]);
+      expect.soft(manifest.contributions.map(({ id }) => id)).toEqual(expectedIds);
+      expect(runtime.getContributions("example").map(({ id }) => id)).toEqual(expectedIds);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("orders multi-contributions deterministically and rejects duplicate identities", async () => {
     const first = defineCrocoModule({
       name: "first-contributor",

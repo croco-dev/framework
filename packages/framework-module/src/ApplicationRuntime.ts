@@ -7,6 +7,7 @@ import {
   type GeneratedModuleProviderDeclaration,
   type TokenIdentifier,
 } from "@croco/framework-context";
+import { compareStrings } from "../../../tooling/compareStrings.mjs";
 import {
   createModuleGraphManifest,
   createModuleRuntimeForContainer,
@@ -295,7 +296,7 @@ export class ApplicationRuntime implements AsyncDisposable {
         moduleGraph,
         dependencyGraph,
         applicationName: this.applicationName,
-        plugins: [...this.plugins].sort((left, right) => left.name.localeCompare(right.name)),
+        plugins: [...this.plugins].sort((left, right) => compareStrings(left.name, right.name)),
         contributions: moduleGraph.modules
           .flatMap((module) =>
             module.contributions.map((contribution) => ({
@@ -305,17 +306,17 @@ export class ApplicationRuntime implements AsyncDisposable {
           )
           .sort(
             (left, right) =>
-              left.kind.localeCompare(right.kind) ||
+              compareStrings(left.kind, right.kind) ||
               left.order - right.order ||
-              left.id.localeCompare(right.id) ||
-              left.moduleName.localeCompare(right.moduleName),
+              compareStrings(left.id, right.id) ||
+              compareStrings(left.moduleName, right.moduleName),
           ),
         providerReplacements: this.providerReplacements
           .map((replacement) => ({
             token: getModuleTokenLabel(replacement.provider.provide),
             replaces: [...replacement.replaces].sort(),
           }))
-          .sort((left, right) => left.token.localeCompare(right.token)),
+          .sort((left, right) => compareStrings(left.token, right.token)),
       };
       return manifest;
     });
@@ -670,7 +671,7 @@ function assertUniqueSinglePluginCapabilities(plugins: readonly CrocoPluginMetad
 
   const conflict = [...ownersByCapability.entries()]
     .filter(([, owners]) => owners.length > 1)
-    .sort(([left], [right]) => left.localeCompare(right))[0];
+    .sort(([left], [right]) => compareStrings(left, right))[0];
   if (!conflict) {
     return;
   }
