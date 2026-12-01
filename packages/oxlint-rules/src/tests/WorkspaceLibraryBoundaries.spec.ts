@@ -10,7 +10,18 @@ const oxlintPath = fileURLToPath(
   new URL("../../../../node_modules/oxlint/bin/oxlint", import.meta.url),
 );
 
-it.each([
+type BoundaryCase = [
+  checkout: string,
+  invocation: "root" | "inside" | "outside" | "policy",
+  configName: string,
+  inlineConfig?: string,
+  additionalConfig?: string,
+  disableNestedConfig?: boolean,
+  hasGit?: boolean,
+  layout?: string,
+];
+
+it.each<BoundaryCase>([
   ["project", "root", ".oxlintrc.json"],
   ["libs/worktrees/service/project", "root", ".oxlintrc.json"],
   ["libs/worktrees/service/project", "inside", ".oxlintrc.json"],
@@ -320,7 +331,69 @@ it.each([
     false,
     "external-sibling-policy",
   ],
-] as const)(
+  [
+    "project",
+    "root",
+    ".oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "private-inherited-policy",
+  ],
+  [
+    "libs/project",
+    "outside",
+    ".oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "private-root-policy",
+  ],
+  [
+    "libs/project",
+    "root",
+    ".oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "private-root-policy",
+  ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    ".oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "external-deep-default",
+  ],
+  [
+    "libs/worktrees/project",
+    "inside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-deep-sibling",
+  ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    ".oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "external-default-non-library",
+  ],
+  ["libs/project", "root", ".oxlintrc.json", undefined, undefined, false, false, "top-level-src"],
+  ["project", "root", ".oxlintrc.json", undefined, undefined, false, false, "top-level-src"],
+])(
   "checks %s from %s with %s (case %#)",
   (
     checkout,
@@ -335,15 +408,15 @@ it.each([
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const configRoot =
-      layout === "external-sibling-policy"
+      layout === "external-sibling-policy" || layout === "external-deep-sibling"
         ? join(directory, "lint")
         : layout?.startsWith("external-")
           ? directory
           : workspace;
     const config = join(configRoot, configName);
     const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
-    const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
-    const isDeepDirectLayer = layout === "external-deep-layer";
+    const isPrivatePolicy = layout?.startsWith("private-");
+    const isDeepDirectLayer = layout?.startsWith("external-deep-");
     const isDirectLayer =
       layout === "direct-layer" ||
       layout === "direct-layer-policy" ||
@@ -351,7 +424,7 @@ it.each([
       isDeepDirectLayer;
     const orders = isNestedApp
       ? "apps/admin/libs/orders"
-      : layout === "external-direct-collection"
+      : layout === "external-direct-collection" || layout === "private-root-policy"
         ? "libs/orders"
         : "templates/addon/libs/orders";
     const hasInnerLibs =
@@ -360,14 +433,20 @@ it.each([
       layout === "non-library" ||
       layout === "root-named-libs" ||
       layout === "external-non-library" ||
-      layout === "external-otherlibs";
+      layout === "external-default-non-library" ||
+      layout === "external-otherlibs" ||
+      layout === "top-level-src";
     const isLayerFirst = layout === "layer-first" || layout === "layer-first-inner";
     const appSource =
-      layout === "root-named-libs" || layout === "external-non-library"
+      layout === "root-named-libs" ||
+      layout === "external-non-library" ||
+      layout === "external-default-non-library"
         ? "apps/api/src"
         : layout === "external-otherlibs"
           ? "otherlibs/orders/src"
-          : "apps";
+          : layout === "top-level-src"
+            ? "src"
+            : "apps";
     const source = isNonLibrary
       ? appSource
       : isDirectLayer
@@ -413,10 +492,14 @@ it.each([
       if (layout === "pnpm-workspace") {
         writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages: []\n");
       }
-      if (layout === "root-named-libs") {
-        const datasource = join(workspace, "libs/orders/src/datasource/repository.ts");
-        mkdirSync(dirname(datasource), { recursive: true });
-        writeFileSync(datasource, "export {};\n");
+      const targets = [[service, datasourceImport]];
+      if (!isNonLibrary) {
+        targets.push([ui, paymentImport]);
+      }
+      for (const [source, target] of targets) {
+        const modulePath = resolve(workspace, dirname(source), `${target}.ts`);
+        mkdirSync(dirname(modulePath), { recursive: true });
+        writeFileSync(modulePath, "export {};\n");
       }
       const policy = JSON.stringify({
         categories: { correctness: "off" },
@@ -462,10 +545,12 @@ it.each([
       const configArgs = inlineConfig
         ? [`${inlineConfig}${selectedConfig}`]
         : ["-c", selectedConfig];
+      const useSharedDefault =
+        layout === "external-deep-default" || layout === "external-default-non-library";
       const args =
         invocation === "root" && layout !== "external-sibling-policy"
           ? [ui, service]
-          : layout === "native-policy"
+          : layout === "native-policy" || useSharedDefault
             ? [join(workspace, ui), join(workspace, service)]
             : [...configArgs, "-A=correctness", join(workspace, ui), join(workspace, service)];
       const flags = disableNestedConfig ? ["--disable-nested-config"] : [];

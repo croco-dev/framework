@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
@@ -37,6 +37,7 @@ const DIRECT_LIBRARY_LAYERS: readonly string[] = [
   "datasource",
   "ui",
 ];
+const LIBRARY_SOURCE_DIRECTORIES = ["src", ...DIRECT_LIBRARY_LAYERS];
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -74,11 +75,26 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   );
 }
 
-function resolveUnmarkedWorkspace(
-  directory: string,
-  filename: string,
-  hasDiscoveredProjectPolicy: boolean,
-): string {
+function hasPeerLibrary(collection: string, domain: string): boolean {
+  try {
+    return readdirSync(collection, { withFileTypes: true }).some(
+      (entry) =>
+        entry.isDirectory() &&
+        entry.name !== domain &&
+        LIBRARY_SOURCE_DIRECTORIES.some((source) =>
+          existsSync(path.join(collection, entry.name, source)),
+        ),
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM" || code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function resolveUnmarkedWorkspace(directory: string, filename: string): string {
   let libraryDirectory: string | undefined;
   // A shared config can sit above the source tree and a nested config can sit inside it.
   for (
@@ -91,40 +107,43 @@ function resolveUnmarkedWorkspace(
     }
 
     const parent = path.dirname(ancestor);
-    const [sourceDomain, sourcePath] = getLibPathParts(parent, filename) ?? [];
-    const sourceLayer = sourcePath?.split("/", 1)[0];
+    const source = getLibPathParts(parent, filename);
+    if (!source) {
+      continue;
+    }
+    const [sourceDomain, sourcePath] = source;
+    const sourceLayer = sourcePath.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
-    const sharedDirectLayer =
-      !hasDiscoveredProjectPolicy &&
-      !isOutsideWorkspace(path.relative(directory, ancestor)) &&
-      (/^[^/]+\/[^/]+$/.test(sourcePath ?? "") ||
-        (sourceDomain !== undefined &&
-          DIRECT_LIBRARY_LAYERS.some(
-            (layer) =>
-              layer !== sourceLayer && existsSync(path.join(ancestor, sourceDomain, layer)),
-          )));
+    const shallowDirectLayer =
+      !isOutsideWorkspace(path.relative(directory, ancestor)) && /^[^/]+\/[^/]+$/.test(sourcePath);
     const directLayer =
-      sourceLayer !== undefined &&
-      (policyPath === "" || policyPath === sourceLayer || sharedDirectLayer) &&
-      DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
+      DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+      (policyPath === "" ||
+        policyPath === sourceLayer ||
+        shallowDirectLayer ||
+        DIRECT_LIBRARY_LAYERS.some(
+          (layer) => layer !== sourceLayer && existsSync(path.join(ancestor, sourceDomain, layer)),
+        ));
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
       continue;
     }
+    // A policy at a domain-shaped path could belong to a checkout under an outer libs directory.
+    if (policyPath === "" && !directLayer && !hasPeerLibrary(ancestor, sourceDomain)) {
+      continue;
+    }
     const nestedCollection = libraryDirectory && getLibPathParts(parent, libraryDirectory)?.[1];
-    const policyIdentifiesCollection =
-      policyPath !== undefined || (hasDiscoveredProjectPolicy && parent === directory);
     if (
       !libraryDirectory ||
-      (policyIdentifiesCollection &&
-        nestedCollection &&
-        /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection))
+      (nestedCollection &&
+        /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection) &&
+        (policyPath !== undefined || hasPeerLibrary(ancestor, sourceDomain)))
     ) {
       libraryDirectory = ancestor;
     }
   }
 
   if (!libraryDirectory) {
-    return hasDiscoveredProjectPolicy ? directory : path.dirname(filename);
+    return path.dirname(filename);
   }
 
   const inferredRoot = path.dirname(libraryDirectory);
@@ -179,13 +198,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
-  const hasDiscoveredProjectPolicy =
-    explicitOwnsLibraries === true ||
-    (configuredRoot === discoveredRoot && configuredRoot !== configDirectory);
   const inferenceRoot = configuredRoot ?? (cliConfigPath ? cwd : undefined);
-  return inferenceRoot
-    ? resolveUnmarkedWorkspace(inferenceRoot, filename, hasDiscoveredProjectPolicy)
-    : cwd;
+  return inferenceRoot ? resolveUnmarkedWorkspace(inferenceRoot, filename) : cwd;
 }
 
 export function getLibPathParts(
