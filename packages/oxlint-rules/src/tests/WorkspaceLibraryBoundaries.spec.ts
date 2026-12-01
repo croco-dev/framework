@@ -23,6 +23,16 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a linked default policy retains the checkout library boundary",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    linkedDefaultPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "library root entrypoint",
     checkout: "libs/project",
     source: "libs/orders/index.ts",
@@ -2883,6 +2893,28 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   })),
   {
+    case: "an inactive default cannot hide an indexed peer library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/adapters/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/package-lock.json",
+      "libs/payments/package.json",
+      "libs/payments/index.ts",
+      "libs/payments/libs/format/src/index.ts",
+      "libs/payments/.oxlintrc.json",
+      "libs/payments/adapters/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    noDefaultPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "a file named libs is not a separate library collection",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -3098,6 +3130,9 @@ it.each([
       usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
     );
     writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
+    if (fixture.linkedDefaultPolicy) {
+      symlinkSync(config, rootDefaultConfig, "file");
+    }
     if (fixture.inactiveDefaultOwnPolicy) {
       writeFileSync(rootDefaultConfig, policy);
     }
@@ -3190,6 +3225,7 @@ it.each([
     }
     for (const [index, cwd] of workingDirectories.entries()) {
       const useDefaultPolicy =
+        fixture.linkedDefaultPolicy ||
         (fixture.defaultPolicy &&
           (cwd === dirname(config) || (fixture.useInvocationParentPolicy && index === 1))) ||
         (fixture.rootDefaultPolicy && index === 0);

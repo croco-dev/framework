@@ -9,6 +9,7 @@ import {
   opendirSync,
   readSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -59,8 +60,7 @@ const DIRECT_LIBRARY_LAYERS: readonly string[] = [
   "ui",
 ];
 const LIBRARY_LAYOUT_DIRECTORIES = ["src", ...DIRECT_LIBRARY_LAYERS];
-const LIBRARY_LAYOUT_FILES = [
-  "package.json",
+const LIBRARY_ENTRYPOINTS = [
   "index.ts",
   "index.tsx",
   "index.mts",
@@ -779,10 +779,16 @@ function hasLibraryLayoutDirectory(directory: string, name: string): boolean {
   );
 }
 
+function hasLibrarySourceLayout(directory: string): boolean {
+  return (
+    hasRegularWorkspaceEntry(directory, LIBRARY_ENTRYPOINTS) ||
+    LIBRARY_LAYOUT_DIRECTORIES.some((name) => hasLibraryLayoutDirectory(directory, name))
+  );
+}
+
 function hasLibraryLayout(directory: string): boolean {
   return (
-    hasRegularWorkspaceEntry(directory, LIBRARY_LAYOUT_FILES) ||
-    LIBRARY_LAYOUT_DIRECTORIES.some((name) => hasLibraryLayoutDirectory(directory, name))
+    hasRegularWorkspaceEntry(directory, NPM_PACKAGE_MANIFESTS) || hasLibrarySourceLayout(directory)
   );
 }
 
@@ -913,7 +919,7 @@ function hasLibraryPackage(
         hasDirectory(path.join(library, "libs")) &&
         hasDefaultOxlintConfig(library) &&
         isNamedPackage(library) &&
-        !LIBRARY_LAYOUT_DIRECTORIES.some((name) => hasLibraryLayoutDirectory(library, name))
+        !hasLibrarySourceLayout(library)
       ) {
         return false;
       }
@@ -1200,7 +1206,8 @@ function hasDefaultOxlintConfig(directory: string): boolean {
 function findInvocationPolicyDirectory(cwd: string): string | undefined {
   let directory = cwd;
   while (true) {
-    if (hasDefaultOxlintConfig(directory)) {
+    // Oxlint follows config links while discovering the invocation's policy.
+    if (hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES, statSync)) {
       return directory;
     }
     const parent = path.dirname(directory);
@@ -1211,10 +1218,14 @@ function findInvocationPolicyDirectory(cwd: string): string | undefined {
   }
 }
 
-function hasRegularWorkspaceEntry(directory: string, names: readonly string[]): boolean {
+function hasRegularWorkspaceEntry(
+  directory: string,
+  names: readonly string[],
+  readStats = lstatSync,
+): boolean {
   return names.some((name) => {
     try {
-      return lstatSync(path.join(directory, name), { throwIfNoEntry: false })?.isFile() === true;
+      return readStats(path.join(directory, name), { throwIfNoEntry: false })?.isFile() === true;
     } catch (error) {
       if (isUnavailableFilesystemEvidence(error)) {
         return false;
@@ -1547,15 +1558,14 @@ function policyDirectories(
 
 function createProjectPolicyLookup(
   explicitPolicy: string | undefined,
-  cwd: string,
   invocationPolicyDirectory: string | undefined,
 ) {
   let inheritedDirectories: ReadonlySet<string> | undefined;
   return (directory: string): boolean => {
     if (
       !explicitPolicy &&
-      (!disableNestedConfig || cwd === directory) &&
-      hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES)
+      (directory === invocationPolicyDirectory ||
+        (!disableNestedConfig && hasDefaultOxlintConfig(directory)))
     ) {
       return true;
     }
@@ -1847,11 +1857,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   const invocationPolicyDirectory = explicitPolicy ? undefined : findInvocationPolicyDirectory(cwd);
   const nestedConfigsDisabled = Boolean(explicitPolicy) || disableNestedConfig;
   const explicitConfigDirectory = explicitPolicy && path.dirname(explicitPolicy);
-  const usesProjectPolicy = createProjectPolicyLookup(
-    explicitPolicy,
-    cwd,
-    invocationPolicyDirectory,
-  );
+  const usesProjectPolicy = createProjectPolicyLookup(explicitPolicy, invocationPolicyDirectory);
   const configDirectory =
     explicitConfigDirectory && !isOutsideWorkspace(path.relative(explicitConfigDirectory, filename))
       ? explicitConfigDirectory
@@ -1905,7 +1911,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       }
     }
     if (
-      hasDefaultOxlintConfig(directory) &&
+      (directory === invocationPolicyDirectory || hasDefaultOxlintConfig(directory)) &&
       (!nestedConfigsDisabled ||
         (!cliConfigPath && !isOutsideWorkspace(path.relative(directory, cwd))) ||
         directory === configDirectory ||
