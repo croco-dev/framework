@@ -722,7 +722,9 @@ function prepareNpmWorkspace(
       });
       return { glob, workspaceMatch };
     });
-  const excludedPaths = exclusions.map(({ glob }) => compile(glob, { ...globOptions, dot: true }));
+  const excludedPaths = exclusions.map(({ glob }) =>
+    compile(glob, { dot: true, nocomment: true, nonegate: true }),
+  );
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
     !excludedPaths.every((matcher) => matcher !== undefined)
@@ -730,6 +732,9 @@ function prepareNpmWorkspace(
     return undefined;
   }
   return (relativePath) => {
+    if (relativePath.split("/").includes("node_modules")) {
+      return undefined;
+    }
     const directoryPath = `${relativePath}/`;
     if (
       excludedPaths.some((matcher) => matcher.match(relativePath) || matcher.match(directoryPath))
@@ -827,8 +832,7 @@ function isWorkspaceMember(
     const included = workspacePathMembership(root, directory, declaration);
     if (
       included === false &&
-      boundary === root &&
-      isIncludedLibraryLayer(directory, { directory: root, declaration })
+      isIncludedLibraryLayer(directory, { directory: root, declaration }, boundary)
     ) {
       return true;
     }
@@ -2285,20 +2289,34 @@ function resolveGitWorkspace(
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
 
-function isIncludedLibraryLayer(directory: string, workspace: DeclaredWorkspace): boolean {
-  const libraryPath = getLibPathParts(workspace.directory, directory)?.[1];
-  if (!libraryPath) {
+function isIncludedLibraryLayer(
+  directory: string,
+  workspace: DeclaredWorkspace,
+  boundary = workspace.directory,
+): boolean {
+  const relative = path.relative(boundary, directory);
+  if (isOutsideWorkspace(relative)) {
     return false;
   }
+  const segments = relative.split(path.sep);
+  const collection = segments.lastIndexOf("libs");
+  if (collection < 0 || collection + 2 >= segments.length) {
+    return false;
+  }
+  const libraryPath = segments.slice(collection + 2).join("/");
   const layer = libraryPath.replace(/^src\/|\/src$/gu, "");
   if (libraryPath !== "src" && !DIRECT_LIBRARY_LAYERS.includes(layer)) {
     return false;
   }
-  const library = path.resolve(directory, ...libraryPath.split("/").map(() => ".."));
+  const library = path.join(boundary, ...segments.slice(0, collection + 2));
+  // A nested collection must supply its own membership evidence.
+  const membershipBoundary =
+    collection === segments.indexOf("libs") ? boundary : path.dirname(library);
   const parent = path.dirname(directory);
   return (
-    isWorkspaceMember(workspace.directory, library, workspace.declaration) ||
-    (parent !== library && isWorkspaceMember(workspace.directory, parent, workspace.declaration))
+    isWorkspaceMember(workspace.directory, library, workspace.declaration, membershipBoundary) ||
+    (parent !== library &&
+      isWorkspaceMember(workspace.directory, parent, workspace.declaration, membershipBoundary))
   );
 }
 
