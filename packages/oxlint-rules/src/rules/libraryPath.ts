@@ -837,20 +837,19 @@ function hasSiblingLibraryLayer(directory: string, layer: string): boolean {
   );
 }
 
-function hasAppLibraryCollection(directory: string, excludedApp?: string): boolean {
+function hasAppLibraryCollection(directory: string, excludedApp?: string): boolean | undefined {
   const appDirectory = path.join(directory, "apps");
   try {
-    return (
-      readLibraryDirectoryNames(appDirectory)?.some(
-        (app) =>
-          app !== excludedApp &&
-          (excludedApp === undefined || !hasWorkspaceMarker(path.join(appDirectory, app))) &&
-          hasDirectory(path.join(appDirectory, app, "libs")),
-      ) === true
+    return readLibraryDirectoryNames(appDirectory)?.some(
+      (app) =>
+        app !== excludedApp &&
+        (excludedApp === undefined || !hasWorkspaceMarker(path.join(appDirectory, app))) &&
+        hasDirectory(path.join(appDirectory, app, "libs")),
     );
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
-      return false;
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "EACCES" || code === "EPERM" ? undefined : false;
     }
     throw error;
   }
@@ -867,7 +866,7 @@ function findSharedAppWorkspace(app: string): string | undefined {
   }
   const workspace = path.dirname(appCollection);
   return hasLibraryPackage(path.join(workspace, "libs")) ||
-    hasAppLibraryCollection(workspace, path.basename(app))
+    hasAppLibraryCollection(workspace, path.basename(app)) !== false
     ? workspace
     : undefined;
 }
@@ -897,7 +896,7 @@ function hasLibraryPackage(
       }
       if (
         excludedDomain !== undefined &&
-        existsSync(path.join(library, "libs")) &&
+        hasDirectory(path.join(library, "libs")) &&
         hasDefaultOxlintConfig(library) &&
         isNamedPackage(library)
       ) {
@@ -929,11 +928,7 @@ function findInheritedLibraryWorkspace(
     directory !== boundary && directory !== path.dirname(directory);
     directory = path.dirname(directory)
   ) {
-    if (
-      !isWithinLibraryTree(directory, nestedRoot) &&
-      usesProjectPolicy(directory) &&
-      hasLibraryPackage(path.join(directory, "libs"))
-    ) {
+    if (usesProjectPolicy(directory) && ownsConfiguredLibraryWorkspace(directory, nestedRoot)) {
       return directory;
     }
   }
@@ -1616,18 +1611,24 @@ function resolveDeclaredWorkspace(
 ): string | undefined {
   const sourceDirectory = path.dirname(filename);
   // The enclosing workspace's actual member takes precedence over private declarations.
-  const owner = declarations.findLast(
-    ({ directory, declaration }, index) =>
-      (canClaimSource(directory, filename, enclosingRoot) ||
-        (isNamedPackage(directory) &&
-          declarations
-            .slice(index + 1)
-            .some(
-              ({ directory: outer, declaration: enclosing }) =>
-                workspacePathMembership(outer, directory, enclosing) === false,
-            ))) &&
-      isWorkspaceMember(directory, sourceDirectory, declaration),
-  );
+  const owner = declarations.findLast(({ directory, declaration }, index) => {
+    const excludedBy = isNamedPackage(directory)
+      ? declarations
+          .slice(index + 1)
+          .find(
+            ({ directory: outer, declaration: enclosing }) =>
+              workspacePathMembership(outer, directory, enclosing) === false,
+          )
+      : undefined;
+    const hasExcludedRoot =
+      excludedBy &&
+      declaration.packageManager === "pnpm" &&
+      !isInsideEstablishedLibrary(excludedBy.directory, directory);
+    return (
+      (excludedBy !== undefined || canClaimSource(directory, filename, enclosingRoot)) &&
+      (hasExcludedRoot || isWorkspaceMember(directory, sourceDirectory, declaration))
+    );
+  });
   if (owner) {
     return owner.directory;
   }
