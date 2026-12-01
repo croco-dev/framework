@@ -36,12 +36,11 @@ function isOutsideWorkspace(relativePath: string): boolean {
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
-  if (typeof cliConfigPath === "string") {
-    const configDirectory = path.dirname(path.resolve(cwd, cliConfigPath));
-    if (!isOutsideWorkspace(path.relative(configDirectory, filename))) {
-      return configDirectory;
-    }
-  }
+  const configDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
+  let workspaceRoot =
+    configDirectory && !isOutsideWorkspace(path.relative(configDirectory, filename))
+      ? configDirectory
+      : undefined;
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
@@ -49,11 +48,17 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       existsSync(path.join(directory, ".oxlintrc.json")) ||
       existsSync(path.join(directory, ".oxlintrc.jsonc"))
     ) {
-      return directory;
+      // A config inside a library can change its policy without changing the library boundary.
+      if (!workspaceRoot || getLibPathParts(directory, workspaceRoot)) {
+        workspaceRoot = directory;
+      }
+    }
+    if (existsSync(path.join(directory, ".git"))) {
+      break;
     }
     directory = path.dirname(directory);
   }
-  return cwd;
+  return workspaceRoot ?? cwd;
 }
 
 export function getLibPathParts(
