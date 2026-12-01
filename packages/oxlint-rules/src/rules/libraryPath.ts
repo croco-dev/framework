@@ -808,6 +808,9 @@ function isWorkspaceMember(
       continue;
     }
     const included = workspacePathMembership(root, directory, declaration);
+    if (included === false && isIncludedLibraryLayer(directory, { directory: root, declaration })) {
+      return true;
+    }
     if (included !== undefined) {
       return included;
     }
@@ -1592,10 +1595,18 @@ function readTypeScriptPolicyParents(
     }
   }
   const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
-    const value = unwrap(expression);
-    return value && ts.isIdentifier(value)
-      ? unwrap(readUnaliasedPolicyConstant(ts, source, value))
-      : value;
+    let value = unwrap(expression);
+    for (let depth = 0; value && ts.isIdentifier(value); depth += 1) {
+      if (depth >= MAX_INHERITED_POLICIES) {
+        return undefined;
+      }
+      const initializer = readUnaliasedPolicyConstant(ts, source, value);
+      if (!initializer) {
+        break;
+      }
+      value = unwrap(initializer);
+    }
+    return value;
   };
   const bindings = new Map<string, PolicyImport & { name: TypeScript.Identifier }>();
   let defineConfig: string | undefined;
@@ -1715,7 +1726,7 @@ function readTypeScriptPolicyParents(
     }
     return policyImportLineage(imports, complete);
   };
-  let config = unwrapConstant(exportedConfig) ?? unwrap(exportedConfig);
+  let config = unwrapConstant(exportedConfig);
   if (
     config &&
     ts.isCallExpression(config) &&
@@ -1723,7 +1734,7 @@ function readTypeScriptPolicyParents(
     config.expression.text === defineConfig &&
     config.arguments.length === 1
   ) {
-    config = unwrapConstant(config.arguments[0]) ?? unwrap(config.arguments[0]);
+    config = unwrapConstant(config.arguments[0]);
   }
   if (config && ts.isIdentifier(config) && bindings.has(config.text)) {
     return readBindingLineage([config], true);
@@ -1867,8 +1878,8 @@ function hasCompleteJsonModuleLineage(config: Record<string, unknown>): boolean 
   return true;
 }
 
-function normalizeOxlintHashComments(contents: string): string {
-  if (!contents.includes("#")) {
+function normalizeOxlintJsonComments(contents: string): string {
+  if (!contents.includes("#") && !contents.includes("/*")) {
     return contents;
   }
   let result = "";
@@ -1885,7 +1896,8 @@ function normalizeOxlintHashComments(contents: string): string {
     } else if (character === "/" && next === "*") {
       const end = contents.indexOf("*/", index + 2);
       if (end < 0) {
-        break;
+        // Oxlint blanks the remainder even when a block comment reaches EOF.
+        return result + contents.slice(start, index);
       }
       index = end + 1;
     } else if (character === "#" || (character === "/" && next === "/")) {
@@ -1925,7 +1937,7 @@ function readPolicyLineage(
       const config: unknown = JSON.parse(
         format === "json-module"
           ? contents
-          : stripJsonComments(normalizeOxlintHashComments(contents), { trailingCommas: true }),
+          : stripJsonComments(normalizeOxlintJsonComments(contents), { trailingCommas: true }),
       );
       if (!isPolicyObject(config)) {
         return undefined;
@@ -2298,35 +2310,28 @@ function resolveDeclaredWorkspace(
   };
   // A declared project with its own lock owns its source tree absent enclosing workspace ownership.
   const declaredRoots = new Set(declarations.map(({ directory }) => directory));
+  const lockedDeclaration = declarations.find(
+    ({ directory }, index) =>
+      hasOwnPackageLock(directory) &&
+      (index === declarations.length - 1 || findExcludingWorkspace(directory)),
+  );
+  const layerWorkspaces = lockedDeclaration
+    ? declarations.filter(({ directory }) => directory.length >= lockedDeclaration.directory.length)
+    : declarations;
   const lockedRoot = Array.from(new Set([...sourceProjects, ...declaredRoots]))
     .sort((first, second) => second.length - first.length)
     .find((directory) => {
-      if (!hasOwnPackageLock(directory)) {
-        return false;
-      }
-      const isDeclaredRoot = declaredRoots.has(directory);
-      if (
-        isDeclaredRoot &&
-        !declarations.some((workspace) => workspace.directory.length < directory.length)
-      ) {
-        return true;
-      }
-      const excludedBy = findExcludingWorkspace(directory);
-      if (!excludedBy) {
-        return false;
-      }
-      if (isDeclaredRoot) {
+      if (directory === lockedDeclaration?.directory) {
         return true;
       }
       // A lock in a conventional layer does not split an included library.
       return (
-        !isIncludedLibraryLayer(directory, excludedBy) &&
-        !declarations.some(
+        !declaredRoots.has(directory) &&
+        hasOwnPackageLock(directory) &&
+        findExcludingWorkspace(directory) !== undefined &&
+        !layerWorkspaces.some(
           (workspace) =>
             workspace.directory.length < directory.length &&
-            workspace.directory.length > excludedBy.directory.length &&
-            hasOwnPackageLock(workspace.directory) &&
-            findExcludingWorkspace(workspace.directory) &&
             isIncludedLibraryLayer(directory, workspace),
         )
       );

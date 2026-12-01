@@ -2810,7 +2810,45 @@ it.each([
     nestedCwd: "libs/inventory/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
-  ...(["slash", "trailing comma", "hash"] as const).map((jsonPolicySyntax) => ({
+  {
+    case: "an excluded service stays with the included domain",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/service/package.json",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!libs/orders/src/service'\n",
+    nestedWorkspaceRoot: "libs/orders",
+    nestedWorkspace: "packages:\n  - src/service\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a private exclusion leaves the included locked layer in its library",
+    checkout: ".",
+    source: "libs/orders/service/src/index.ts",
+    imported: "../../../payments/datasource/src/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/service/package.json",
+      "libs/orders/service/package-lock.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n",
+    nestedWorkspaceRoot: "libs/orders",
+    nestedWorkspace: "packages:\n  - unrelated/*\n  - '!service'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/service/src",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  ...(["slash", "trailing comma", "hash", "open comment"] as const).map((jsonPolicySyntax) => ({
     case: `JSON policy with ${jsonPolicySyntax} keeps Git archive ownership`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2909,25 +2947,27 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  ...(["assignment", "alias", "typed assignment"] as const).map((importedDefaultPolicy) => ({
-    case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
-    checkout: ".",
-    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
-    imported: "../../../../backoffice/libs/payments/src/index",
-    files: [
-      "libs/archive/package.json",
-      "libs/archive/src/index.ts",
-      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
-    ],
-    enclosingGit: true,
-    policyPackage: "libs/archive",
-    policyFilename: "archive-policy.mts",
-    importedDefaultPolicy,
-    rootDefaultPolicy: true,
-    disabledNested: true,
-    nestedCwd: ".",
-    ruleNames: ["no-cross-domain-import"],
-  })),
+  ...(["assignment", "alias", "typed assignment", "chained assignment"] as const).map(
+    (importedDefaultPolicy) => ({
+      case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
+      checkout: ".",
+      source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+      imported: "../../../../backoffice/libs/payments/src/index",
+      files: [
+        "libs/archive/package.json",
+        "libs/archive/src/index.ts",
+        "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+      ],
+      enclosingGit: true,
+      policyPackage: "libs/archive",
+      policyFilename: "archive-policy.mts",
+      importedDefaultPolicy,
+      rootDefaultPolicy: true,
+      disabledNested: true,
+      nestedCwd: ".",
+      ruleNames: ["no-cross-domain-import"],
+    }),
+  ),
   {
     case: "a TypeScript local export alias keeps inherited archive scope",
     checkout: ".",
@@ -3990,7 +4030,9 @@ it.each([
                     ? "export { inheritedPolicy as default };\n"
                     : fixture.importedDefaultPolicy === "typed assignment"
                       ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
-                      : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+                      : fixture.importedDefaultPolicy === "chained assignment"
+                        ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
+                        : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );
@@ -4011,7 +4053,9 @@ it.each([
             ? `{"extends":[${JSON.stringify(config)},],}`
             : fixture.jsonPolicySyntax === "hash"
               ? `# This "comment contains an unmatched quote and a /* marker.\n${extendsPolicy}`
-              : `// Inherit the source policy.\n${extendsPolicy}`;
+              : fixture.jsonPolicySyntax === "open comment"
+                ? `${extendsPolicy}\n/* comment at EOF`
+                : `// Inherit the source policy.\n${extendsPolicy}`;
         writeFileSync(linkedRoot ?? rootDefaultConfig, fixture.rootOwnPolicy ? policy : rootPolicy);
         if (linkedRoot) {
           symlinkSync(linkedRoot, rootDefaultConfig, "file");
