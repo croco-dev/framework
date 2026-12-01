@@ -138,12 +138,14 @@ function isNamedPackage(directory: string): boolean {
   return typeof name === "string" && name.trim() !== "";
 }
 
-function hasWorkspaceMarker(directory: string): boolean {
+function hasWorkspaceDeclaration(directory: string): boolean {
   return (
-    existsSync(path.join(directory, ".git")) ||
-    existsSync(path.join(directory, "pnpm-workspace.yaml")) ||
-    declaresPackageWorkspaces(directory)
+    existsSync(path.join(directory, "pnpm-workspace.yaml")) || declaresPackageWorkspaces(directory)
   );
+}
+
+function hasWorkspaceMarker(directory: string): boolean {
+  return existsSync(path.join(directory, ".git")) || hasWorkspaceDeclaration(directory);
 }
 
 function hasLibraryLayout(directory: string): boolean {
@@ -333,8 +335,11 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
-    // A checkout or workspace marker defines ownership independently of the active lint policy.
-    if (hasWorkspaceMarker(directory)) {
+    // A declared workspace retains ownership of its libraries and their private collections.
+    if (hasWorkspaceDeclaration(directory)) {
+      return directory;
+    }
+    if (existsSync(path.join(directory, ".git"))) {
       return sourceProject && isWithinLibraryTree(directory, sourceProject)
         ? sourceProject
         : directory;

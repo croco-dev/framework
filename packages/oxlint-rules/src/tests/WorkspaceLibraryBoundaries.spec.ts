@@ -63,6 +63,17 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "a declared library with its own policy and private collection",
+    checkout: "libs/project",
+    source: "libs/orders/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    workspacePatterns: ["libs/*"],
+    files: ["libs/orders/package.json", "libs/orders/libs/theme/src/index.ts"],
+    nestedCwd: "libs/orders/libs",
+    policyPackage: "libs/orders",
+    ruleNames: [],
+  },
+  {
     case: "private modules of a standalone library package",
     checkout: "libs/project",
     source: "libs/orders/src/service/internal/libs/format/src/index.ts",
