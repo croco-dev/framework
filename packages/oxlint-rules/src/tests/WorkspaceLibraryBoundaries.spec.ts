@@ -502,16 +502,16 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
-  {
-    case: "a locked export beside a Git library keeps ordinary source outside library rules",
+  ...["", "apps/admin/"].map((collectionParent) => ({
+    case: `a locked export with ${collectionParent}libs keeps ordinary source outside library rules`,
     checkout: "libs/archive",
     source: "otherlibs/orders/src/service/index.ts",
     imported: "../datasource/repository",
     files: [
       "package.json",
       "package-lock.json",
-      "libs/orders/src/service/index.ts",
-      "libs/payments/src/datasource/repository.ts",
+      `${collectionParent}libs/orders/src/service/index.ts`,
+      `${collectionParent}libs/payments/src/datasource/repository.ts`,
       "otherlibs/orders/src/datasource/repository.ts",
       "../peer/src/index.ts",
     ],
@@ -520,7 +520,7 @@ it.each([
     policyFilename: "archive-policy.json",
     nestedCwd: "otherlibs/orders/src/service",
     ruleNames: [],
-  },
+  })),
   {
     case: "a locked app export keeps its own scope inside Git",
     checkout: ".",
@@ -2761,6 +2761,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a TypeScript preset link uses the loaded module format",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    linkedPolicyImport: true,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "TypeScript policy imports resolve encoded filenames",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2947,6 +2966,24 @@ it.each([
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/json-preset.json",
     usesInvalidJsonModule: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an invalid CommonJS preset cannot claim inactive ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/unloadable-policy.cjs",
+    incompatibleCommonJsPolicy: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -3507,6 +3544,9 @@ it.each([
       const parent = JSON.stringify(parents[0]);
       const extraParents = fixture.invalidInheritedPolicyEntries ? ", null" : "";
       const attributes = fixture.usesInvalidJsonModule ? ' with { type: "json" }' : "";
+      if (fixture.incompatibleCommonJsPolicy) {
+        writeFileSync(resolve(workspace, parents[0]), "export default {};\n");
+      }
       if (fixture.legacyJsonImport) {
         const legacyPolicy = resolve(workspace, parents[0]);
         writeFileSync(join(dirname(legacyPolicy), "legacy-config.json"), "{}\n");
@@ -3563,6 +3603,12 @@ it.each([
             : 'import { checkoutPolicy } from "./preset.mts";\nexport default { extends: [checkoutPolicy] };\n',
         );
       } else if (usesTypeScriptPolicy) {
+        const policyImport = fixture.linkedPolicyImport
+          ? join(dirname(config), "linked-preset")
+          : config;
+        if (fixture.linkedPolicyImport) {
+          symlinkSync(config, policyImport, "file");
+        }
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
           : fixture.spreadsInheritedPolicies === "literal"
@@ -3574,7 +3620,7 @@ it.each([
                 : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
-          `import inheritedPolicy from ${JSON.stringify(fixture.encodedPolicyImport ? encodeURI(config) : config)};\n${rootPolicy}`,
+          `import inheritedPolicy from ${JSON.stringify(fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport)};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =

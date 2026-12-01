@@ -155,6 +155,7 @@ function readWorkspaceMetadata<
   T extends {
     patterns?: readonly string[];
     extends?: readonly string[];
+    jsonImports?: readonly string[];
     workspace?: boolean;
   } | null,
 >(
@@ -198,7 +199,9 @@ function readWorkspaceMetadata<
       cache.bytes -= cached.bytes;
     }
     // A projected string token can share the decoded file's backing storage.
-    const entries = value?.patterns ?? value?.extends;
+    const entries = value?.jsonImports?.length
+      ? [...(value.extends ?? []), ...value.jsonImports]
+      : (value?.patterns ?? value?.extends);
     const retainedBytes =
       128 +
       (entries?.length
@@ -400,7 +403,7 @@ type WorkspaceMembership = (relativePath: string) => boolean | undefined;
 
 function readNpmWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
   const patterns = readPackageManifest(directory, NPM_PACKAGE_MANIFESTS)?.patterns;
-  return patterns?.length && prepareWorkspace("npm", patterns)
+  return patterns?.length && hasValidWorkspacePatterns("npm", patterns)
     ? { packageManager: "npm", patterns }
     : undefined;
 }
@@ -429,14 +432,27 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
   if (pnpmDeclaration === undefined) {
     return readNpmWorkspaceDeclaration(directory);
   }
-  return pnpmDeclaration && prepareWorkspace("pnpm", pnpmDeclaration.patterns)
+  return pnpmDeclaration && hasValidWorkspacePatterns("pnpm", pnpmDeclaration.patterns)
     ? { packageManager: "pnpm", patterns: pnpmDeclaration.patterns }
     : undefined;
 }
 
 // The metadata caches retain declarations, while compiled matchers live only here.
 const workspaceCache = new Map<string, WorkspaceMembership | null>();
-const workspacePatternKeys = new WeakMap<readonly string[], string>();
+const workspacePatternMetadata = new WeakMap<
+  readonly string[],
+  { key: string; valid: Partial<Record<WorkspaceDeclaration["packageManager"], boolean>> }
+>();
+
+function hasValidWorkspacePatterns(
+  packageManager: WorkspaceDeclaration["packageManager"],
+  patterns: readonly string[],
+): boolean {
+  return (
+    workspacePatternMetadata.get(patterns)?.valid[packageManager] ??
+    prepareWorkspace(packageManager, patterns) !== undefined
+  );
+}
 
 function hasCrossComponentClass(glob: string): boolean {
   let classDepth = 0;
@@ -572,8 +588,8 @@ function prepareWorkspace(
   packageManager: "npm" | "pnpm",
   patterns: readonly string[],
 ): WorkspaceMembership | undefined {
-  let patternKey = workspacePatternKeys.get(patterns);
-  if (patternKey === undefined) {
+  let metadata = workspacePatternMetadata.get(patterns);
+  if (!metadata) {
     if (
       patterns.length > MAX_WORKSPACE_PATTERNS ||
       patterns.reduce((total, pattern) => total + pattern.length, 0) >
@@ -581,12 +597,16 @@ function prepareWorkspace(
     ) {
       return undefined;
     }
-    patternKey = createHash("sha256").update(JSON.stringify(patterns)).digest("hex");
-    workspacePatternKeys.set(patterns, patternKey);
+    metadata = {
+      key: createHash("sha256").update(JSON.stringify(patterns)).digest("hex"),
+      valid: {},
+    };
+    workspacePatternMetadata.set(patterns, metadata);
   }
-  const key = `${packageManager}:${patternKey}`;
+  const key = `${packageManager}:${metadata.key}`;
   const cached = workspaceCache.get(key);
   if (cached !== undefined) {
+    metadata.valid[packageManager] = cached !== null;
     return cached ?? undefined;
   }
   const expand = createWorkspacePatternBudget();
@@ -606,6 +626,7 @@ function prepareWorkspace(
     workspaceCache.delete(oldest);
   }
   workspaceCache.set(key, membership ?? null);
+  metadata.valid[packageManager] = membership !== undefined;
   return membership;
 }
 
@@ -1284,7 +1305,7 @@ function hasLockedLibraryScope(
   return (
     hasOwnPackageLock(directory) &&
     (getLibPathParts(directory, filename) !== null ||
-      (usesProjectPolicy(directory) && hasLibraryPackage(path.join(directory, "libs")) === true))
+      (usesProjectPolicy(directory) && hasProjectLibraryCollections(directory)))
   );
 }
 
@@ -1351,7 +1372,11 @@ function isPolicyPath(value: unknown): value is string {
   );
 }
 
-type PolicyLineage = { extends: readonly string[]; complete: boolean };
+type PolicyLineage = {
+  extends: readonly string[];
+  jsonImports?: readonly string[];
+  complete: boolean;
+};
 type PolicyFormat = "json-file" | "module" | "json-module";
 
 function readTypeScriptPolicyParents(
@@ -1388,7 +1413,10 @@ function readTypeScriptPolicyParents(
       ? unwrap(readUnaliasedPolicyConstant(ts, source, value))
       : value;
   };
-  const bindings = new Map<string, { name: TypeScript.Identifier; specifier: string }>();
+  const bindings = new Map<
+    string,
+    { name: TypeScript.Identifier; specifier: string; json: boolean }
+  >();
   let defineConfig: string | undefined;
   let exportedConfig: TypeScript.Expression | undefined;
   for (const statement of source.statements) {
@@ -1424,7 +1452,6 @@ function readTypeScriptPolicyParents(
       specifier.startsWith("../") ||
       specifier.startsWith("file:") ||
       path.isAbsolute(specifier);
-    const importedFile = isLocal && resolveTypeScriptPolicyImport(filename, specifier);
     const attributes = statement.attributes?.elements;
     const jsonAttribute = attributes?.[0];
     const isJsonImport =
@@ -1433,13 +1460,9 @@ function readTypeScriptPolicyParents(
       jsonAttribute?.name.text === "type" &&
       ts.isStringLiteral(jsonAttribute.value) &&
       jsonAttribute.value.text === "json";
-    const isPolicyImport =
-      importedFile &&
-      (path.extname(importedFile) === ".json"
-        ? isJsonImport
-        : isModulePolicyFile(importedFile) && !attributes?.length);
+    const isPolicyImport = isLocal && (!statement.attributes || isJsonImport);
     if (isPolicyImport && imported.name) {
-      bindings.set(imported.name.text, { name: imported.name, specifier });
+      bindings.set(imported.name.text, { name: imported.name, specifier, json: isJsonImport });
     }
     if (imported.namedBindings && ts.isNamedImports(imported.namedBindings)) {
       for (const binding of imported.namedBindings.elements) {
@@ -1454,7 +1477,7 @@ function readTypeScriptPolicyParents(
         }
         // The lineage reader inspects only the imported module's default export.
         if (isPolicyImport && (binding.propertyName ?? binding.name).text === "default") {
-          bindings.set(binding.name.text, { name: binding.name, specifier });
+          bindings.set(binding.name.text, { name: binding.name, specifier, json: isJsonImport });
         }
       }
     }
@@ -1559,15 +1582,17 @@ function readTypeScriptPolicyParents(
       bindings.delete(node.text);
     }
   }
-  const inherited = parentBindings.flatMap((parent) => {
-    const specifier = bindings.get(parent.text)?.specifier;
-    if (!specifier) {
+  const inherited: string[] = [];
+  const jsonImports: string[] = [];
+  for (const parent of parentBindings) {
+    const binding = bindings.get(parent.text);
+    if (!binding) {
       complete = false;
-      return [];
+    } else {
+      (binding.json ? jsonImports : inherited).push(binding.specifier);
     }
-    return [specifier];
-  });
-  return { extends: inherited, complete };
+  }
+  return { extends: inherited, jsonImports, complete };
 }
 
 function isModulePolicyFile(filename: string): boolean {
@@ -1600,6 +1625,13 @@ function readPolicyLineage(
   policyFile: string,
   format: PolicyFormat,
 ): PolicyLineage | undefined {
+  const extension = path.extname(policyFile);
+  if (
+    (format === "module" && ![".js", ".mjs", ".ts", ".mts"].includes(extension)) ||
+    (format === "json-module" && extension !== ".json")
+  ) {
+    return undefined;
+  }
   return readWorkspaceMetadata(
     policyFile,
     (contents) => {
@@ -1664,12 +1696,14 @@ function resolveTypeScriptPolicyImport(importer: string, specifier: string): str
 function policyDirectories(
   selectedPolicy: string | undefined,
   checkoutBoundary?: string,
+  activePolicyPath?: string,
 ): ReadonlySet<string> {
   const directories = new Set<string>();
   const physicalBoundary = checkoutBoundary && resolvePhysicalPath(checkoutBoundary);
   if (!selectedPolicy || (checkoutBoundary && !physicalBoundary)) {
     return directories;
   }
+  const activePolicyFile = activePolicyPath && resolvePhysicalPath(activePolicyPath);
   const visited = new Map<string, string | null>();
   const activeFiles = new Set<string>();
   const visitPolicy = (filename: string, format: PolicyFormat): boolean => {
@@ -1695,8 +1729,9 @@ function policyDirectories(
     }
 
     const parent = path.dirname(filename);
-    // Native-selected policies may resolve through links. Inactive metadata keeps no-follow reads.
-    const policyFile = checkoutBoundary ? filename : physicalFile;
+    // An inactive ancestry link can identify the policy currently selected by Oxlint.
+    const policyFile =
+      checkoutBoundary && physicalFile !== activePolicyFile ? filename : physicalFile;
     const lineage = readPolicyLineage(filename, policyFile, format);
     if (checkoutBoundary && !lineage?.complete) {
       return false;
@@ -1711,20 +1746,21 @@ function policyDirectories(
 
     activeFiles.add(physicalFile);
     let complete = true;
-    for (const extended of lineage?.extends ?? []) {
+    const parents: { specifier: string; format: PolicyFormat }[] = (lineage?.extends ?? []).map(
+      (specifier) => ({ specifier, format: format === "module" ? "module" : "json-file" }),
+    );
+    for (const specifier of lineage?.jsonImports ?? []) {
+      parents.push({ specifier, format: "json-module" });
+    }
+    for (const parentPolicy of parents) {
+      const { specifier, format: nextFormat } = parentPolicy;
       // JSON is opened by Oxlint with parent components intact; TS imports use Node resolution.
       const inherited =
         format === "module"
-          ? resolveTypeScriptPolicyImport(physicalFile, extended)
-          : path.isAbsolute(extended)
-            ? extended
-            : `${parent}${path.sep}${extended}`;
-      const nextFormat =
-        format === "module"
-          ? inherited && path.extname(inherited) === ".json"
-            ? "json-module"
-            : "module"
-          : "json-file";
+          ? resolveTypeScriptPolicyImport(physicalFile, specifier)
+          : path.isAbsolute(specifier)
+            ? specifier
+            : `${parent}${path.sep}${specifier}`;
       if ((!inherited || !visitPolicy(inherited, nextFormat)) && checkoutBoundary) {
         complete = false;
         break;
@@ -1879,6 +1915,7 @@ function resolveGitWorkspace(
       ? policyDirectories(
           checkoutPolicy,
           selectedDirectory === checkoutRoot ? undefined : checkoutRoot,
+          explicitPolicy,
         ).has(sourceProject)
       : usesProjectPolicy(sourceProject);
   }
