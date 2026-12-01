@@ -67,7 +67,11 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   );
 }
 
-function resolveUnmarkedWorkspace(directory: string, filename: string): string {
+function resolveUnmarkedWorkspace(
+  directory: string,
+  filename: string,
+  hasDiscoveredProjectPolicy: boolean,
+): string {
   let libraryDirectory: string | undefined;
   // A shared config can sit above the source tree and a nested config can sit inside it.
   for (
@@ -83,24 +87,32 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     const sourcePath = getLibPathParts(parent, filename)?.[1];
     const sourceLayer = sourcePath?.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
+    const sharedDirectLayer =
+      !hasDiscoveredProjectPolicy &&
+      !isOutsideWorkspace(path.relative(directory, ancestor)) &&
+      /^[^/]+\/[^/]+$/.test(sourcePath ?? "");
     const directLayer =
       sourceLayer !== undefined &&
-      (policyPath === "" || policyPath === sourceLayer) &&
+      (policyPath === "" || policyPath === sourceLayer || sharedDirectLayer) &&
       /^(?:domain|service|application|datasource|ui)$/.test(sourceLayer);
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
       continue;
     }
     const nestedCollection = libraryDirectory && getLibPathParts(parent, libraryDirectory)?.[1];
+    const policyIdentifiesCollection =
+      policyPath !== undefined || (hasDiscoveredProjectPolicy && parent === directory);
     if (
       !libraryDirectory ||
-      (nestedCollection && /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection))
+      (policyIdentifiesCollection &&
+        nestedCollection &&
+        /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection))
     ) {
       libraryDirectory = ancestor;
     }
   }
 
   if (!libraryDirectory) {
-    return directory;
+    return hasDiscoveredProjectPolicy ? directory : path.dirname(filename);
   }
 
   const inferredRoot = path.dirname(libraryDirectory);
@@ -155,7 +167,12 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
-  return configuredRoot ? resolveUnmarkedWorkspace(configuredRoot, filename) : cwd;
+  const hasDiscoveredProjectPolicy =
+    explicitOwnsLibraries === true ||
+    (configuredRoot === discoveredRoot && configuredRoot !== configDirectory);
+  return configuredRoot
+    ? resolveUnmarkedWorkspace(configuredRoot, filename, hasDiscoveredProjectPolicy)
+    : cwd;
 }
 
 export function getLibPathParts(

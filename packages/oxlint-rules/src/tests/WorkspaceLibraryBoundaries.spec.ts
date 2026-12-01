@@ -250,6 +250,46 @@ it.each([
     false,
     "external-only-policy",
   ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-direct-layer",
+  ],
+  [
+    "libs/worktrees/src",
+    "outside",
+    ".oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-direct-collection",
+  ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-non-library",
+  ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-otherlibs",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -264,16 +304,32 @@ it.each([
   ) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
-    const config = join(layout === "external-only-policy" ? directory : workspace, configName);
+    const config = join(layout?.startsWith("external-") ? directory : workspace, configName);
     const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
     const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
-    const isDirectLayer = layout === "direct-layer" || layout === "direct-layer-policy";
-    const orders = isNestedApp ? "apps/admin/libs/orders" : "templates/addon/libs/orders";
+    const isDirectLayer =
+      layout === "direct-layer" ||
+      layout === "direct-layer-policy" ||
+      layout === "external-direct-layer";
+    const orders = isNestedApp
+      ? "apps/admin/libs/orders"
+      : layout === "external-direct-collection"
+        ? "libs/orders"
+        : "templates/addon/libs/orders";
     const hasInnerLibs =
       additionalConfig || layout === "inner-libs" || layout === "layer-first-inner";
-    const isNonLibrary = layout === "non-library" || layout === "root-named-libs";
+    const isNonLibrary =
+      layout === "non-library" ||
+      layout === "root-named-libs" ||
+      layout === "external-non-library" ||
+      layout === "external-otherlibs";
     const isLayerFirst = layout === "layer-first" || layout === "layer-first-inner";
-    const appSource = layout === "root-named-libs" ? "apps/api/src" : "apps";
+    const appSource =
+      layout === "root-named-libs" || layout === "external-non-library"
+        ? "apps/api/src"
+        : layout === "external-otherlibs"
+          ? "otherlibs/orders/src"
+          : "apps";
     const source = isNonLibrary
       ? appSource
       : isDirectLayer
