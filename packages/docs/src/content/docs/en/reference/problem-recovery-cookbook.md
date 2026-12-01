@@ -11796,7 +11796,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1623:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1648:13` (problem-factory)
 
 <a id="framework-context-container-reset-failed"></a>
 
@@ -11814,7 +11814,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:825:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:832:13` (problem-factory)
 
 <a id="framework-context-container-scope-disposal-failed"></a>
 
@@ -11832,7 +11832,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:296:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:303:13` (problem-factory)
 
 <a id="framework-context-container-scope-disposed"></a>
 
@@ -11850,7 +11850,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:178:10` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:185:10` (problem-factory)
 
 <a id="framework-context-container-scope-rollback-failed"></a>
 
@@ -11868,7 +11868,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:468:17` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:475:17` (problem-factory)
 
 <a id="framework-context-container-scope-snapshot-unavailable"></a>
 
@@ -11886,7 +11886,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:497:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:504:13` (problem-factory)
 
 <a id="framework-context-container-scope-transaction-active"></a>
 
@@ -11904,7 +11904,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:248:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:255:13` (problem-factory)
 
 <a id="framework-context-context-middleware-execution-error"></a>
 
@@ -11976,7 +11976,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:924:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:931:13` (problem-factory)
 
 <a id="framework-context-generated-di-graph-version-mismatch"></a>
 
@@ -11994,7 +11994,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:918:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:925:13` (problem-factory)
 
 <a id="framework-context-generated-di-provider-conflict"></a>
 
@@ -12012,7 +12012,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1541:15` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1566:15` (problem-factory)
 
 <a id="framework-context-generated-di-token-identity-conflict"></a>
 
@@ -12030,7 +12030,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1689:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1714:13` (problem-factory)
 
 <a id="framework-context-on-shutdown-decorator-invalid"></a>
 
@@ -12192,7 +12192,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:2779:12` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:2804:12` (problem-factory)
 
 <a id="framework-context-runtime-inspector-invalid-configuration"></a>
 

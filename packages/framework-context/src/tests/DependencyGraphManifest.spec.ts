@@ -1,6 +1,7 @@
 import "reflect-metadata";
+import { runInNewContext } from "node:vm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Container, Inject, MetadataStorage, Token } from "../index";
+import { Container, GENERATED_DI_GRAPH_VERSION, Inject, MetadataStorage, Token } from "../index";
 import { registerInjectionMetadata } from "../libs/InjectionMetadata";
 import { Component } from "./registerTestComponent";
 
@@ -332,6 +333,200 @@ describe("Dependency graph manifest", () => {
     }
   });
 
+  it("formats an implicit registration stack only on its first diagnostic read", () => {
+    class CallerService {}
+    const formatter = vi.spyOn(Error, "prepareStackTrace");
+
+    try {
+      runInNewContext(
+        'Container.register(CallerService, "singleton");',
+        { Container, CallerService },
+        {
+          filename: "/app/src/OriginalCaller.ts",
+        },
+      );
+      Container.validate({ force: true });
+      expect(formatter).not.toHaveBeenCalled();
+
+      const manifest = Container.createDependencyGraphManifest({ roots: [CallerService] });
+      expect(getProvider(manifest, "CallerService")?.sourceLocation).toMatchObject({
+        file: "/app/src/OriginalCaller.ts",
+        line: 1,
+        column: 11,
+      });
+      expect(formatter).toHaveBeenCalledTimes(1);
+      expect(Container.createDependencyGraphManifest({ roots: [CallerService] })).toEqual(manifest);
+      expect(formatter).toHaveBeenCalledTimes(1);
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
+  it.each([
+    {
+      cwd: "/app",
+      frames: ["    at file:///app/src/libs/CallerService.ts:29:11"],
+      expected: { file: "src/libs/CallerService.ts", line: 29, column: 11 },
+    },
+    {
+      cwd: "/repo/packages/framework-context",
+      frames: [
+        "    at Container.register (src/libs/Container.ts:1:200)",
+        "    at file:///repo/apps/api/src/CallerService.ts:37:13",
+      ],
+      expected: { file: "/repo/apps/api/src/CallerService.ts", line: 37, column: 13 },
+    },
+  ])(
+    "resolves deferred source locations using registration cwd $cwd",
+    ({ cwd, frames, expected }) => {
+      class CallerService {}
+      withCwd(cwd, () => {
+        withSourceStack(frames, () => Container.register(CallerService, "singleton"));
+      });
+
+      withCwd("/elsewhere", () => {
+        const manifest = Container.createDependencyGraphManifest({ roots: [CallerService] });
+        expect(getProvider(manifest, "CallerService")?.sourceLocation).toEqual(expected);
+      });
+    },
+  );
+
+  it("replaces an unread registration stack with the latest caller", () => {
+    class ReplacedService {}
+    withSourceStack(["    at /app/first.ts:14:3"], () => {
+      Container.register(ReplacedService, "singleton");
+    });
+    withSourceStack(["    at /app/second.ts:28:9"], () => {
+      Container.register(ReplacedService, "singleton");
+    });
+
+    const manifest = Container.createDependencyGraphManifest({ roots: [ReplacedService] });
+    expect(getProvider(manifest, "ReplacedService")?.sourceLocation).toEqual({
+      file: "/app/second.ts",
+      line: 28,
+      column: 9,
+    });
+  });
+
+  it.each(["explicit", "generated", "remove", "reset", "clear"] as const)(
+    "discards unread registration evidence on %s without formatting it",
+    (transition) => {
+      class SupersededService {}
+      const sourceLocation = { file: "src/generated.ts", line: 43, column: 17 };
+      const formatter = vi.spyOn(Error, "prepareStackTrace");
+
+      try {
+        Container.register(SupersededService, "singleton");
+        switch (transition) {
+          case "explicit":
+            Container.setComponentSourceLocation(SupersededService, sourceLocation);
+            Container.register(SupersededService, "singleton");
+            break;
+          case "generated":
+            Container.installGeneratedGraph({
+              version: GENERATED_DI_GRAPH_VERSION,
+              graphId: "source-location-test",
+              compilerVersion: "test",
+              inputHash: "test",
+              roots: [SupersededService],
+              providers: [
+                {
+                  token: SupersededService,
+                  tokenId: "app:SupersededService",
+                  debugName: "SupersededService",
+                  scope: "singleton",
+                  dependencies: [],
+                  factory: () => new SupersededService(),
+                  sourceLocation,
+                },
+              ],
+            });
+            break;
+          case "remove":
+            Container.remove(SupersededService);
+            break;
+          case "reset":
+            Container.reset();
+            break;
+          case "clear":
+            Container.setComponentSourceLocation(SupersededService, undefined);
+            break;
+        }
+
+        const manifest = Container.createDependencyGraphManifest({ roots: [SupersededService] });
+        const provider = getProvider(manifest, "SupersededService");
+        if (transition === "explicit" || transition === "generated") {
+          expect(provider?.sourceLocation).toEqual(sourceLocation);
+        } else {
+          expect(provider).not.toHaveProperty("sourceLocation");
+        }
+        expect(formatter).not.toHaveBeenCalled();
+      } finally {
+        formatter.mockRestore();
+      }
+    },
+  );
+
+  it("omits an unparseable deferred stack without formatting it again", () => {
+    class DegradedService {}
+    const formatter = vi.spyOn(Error, "prepareStackTrace").mockReturnValue("Error\n    at native");
+
+    try {
+      Container.register(DegradedService, "singleton");
+      const manifest = Container.createDependencyGraphManifest({ roots: [DegradedService] });
+      expect(getProvider(manifest, "DegradedService")).not.toHaveProperty("sourceLocation");
+      expect(formatter).toHaveBeenCalledTimes(1);
+      expect(Container.createDependencyGraphManifest({ roots: [DegradedService] })).toEqual(
+        manifest,
+      );
+      expect(formatter).toHaveBeenCalledTimes(1);
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
+  it("restores unread registration evidence on rollback without mixing active scopes", async () => {
+    class ScopedService {}
+    const firstScope = Container.createScope();
+    const secondScope = Container.createScope();
+    const inspect = () =>
+      getProvider(
+        Container.createDependencyGraphManifest({ roots: [ScopedService] }),
+        "ScopedService",
+      )?.sourceLocation;
+    const failure = new Error("rollback registration");
+
+    try {
+      firstScope.run(() =>
+        withSourceStack(["    at /app/first.ts:19:5"], () => {
+          Container.register(ScopedService, "singleton");
+        }),
+      );
+      secondScope.run(() =>
+        withSourceStack(["    at /app/second.ts:31:7"], () => {
+          Container.register(ScopedService, "singleton");
+        }),
+      );
+      await expect(
+        firstScope.runWithRollback(async () => {
+          withSourceStack(["    at /app/replaced.ts:41:13"], () => {
+            Container.register(ScopedService, "singleton");
+          });
+          expect(inspect()?.file).toBe("/app/replaced.ts");
+          expect(secondScope.run(inspect)?.file).toBe("/app/second.ts");
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+
+      expect(firstScope.run(inspect)).toEqual({ file: "/app/first.ts", line: 19, column: 5 });
+      expect(secondScope.run(inspect)).toEqual({ file: "/app/second.ts", line: 31, column: 7 });
+      expect(inspect()).toBeUndefined();
+    } finally {
+      firstScope.dispose();
+      secondScope.dispose();
+    }
+  });
+
   it("skips published and bundled framework internals before app source frames", () => {
     withSourceStack(
       [
@@ -597,7 +792,7 @@ function withSourceStack(frames: readonly string[], callback: () => void): void 
       super(message);
       this.stack = [
         "Error",
-        "    at Container.captureSourceLocation (/workspace/packages/framework-context/src/libs/Container.ts:430:20)",
+        "    at Container.register (/workspace/packages/framework-context/src/libs/Container.ts:430:20)",
         ...frames,
       ].join("\n");
     }
