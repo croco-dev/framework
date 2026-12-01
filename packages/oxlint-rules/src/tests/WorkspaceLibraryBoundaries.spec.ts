@@ -261,6 +261,16 @@ it.each([
     "external-direct-layer",
   ],
   [
+    "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-deep-layer",
+  ],
+  [
     "libs/worktrees/src",
     "outside",
     ".oxlintrc.json",
@@ -290,6 +300,26 @@ it.each([
     false,
     "external-otherlibs",
   ],
+  [
+    "project",
+    "root",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-sibling-policy",
+  ],
+  [
+    "libs/worktrees/project",
+    "inside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-sibling-policy",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -304,13 +334,21 @@ it.each([
   ) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
-    const config = join(layout?.startsWith("external-") ? directory : workspace, configName);
+    const configRoot =
+      layout === "external-sibling-policy"
+        ? join(directory, "lint")
+        : layout?.startsWith("external-")
+          ? directory
+          : workspace;
+    const config = join(configRoot, configName);
     const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
     const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
+    const isDeepDirectLayer = layout === "external-deep-layer";
     const isDirectLayer =
       layout === "direct-layer" ||
       layout === "direct-layer-policy" ||
-      layout === "external-direct-layer";
+      layout === "external-direct-layer" ||
+      isDeepDirectLayer;
     const orders = isNestedApp
       ? "apps/admin/libs/orders"
       : layout === "external-direct-collection"
@@ -337,24 +375,25 @@ it.each([
         : hasInnerLibs
           ? `${orders}/src/libs`
           : `${orders}/src`;
-    const parent = hasInnerLibs ? "../" : "";
+    const parent = hasInnerLibs || isDeepDirectLayer ? "../" : "";
+    const layerSubdirectory = isDeepDirectLayer ? "/features" : "";
     const layerSource = hasInnerLibs ? "src/libs" : "src";
     const ui = isPrivatePolicy
       ? `${orders}/src/libs/ui/src/entry.ts`
       : isLayerFirst
         ? `${orders}/ui/${layerSource}/entry.ts`
-        : `${source}/ui/entry.ts`;
+        : `${source}/ui${layerSubdirectory}/entry.ts`;
     const service = isPrivatePolicy
       ? `${orders}/src/libs/service/src/entry.ts`
       : isLayerFirst
         ? `${orders}/service/${layerSource}/entry.ts`
-        : `${source}/service/entry.ts`;
+        : `${source}/service${layerSubdirectory}/entry.ts`;
     const paymentImport = isPrivatePolicy
       ? "../../../../../payments/src/payment"
       : isNestedApp
         ? `${parent}../../../../../../libs/payments/src/payment`
         : isDirectLayer
-          ? "../../payments/src/payment"
+          ? `${parent}../../payments/src/payment`
           : `${parent}../../../payments/src/payment`;
     const datasourceImport =
       layout === "root-named-libs"
@@ -367,6 +406,7 @@ it.each([
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
+      mkdirSync(configRoot, { recursive: true });
       if (hasGit) {
         mkdirSync(join(workspace, ".git"));
       }
@@ -423,7 +463,7 @@ it.each([
         ? [`${inlineConfig}${selectedConfig}`]
         : ["-c", selectedConfig];
       const args =
-        invocation === "root"
+        invocation === "root" && layout !== "external-sibling-policy"
           ? [ui, service]
           : layout === "native-policy"
             ? [join(workspace, ui), join(workspace, service)]

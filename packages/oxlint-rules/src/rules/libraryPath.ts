@@ -30,6 +30,13 @@ const CONFIG_FILENAMES = [
   "oxlint.config.ts",
   "oxlint.config.mts",
 ];
+const DIRECT_LIBRARY_LAYERS: readonly string[] = [
+  "domain",
+  "service",
+  "application",
+  "datasource",
+  "ui",
+];
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -84,17 +91,22 @@ function resolveUnmarkedWorkspace(
     }
 
     const parent = path.dirname(ancestor);
-    const sourcePath = getLibPathParts(parent, filename)?.[1];
+    const [sourceDomain, sourcePath] = getLibPathParts(parent, filename) ?? [];
     const sourceLayer = sourcePath?.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
     const sharedDirectLayer =
       !hasDiscoveredProjectPolicy &&
       !isOutsideWorkspace(path.relative(directory, ancestor)) &&
-      /^[^/]+\/[^/]+$/.test(sourcePath ?? "");
+      (/^[^/]+\/[^/]+$/.test(sourcePath ?? "") ||
+        (sourceDomain !== undefined &&
+          DIRECT_LIBRARY_LAYERS.some(
+            (layer) =>
+              layer !== sourceLayer && existsSync(path.join(ancestor, sourceDomain, layer)),
+          )));
     const directLayer =
       sourceLayer !== undefined &&
       (policyPath === "" || policyPath === sourceLayer || sharedDirectLayer) &&
-      /^(?:domain|service|application|datasource|ui)$/.test(sourceLayer);
+      DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
       continue;
     }
@@ -170,8 +182,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   const hasDiscoveredProjectPolicy =
     explicitOwnsLibraries === true ||
     (configuredRoot === discoveredRoot && configuredRoot !== configDirectory);
-  return configuredRoot
-    ? resolveUnmarkedWorkspace(configuredRoot, filename, hasDiscoveredProjectPolicy)
+  const inferenceRoot = configuredRoot ?? (cliConfigPath ? cwd : undefined);
+  return inferenceRoot
+    ? resolveUnmarkedWorkspace(inferenceRoot, filename, hasDiscoveredProjectPolicy)
     : cwd;
 }
 
