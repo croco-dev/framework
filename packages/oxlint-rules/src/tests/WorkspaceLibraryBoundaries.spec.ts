@@ -383,13 +383,13 @@ it.each([
       "../main/package.json",
     ],
     enclosingGit: true,
-    enclosingPnpmWorkspace: true,
+    enclosingPnpmWorkspace: "packages:\n  - '!libs/archive'\n  - libs/*\n",
     policyPackage: ".",
     nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
   },
   {
-    case: "an excluded archive with only nested collections",
+    case: "an excluded archive with nested collections and a shared lint policy",
     checkout: "libs/archive",
     source: "apps/admin/libs/orders/src/service/index.ts",
     imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
@@ -399,10 +399,37 @@ it.each([
       "../main/package.json",
     ],
     enclosingGit: true,
-    enclosingPnpmWorkspace: true,
-    policyPackage: ".",
+    enclosingPnpmWorkspace: "packages:\n  - '!libs/archive'\n  - libs/*\n",
     nestedCwd: "apps/admin",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "source archive under a pnpm workspace with no member patterns",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/orders/package.json", "libs/payments/src/index.ts"],
+    enclosingPnpmWorkspace: "sharedWorkspaceLockfile: true\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "an excluded archive beneath an included member",
+    checkout: "libs/container/libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "../../package.json",
+      "libs/orders/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/**\n  - '!libs/container/libs/archive'\n  - '!libs/container/libs/archive/**'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
   },
   {
     case: "adjacent source archives in a directory named libs",
@@ -520,10 +547,7 @@ it.each([
       );
     }
     if (fixture.enclosingPnpmWorkspace) {
-      writeFileSync(
-        join(directory, "pnpm-workspace.yaml"),
-        "packages:\n  - '!libs/archive'\n  - libs/*\n",
-      );
+      writeFileSync(join(directory, "pnpm-workspace.yaml"), fixture.enclosingPnpmWorkspace);
     }
     if (fixture.siblingCheckout) {
       mkdirSync(join(workspace, fixture.siblingCheckout, ".git"), { recursive: true });

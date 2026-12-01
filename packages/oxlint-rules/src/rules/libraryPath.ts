@@ -161,6 +161,12 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
   }
   try {
     const config = parseYaml(readFileSync(pnpmManifest, "utf8")) as { packages?: unknown } | null;
+    if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
+      return undefined;
+    }
+    if (config?.packages === undefined) {
+      return { packageManager: "pnpm", patterns: [] };
+    }
     return Array.isArray(config?.packages) &&
       config.packages.every((pattern: unknown) => typeof pattern === "string")
       ? { packageManager: "pnpm", patterns: config.packages }
@@ -177,8 +183,11 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
   }
 }
 
-function workspaceIncludesPath(declaration: WorkspaceDeclaration, relativePath: string): boolean {
-  let included = false;
+function workspacePathMembership(
+  declaration: WorkspaceDeclaration,
+  relativePath: string,
+): boolean | undefined {
+  let included: boolean | undefined;
   for (const pattern of declaration.patterns) {
     const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
     const glob = path.posix.normalize(
@@ -204,10 +213,11 @@ function isWorkspaceMember(
 ): boolean {
   for (let directory = project; directory !== root; directory = path.dirname(directory)) {
     const relative = path.relative(root, directory).replace(/\\/g, "/");
-    if (
-      workspaceIncludesPath(declaration, relative) &&
-      existsSync(path.join(directory, "package.json"))
-    ) {
+    const included = workspacePathMembership(declaration, relative);
+    if (included === false) {
+      return false;
+    }
+    if (included && existsSync(path.join(directory, "package.json"))) {
       return true;
     }
   }
@@ -372,18 +382,19 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
-function hasSourceProjectLayout(
+function getSourceProjectLayout(
   directory: string,
   filename: string,
-  explicitConfigDirectory: string | undefined,
-): boolean {
+): "direct" | "nested" | undefined {
   const libraries = path.join(directory, "libs");
-  return (
-    ((existsSync(libraries) && hasLibraryPackage(libraries)) ||
-      ((directory === explicitConfigDirectory || hasDefaultOxlintConfig(directory)) &&
-        hasOwnLibraryCollection(directory, filename))) &&
+  if (existsSync(libraries) && hasLibraryPackage(libraries) && isNamedPackage(directory)) {
+    return "direct";
+  }
+  return getLibPathParts(directory, filename) &&
+    hasOwnLibraryCollection(directory, filename) &&
     isNamedPackage(directory)
-  );
+    ? "nested"
+    : undefined;
 }
 
 function isSeparateSourceProject(
@@ -434,9 +445,16 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         ? inferredProject
         : directory;
     }
-    if (hasSourceProjectLayout(directory, filename, configDirectory)) {
+    const projectLayout = getSourceProjectLayout(directory, filename);
+    if (projectLayout) {
       sourceProjects.push(directory);
-      if (!inferredProject && isSeparateSourceProject(directory, configDirectory)) {
+      if (
+        !inferredProject &&
+        (projectLayout === "direct" ||
+          directory === configDirectory ||
+          hasDefaultOxlintConfig(directory)) &&
+        isSeparateSourceProject(directory, configDirectory)
+      ) {
         inferredProject = directory;
       }
     }
