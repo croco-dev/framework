@@ -112,8 +112,11 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
       continue;
     }
     const [sourceDomain, sourcePath] = source;
+    const domainDirectory = path.join(ancestor, sourceDomain);
     const sourceLayer = sourcePath.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
+    let peerLibrary: boolean | undefined;
+    const hasPeer = () => (peerLibrary ??= hasPeerLibrary(ancestor, sourceDomain));
     const shallowDirectLayer =
       !isOutsideWorkspace(path.relative(directory, ancestor)) && /^[^/]+\/[^/]+$/.test(sourcePath);
     const directLayer =
@@ -122,21 +125,33 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
         policyPath === sourceLayer ||
         shallowDirectLayer ||
         DIRECT_LIBRARY_LAYERS.some(
-          (layer) => layer !== sourceLayer && existsSync(path.join(ancestor, sourceDomain, layer)),
-        ));
-    if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
+          (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
+        ) ||
+        hasPeer());
+    const entrypoint =
+      !sourcePath.includes("/") &&
+      LIBRARY_SOURCE_DIRECTORIES.some((source) => existsSync(path.join(domainDirectory, source))) &&
+      hasPeer();
+    if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer && !entrypoint) {
       continue;
     }
     // A policy at a domain-shaped path could belong to a checkout under an outer libs directory.
-    if (policyPath === "" && !directLayer && !hasPeerLibrary(ancestor, sourceDomain)) {
+    if (policyPath === "" && !directLayer && !hasPeer()) {
       continue;
     }
-    const nestedCollection = libraryDirectory && getLibPathParts(parent, libraryDirectory)?.[1];
+    if (!libraryDirectory) {
+      libraryDirectory = ancestor;
+      continue;
+    }
+
+    const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
+    const nestedSourceDirectory = path.dirname(libraryDirectory);
     if (
-      !libraryDirectory ||
-      (nestedCollection &&
-        /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection) &&
-        (policyPath !== undefined || hasPeerLibrary(ancestor, sourceDomain)))
+      nestedCollection &&
+      /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection) &&
+      // A cwd or policy inside src/libs cannot distinguish a private collection from a checkout.
+      (hasPeer() ||
+        DIRECT_LIBRARY_LAYERS.some((layer) => existsSync(path.join(nestedSourceDirectory, layer))))
     ) {
       libraryDirectory = ancestor;
     }

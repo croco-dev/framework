@@ -10,6 +10,85 @@ const oxlintPath = fileURLToPath(
   new URL("../../../../node_modules/oxlint/bin/oxlint", import.meta.url),
 );
 
+it.each([
+  {
+    case: "checkout named src with a sibling policy",
+    checkout: "libs/worktrees/src",
+    source: "libs/orders/src/ui/entry.ts",
+    imported: "../../../payments/src/payment",
+    files: ["libs/payments/src/payment.ts"],
+    nestedCwd: "libs/orders/src/ui",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "library root entrypoint",
+    checkout: "libs/project",
+    source: "libs/orders/index.ts",
+    imported: "../payments",
+    files: ["libs/orders/src/example.ts", "libs/payments/src/example.ts", "libs/payments/index.ts"],
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "direct layer with a peer library and no sibling layers",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/service/entry.ts",
+    imported: "../../payments/datasource/repo",
+    files: ["libs/payments/datasource/repo.ts", "apps/checker/index.ts"],
+    nestedCwd: "apps/checker",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+])("keeps ownership from another invocation directory for $case", (fixture) => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
+  try {
+    const workspace = join(directory, fixture.checkout);
+    const source = join(workspace, fixture.source);
+    for (const name of [...fixture.files, fixture.source]) {
+      const file = join(workspace, name);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        name === fixture.source ? `export * from '${fixture.imported}';\n` : "export {};\n",
+      );
+    }
+
+    const config = join(directory, "lint", "policy.json");
+    mkdirSync(dirname(config));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        categories: { correctness: "off" },
+        jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
+        rules: {
+          "@croco/oxlint-rules/no-cross-domain-import": "error",
+          "@croco/oxlint-rules/no-datasource-import": "error",
+        },
+      }),
+    );
+
+    const expected = fixture.ruleNames.map((ruleName) => [
+      `@croco/oxlint-rules(${ruleName})`,
+      source,
+    ]);
+    for (const cwd of [workspace, join(workspace, fixture.nestedCwd)]) {
+      const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", "-c", config, source], {
+        cwd,
+        encoding: "utf8",
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.stderr).toBe("");
+      const { diagnostics } = JSON.parse(result.stdout) as {
+        diagnostics: { code: string; filename: string }[];
+      };
+      const reports = diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)]);
+      expect(reports.sort(), cwd).toEqual(expected);
+      expect(result.status).toBe(1);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 type BoundaryCase = [
   checkout: string,
   invocation: "root" | "inside" | "outside" | "policy",
