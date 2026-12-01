@@ -660,8 +660,7 @@ function prepareNpmWorkspace(
   expand: ExpandWorkspacePattern,
 ): WorkspaceMembership | undefined {
   const compile = (pattern: string, options?: MinimatchOptions) => {
-    const normalized = options?.windowsPathsNoEscape ? pattern.replace(/\\/g, "/") : pattern;
-    const checked = expand(normalized);
+    const checked = expand(pattern);
     return (
       checked && new Minimatch(pattern, { ...options, braceExpandMax: checked.braceExpandMax })
     );
@@ -706,11 +705,15 @@ function prepareNpmWorkspace(
     }
   }
   // npm's final Glob walk treats leading hash and bang characters as part of the pattern.
-  const globOptions = { nocomment: true, nonegate: true, windowsPathsNoEscape: true };
+  const nocase = process.platform === "darwin" || process.platform === "win32";
+  const globOptions = { nocomment: true, nonegate: true, nocase, optimizationLevel: 2 };
   const includedPaths = inclusions
     .filter((pattern) => !exclusions.some(({ matcher }) => matcher.match(pattern)))
     .map((pattern) => {
-      const glob = compile(pattern.replace(/\\/g, "/").replace(/\/?$/, "/"), globOptions);
+      const glob = compile(pattern.replace(/\\/g, "/").replace(/\/?$/, "/"), {
+        ...globOptions,
+        nocaseMagicOnly: nocase,
+      });
       if (!glob) {
         return undefined;
       }
@@ -722,9 +725,7 @@ function prepareNpmWorkspace(
       });
       return { glob, workspaceMatch };
     });
-  const excludedPaths = exclusions.map(({ glob }) =>
-    compile(glob, { dot: true, nocomment: true, nonegate: true }),
-  );
+  const excludedPaths = exclusions.map(({ glob }) => compile(glob, { ...globOptions, dot: true }));
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
     !excludedPaths.every((matcher) => matcher !== undefined)
@@ -732,9 +733,6 @@ function prepareNpmWorkspace(
     return undefined;
   }
   return (relativePath) => {
-    if (relativePath.split("/").includes("node_modules")) {
-      return undefined;
-    }
     const directoryPath = `${relativePath}/`;
     if (
       excludedPaths.some((matcher) => matcher.match(relativePath) || matcher.match(directoryPath))
@@ -795,14 +793,19 @@ function preparePnpmWorkspace(
     regex: false,
   });
   return (relativePath) => {
-    if (
-      relativePath.split("/").some((name) => name === "node_modules" || name === "bower_components")
-    ) {
-      return undefined;
-    }
     const manifestPath = `${relativePath}/package.json`;
     return excludesManifest(manifestPath) ? false : includesManifest(manifestPath) || undefined;
   };
+}
+
+function isIgnoredWorkspacePath(
+  segments: readonly string[],
+  packageManager: WorkspaceDeclaration["packageManager"],
+): boolean {
+  return segments.some(
+    (segment) =>
+      segment === "node_modules" || (packageManager === "pnpm" && segment === "bower_components"),
+  );
 }
 
 function workspacePathMembership(
@@ -810,10 +813,14 @@ function workspacePathMembership(
   directory: string,
   declaration: WorkspaceDeclaration,
 ): boolean | undefined {
-  const relative = path.relative(root, directory).split(path.sep).join("/");
-  if (workspacePathDepth(relative) > MAX_WORKSPACE_PATH_COMPONENTS) {
+  const segments = path.relative(root, directory).split(path.sep);
+  if (
+    segments.length > MAX_WORKSPACE_PATH_COMPONENTS ||
+    isIgnoredWorkspacePath(segments, declaration.packageManager)
+  ) {
     return undefined;
   }
+  const relative = segments.join("/");
   return prepareWorkspace(declaration.packageManager, declaration.patterns)?.(relative);
 }
 
@@ -823,6 +830,13 @@ function isWorkspaceMember(
   declaration: WorkspaceDeclaration,
   boundary = root,
 ): boolean {
+  const relative = path.relative(root, project);
+  if (
+    isOutsideWorkspace(relative) ||
+    isIgnoredWorkspacePath(relative.split(path.sep), declaration.packageManager)
+  ) {
+    return false;
+  }
   const manifestNames: readonly PackageManifestName[] =
     declaration.packageManager === "pnpm" ? PNPM_PACKAGE_MANIFESTS : NPM_PACKAGE_MANIFESTS;
   for (let directory = project; directory !== boundary; directory = path.dirname(directory)) {
