@@ -41,13 +41,26 @@ function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean 
 }
 
 function resolveUnmarkedWorkspace(directory: string, filename: string): string {
-  if (path.relative(directory, filename).startsWith(`libs${path.sep}`)) {
+  const relativeSource = path.relative(directory, filename);
+  if (!relativeSource.startsWith(`src${path.sep}`) && getLibPathParts(directory, filename)) {
     return directory;
   }
 
-  // A policy directly in a library collection or domain can own that collection.
-  const libraries = path.basename(directory) === "libs" ? directory : path.dirname(directory);
-  return path.basename(libraries) === "libs" ? path.dirname(libraries) : directory;
+  // Recover the conventional libs/<domain>/src layout when only a nested policy is present.
+  for (
+    let ancestor = directory;
+    ancestor !== path.dirname(ancestor);
+    ancestor = path.dirname(ancestor)
+  ) {
+    if (path.basename(ancestor) !== "libs") {
+      continue;
+    }
+
+    const parent = path.dirname(ancestor);
+    const parts = getLibPathParts(parent, filename);
+    return ancestor === directory || parts?.[1].startsWith("src/") ? parent : directory;
+  }
+  return directory;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {

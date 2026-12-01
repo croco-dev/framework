@@ -78,6 +78,16 @@ it.each([
     "non-library",
   ],
   ["libs/project", "outside", ".oxlintrc.json", "-c=", undefined, false, false, "pnpm-workspace"],
+  ["libs/project", "outside", ".oxlintrc.json", "-c=", undefined, false, false],
+  [
+    "libs/worktrees/service/project",
+    "inside",
+    "templates/addon/libs/orders/src/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
