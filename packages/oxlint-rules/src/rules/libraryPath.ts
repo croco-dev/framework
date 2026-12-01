@@ -800,15 +800,20 @@ function isWorkspaceMember(
   root: string,
   project: string,
   declaration: WorkspaceDeclaration,
+  boundary = root,
 ): boolean {
   const manifestNames: readonly PackageManifestName[] =
     declaration.packageManager === "pnpm" ? PNPM_PACKAGE_MANIFESTS : NPM_PACKAGE_MANIFESTS;
-  for (let directory = project; directory !== root; directory = path.dirname(directory)) {
+  for (let directory = project; directory !== boundary; directory = path.dirname(directory)) {
     if (!readPackageManifest(directory, manifestNames)) {
       continue;
     }
     const included = workspacePathMembership(root, directory, declaration);
-    if (included === false && isIncludedLibraryLayer(directory, { directory: root, declaration })) {
+    if (
+      included === false &&
+      boundary === root &&
+      isIncludedLibraryLayer(directory, { directory: root, declaration })
+    ) {
       return true;
     }
     if (included !== undefined) {
@@ -2339,13 +2344,28 @@ function resolveDeclaredWorkspace(
   const declaredRoots = new Set(declarations.map(({ directory }) => directory));
   let lockedDeclaration: DeclaredWorkspace | undefined;
   for (const [index, workspace] of workspaceChain.entries()) {
-    if (
-      hasOwnPackageLock(workspace.directory) &&
-      (index === 0 || findExcludingWorkspace(workspace.directory))
-    ) {
-      lockedDeclaration = workspace;
-      applicableWorkspaces = workspaceChain.slice(index);
+    if (!hasOwnPackageLock(workspace.directory)) {
+      continue;
     }
+    const excludedBy = findExcludingWorkspace(workspace.directory);
+    const hasHostMember = applicableWorkspaces.some((host) => {
+      if (
+        host.directory.length >= workspace.directory.length ||
+        (excludedBy && host.directory.length > excludedBy.directory.length)
+      ) {
+        return false;
+      }
+      // An exact root exclusion does not exclude actual packages beneath that root.
+      return (
+        isWorkspaceMember(host.directory, sourceDirectory, host.declaration, workspace.directory) ||
+        (!excludedBy && isWorkspaceMember(host.directory, workspace.directory, host.declaration))
+      );
+    });
+    if (hasHostMember) {
+      continue;
+    }
+    lockedDeclaration = workspace;
+    applicableWorkspaces = workspaceChain.slice(index);
   }
   const lockedRoot = Array.from(new Set([...sourceProjects, ...declaredRoots]))
     .sort((first, second) => second.length - first.length)

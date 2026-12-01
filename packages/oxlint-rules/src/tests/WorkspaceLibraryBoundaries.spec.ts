@@ -2042,6 +2042,29 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import"],
   },
+  ...(["named", "manifestless"] as const).map((archiveKind) => ({
+    case: `a ${archiveKind} locked workspace owns its ordinary source`,
+    checkout: "libs/archive",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      ...(archiveKind === "named"
+        ? ["package.json", "../../packages/main/package.json"]
+        : ["../peer/package.json", "../peer/src/index.ts"]),
+      "../../pnpm-lock.yaml",
+      "pnpm-lock.yaml",
+      "packages/api/package.json",
+      "otherlibs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      archiveKind === "named" ? "packages:\n  - packages/*\n" : "packages:\n  - libs/*\n",
+    localWorkspace: "packages:\n  - packages/*\n",
+    pnpmLockMember: "packages/api",
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src/service",
+    ruleNames: [],
+  })),
   {
     case: "an explicitly excluded locked export beneath library src",
     checkout: "libs/orders/src/demo",
@@ -2899,6 +2922,27 @@ it.each([
     ruleNames:
       hostMembership === "included" ? ["no-cross-domain-import", "no-datasource-import"] : [],
   })),
+  {
+    case: "a direct host member remains owned below an excluded workspace root",
+    checkout: "libs/orders/service",
+    source: "src/index.ts",
+    imported: "../../../payments/datasource/src/repository",
+    files: [
+      "../package.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "src/package.json",
+      "../../payments/package.json",
+      "../../payments/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - libs/orders/service/src\n  - '!libs/orders/service'\n",
+    localWorkspace: "packages:\n  - src\n",
+    policyPackage: ".",
+    nestedCwd: "src",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
   ...(["slash", "trailing comma", "hash", "open comment"] as const).map((jsonPolicySyntax) => ({
     case: `JSON policy with ${jsonPolicySyntax} keeps Git archive ownership`,
     checkout: ".",
