@@ -40,13 +40,14 @@ function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean 
   return !isOutsideWorkspace(relativePath) && relativePath.split(path.sep).includes("libs");
 }
 
-function findLibraryParent(directory: string): string | undefined {
-  for (let parent = directory; parent !== path.dirname(parent); parent = path.dirname(parent)) {
-    if (path.basename(parent) === "libs") {
-      return path.dirname(parent);
-    }
+function resolveUnmarkedWorkspace(directory: string, filename: string): string {
+  if (path.relative(directory, filename).startsWith(`libs${path.sep}`)) {
+    return directory;
   }
-  return undefined;
+
+  // A policy directly in a library collection or domain can own that collection.
+  const libraries = path.basename(directory) === "libs" ? directory : path.dirname(directory);
+  return path.basename(libraries) === "libs" ? path.dirname(libraries) : directory;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -67,8 +68,11 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         workspaceRoot = directory;
       }
     }
-    if (existsSync(path.join(directory, ".git"))) {
-      // A config outside the checkout or inside one of its libraries does not set the boundary.
+    if (
+      existsSync(path.join(directory, ".git")) ||
+      existsSync(path.join(directory, "pnpm-workspace.yaml"))
+    ) {
+      // A config outside the project or inside one of its libraries does not set the boundary.
       return workspaceRoot &&
         !isOutsideWorkspace(path.relative(directory, workspaceRoot)) &&
         !isWithinLibraryTree(directory, workspaceRoot)
@@ -77,11 +81,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  // An exported workspace may have a policy in a library and no enclosing project marker.
-  if (workspaceRoot && workspaceRoot !== cwd && !getLibPathParts(workspaceRoot, filename)) {
-    return findLibraryParent(workspaceRoot) ?? workspaceRoot;
-  }
-  return workspaceRoot ?? cwd;
+  return workspaceRoot ? resolveUnmarkedWorkspace(workspaceRoot, filename) : cwd;
 }
 
 export function getLibPathParts(

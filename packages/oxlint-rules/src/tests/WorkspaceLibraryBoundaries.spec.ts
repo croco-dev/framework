@@ -57,6 +57,27 @@ it.each([
     false,
     false,
   ],
+  [
+    "libs/worktrees/service/project",
+    "policy",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "inner-libs",
+  ],
+  [
+    "libs/worktrees/service/project",
+    "outside",
+    ".oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "non-library",
+  ],
+  ["libs/project", "outside", ".oxlintrc.json", "-c=", undefined, false, false, "pnpm-workspace"],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -67,13 +88,16 @@ it.each([
     additionalConfig,
     disableNestedConfig,
     hasGit = true,
+    layout,
   ) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
     const orders = "templates/addon/libs/orders";
-    const source = additionalConfig ? `${orders}/src/libs` : `${orders}/src`;
-    const parent = additionalConfig ? "../" : "";
+    const hasInnerLibs = additionalConfig || layout === "inner-libs";
+    const isNonLibrary = layout === "non-library";
+    const source = isNonLibrary ? "apps" : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
+    const parent = hasInnerLibs ? "../" : "";
     const ui = `${source}/ui/entry.ts`;
     const service = `${source}/service/entry.ts`;
     try {
@@ -81,6 +105,9 @@ it.each([
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
       if (hasGit) {
         mkdirSync(join(workspace, ".git"));
+      }
+      if (layout === "pnpm-workspace") {
+        writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages: []\n");
       }
       writeFileSync(
         config,
@@ -110,12 +137,13 @@ it.each([
         writeFileSync(selectedConfig, JSON.stringify({ extends: [config] }));
       }
 
-      const cwd =
-        invocation === "root"
-          ? workspace
-          : invocation === "inside"
-            ? dirname(join(workspace, ui))
-            : directory;
+      const workingDirectories = {
+        root: workspace,
+        inside: dirname(join(workspace, ui)),
+        outside: directory,
+        policy: dirname(selectedConfig),
+      };
+      const cwd = workingDirectories[invocation];
       const configArgs = inlineConfig
         ? [`${inlineConfig}${selectedConfig}`]
         : ["-c", selectedConfig];
@@ -133,16 +161,17 @@ it.each([
       const output = JSON.parse(result.stdout) as {
         diagnostics: { code: string; filename: string }[];
       };
+      const expected = isNonLibrary
+        ? []
+        : [
+            ["@croco/oxlint-rules(no-cross-domain-import)", join(workspace, ui)],
+            ["@croco/oxlint-rules(no-datasource-import)", join(workspace, service)],
+          ];
       expect(
         output.diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)]),
-      ).toEqual(
-        expect.arrayContaining([
-          ["@croco/oxlint-rules(no-cross-domain-import)", join(workspace, ui)],
-          ["@croco/oxlint-rules(no-datasource-import)", join(workspace, service)],
-        ]),
-      );
-      expect(output.diagnostics).toHaveLength(2);
-      expect(result.status).toBe(1);
+      ).toEqual(expect.arrayContaining(expected));
+      expect(output.diagnostics).toHaveLength(expected.length);
+      expect(result.status).toBe(isNonLibrary ? 0 : 1);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
