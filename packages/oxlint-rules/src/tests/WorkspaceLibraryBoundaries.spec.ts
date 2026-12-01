@@ -212,6 +212,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   })),
   {
+    case: "the selected checkout policy supersedes a default policy for archive ownership",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.json",
+    rootCustomPolicy: true,
+    rootCustomPolicyEveryRun: true,
+    inactiveDefaultOwnPolicy: true,
+    nestedCwd: "libs/archive/apps/admin",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "test code in a single library package",
     checkout: "libs/project",
     source: "libs/orders/test/service/index.ts",
@@ -1400,6 +1419,44 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a library named libs owns the source domain",
+    checkout: "libs/worktrees/project",
+    source: "libs/libs/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/libs/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "a named export with a local policy and ordinary otherlibs",
+    checkout: "libs/project",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["package.json", "otherlibs/orders/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src",
+    ruleNames: [],
+  },
+  {
+    case: "an inherited project policy recognizes deep direct library layers",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/service/handlers/index.ts",
+    imported: "../../adapters/datasource/repository",
+    additionalImport: "../../../payments/datasource/repository",
+    files: ["libs/orders/adapters/datasource/repository.ts"],
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    rootCustomPolicy: true,
+    rootPolicyOutsideExport: true,
+    nestedCwd: "libs/orders/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import", "no-datasource-import"],
+  },
+  {
     case: "ordinary otherlibs layers beneath a shared ancestor policy",
     checkout: "libs/worktrees/project",
     source: "otherlibs/orders/service/index.ts",
@@ -1898,7 +1955,6 @@ it.each([
     enclosingGit: true,
     policyPackage: ".",
     policyFilename: "project-policy.json",
-    disabledNested: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -2418,6 +2474,9 @@ it.each([
       usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
     );
     writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
+    if (fixture.inactiveDefaultOwnPolicy) {
+      writeFileSync(rootDefaultConfig, policy);
+    }
     if (fixture.inactivePolicyExtends) {
       writeFileSync(
         rootDefaultConfig,
@@ -2484,7 +2543,7 @@ it.each([
         (fixture.rootDefaultPolicy && index === 0);
       const selectedConfig = fixture.explicitRootDefaultPolicy
         ? rootDefaultConfig
-        : fixture.rootCustomPolicy && index === 0
+        : fixture.rootCustomPolicy && (index === 0 || fixture.rootCustomPolicyEveryRun)
           ? rootConfig
           : config;
       const configArgs = useDefaultPolicy ? [] : ["-c", selectedConfig];

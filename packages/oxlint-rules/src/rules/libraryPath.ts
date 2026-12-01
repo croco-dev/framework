@@ -947,7 +947,8 @@ function resolveUnmarkedWorkspace(
     const sourceSegments = sourcePath.split("/");
     const [sourceLayer, nestedLayer] = sourceSegments;
     const policyPath = getLibPathParts(parent, directory)?.[1];
-    const isConfiguredCollection = hasSourcePolicy && parent === directory;
+    const isConfiguredCollection =
+      (hasSourcePolicy && parent === directory) || usesProjectPolicy(parent);
     const isConfiguredSourceCollection = hasSourcePolicy && parent === path.join(directory, "src");
     let peerLibrary: boolean | undefined;
     const hasPeer = () =>
@@ -964,6 +965,15 @@ function resolveUnmarkedWorkspace(
       continue;
     }
     const otherLibsIndex = sourceSegments.indexOf("otherlibs");
+    if (
+      !libraryDirectory &&
+      otherLibsIndex === 0 &&
+      domainDirectory === directory &&
+      hasSourcePolicy &&
+      hasPeer() === false
+    ) {
+      continue;
+    }
     if (!libraryDirectory && otherLibsIndex >= 0 && !hasNamedManifest()) {
       const layerIndex = sourceLayer === "src" ? 1 : 0;
       const layer = sourceSegments[layerIndex];
@@ -1063,7 +1073,7 @@ function resolveUnmarkedWorkspace(
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
-    if (nestedCollection && hasDomainEvidence()) {
+    if (nestedCollection !== undefined && hasDomainEvidence()) {
       libraryDirectory = ancestor;
       continue;
     }
@@ -1379,7 +1389,8 @@ function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: stri
   let inheritedDirectories: ReadonlySet<string> | undefined;
   return (directory: string): boolean => {
     if (
-      (!disableNestedConfig || (!explicitPolicy && cwd === directory)) &&
+      !explicitPolicy &&
+      (!disableNestedConfig || cwd === directory) &&
       hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES)
     ) {
       return true;
@@ -1467,6 +1478,7 @@ function resolveGitWorkspace(
   sourceProject: string | undefined,
   filename: string,
   usesProjectPolicy: (directory: string) => boolean,
+  explicitPolicy: string | undefined,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
@@ -1474,8 +1486,11 @@ function resolveGitWorkspace(
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
-    const checkoutPolicy =
-      cliConfigPath && disableNestedConfig ? undefined : defaultPolicyFile(checkoutRoot);
+    // A library-local config can override rules without changing the checkout's boundary.
+    const explicitCheckoutPolicy =
+      explicitPolicy &&
+      (disableNestedConfig || !isWithinLibraryTree(checkoutRoot, path.dirname(explicitPolicy)));
+    const checkoutPolicy = explicitCheckoutPolicy ? undefined : defaultPolicyFile(checkoutRoot);
     ownsAppScope = checkoutPolicy
       ? policyDirectories(checkoutPolicy).has(sourceProject)
       : usesProjectPolicy(sourceProject);
@@ -1634,7 +1649,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
           filename,
           directory,
           usesProjectPolicy,
-        ) ?? resolveGitWorkspace(directory, inferredProject, filename, usesProjectPolicy)
+        ) ??
+        resolveGitWorkspace(directory, inferredProject, filename, usesProjectPolicy, explicitPolicy)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
