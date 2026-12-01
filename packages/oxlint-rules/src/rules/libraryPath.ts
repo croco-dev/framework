@@ -762,18 +762,20 @@ function hasWorkspaceMarker(directory: string): boolean {
   );
 }
 
+function hasLibraryLayoutDirectory(directory: string, name: string): boolean {
+  const candidate = path.join(directory, name);
+  return (
+    hasDirectory(candidate) &&
+    (name === "src"
+      ? !hasWorkspaceMarker(candidate)
+      : !existsSync(path.join(candidate, ".git")) && !hasOwnPackageLock(candidate))
+  );
+}
+
 function hasLibraryLayout(directory: string): boolean {
   return (
     hasRegularWorkspaceEntry(directory, LIBRARY_LAYOUT_FILES) ||
-    LIBRARY_LAYOUT_DIRECTORIES.some((name) => {
-      const candidate = path.join(directory, name);
-      return (
-        hasDirectory(candidate) &&
-        (name === "src"
-          ? !hasWorkspaceMarker(candidate)
-          : !existsSync(path.join(candidate, ".git")) && !hasOwnPackageLock(candidate))
-      );
-    })
+    LIBRARY_LAYOUT_DIRECTORIES.some((name) => hasLibraryLayoutDirectory(directory, name))
   );
 }
 
@@ -831,7 +833,7 @@ function hasDirectory(directory: string): boolean {
 
 function hasSiblingLibraryLayer(directory: string, layer: string): boolean {
   return DIRECT_LIBRARY_LAYERS.some(
-    (peer) => peer !== layer && hasDirectory(path.join(directory, peer)),
+    (peer) => peer !== layer && hasLibraryLayoutDirectory(directory, peer),
   );
 }
 
@@ -991,6 +993,14 @@ function resolveUnmarkedWorkspace(
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    if (
+      ancestor === directory &&
+      hasSourcePolicy &&
+      sourceDomain === "otherlibs" &&
+      hasPeer() === false
+    ) {
+      continue;
+    }
     const ordinarySourceIndex = sourceSegments.indexOf("src", 1);
     if (
       !libraryDirectory &&
@@ -1062,10 +1072,7 @@ function resolveUnmarkedWorkspace(
     }
     const namedLayer = DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
     const hasLayerManifest = () => isNamedPackage(path.join(domainDirectory, sourceLayer));
-    const hasPeerLayer = () =>
-      DIRECT_LIBRARY_LAYERS.some(
-        (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
-      );
+    const hasPeerLayer = () => hasSiblingLibraryLayer(domainDirectory, sourceLayer);
     const shallowDirectLayer = sourceSegments.length === 2;
     const directLayer =
       namedLayer &&
@@ -1083,10 +1090,7 @@ function resolveUnmarkedWorkspace(
     const nestedLayerEvidence =
       DIRECT_LIBRARY_LAYERS.includes(nestedLayer) &&
       (isConfiguredCollection ||
-        DIRECT_LIBRARY_LAYERS.some(
-          (layer) =>
-            layer !== nestedLayer && existsSync(path.join(domainDirectory, sourceLayer, layer)),
-        ));
+        hasSiblingLibraryLayer(path.join(domainDirectory, sourceLayer), nestedLayer));
     // An arbitrary folder followed by src can be the checkout itself, not a library layout.
     const hasSourceLayout =
       sourceLayer === "src" ||
@@ -1142,9 +1146,7 @@ function resolveUnmarkedWorkspace(
       hasPeer() ||
       (namedLayer && (hasPeerLayer() || hasLayerManifest())) ||
       hasNamedManifest() ||
-      DIRECT_LIBRARY_LAYERS.some(
-        (layer) => layer !== nestedBranch && existsSync(path.join(enclosingSourceDirectory, layer)),
-      )
+      hasSiblingLibraryLayer(enclosingSourceDirectory, nestedBranch)
     ) {
       libraryDirectory = ancestor;
     }
@@ -1530,7 +1532,7 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
     (hasLibraryLayout(enclosingDomain) &&
       hasLibraryPackage(path.dirname(enclosingDomain), {
         excludedDomain: path.basename(enclosingDomain),
-      })) ||
+      }) !== false) ||
     (layer !== undefined &&
       DIRECT_LIBRARY_LAYERS.includes(layer) &&
       isNamedPackage(path.join(layerRoot, layer)) &&
