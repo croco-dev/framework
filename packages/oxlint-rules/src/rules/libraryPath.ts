@@ -232,15 +232,23 @@ function hasLibraryLayout(directory: string): boolean {
   return LIBRARY_LAYOUT_MARKERS.some((marker) => existsSync(path.join(directory, marker)));
 }
 
-function hasLibraryPackage(collection: string, excludedDomain?: string): boolean {
+function hasLibraryPackage(
+  collection: string,
+  excludedDomain?: string,
+  sourceLayer?: string,
+): boolean {
   try {
-    return readdirSync(collection, { withFileTypes: true }).some(
-      (entry) =>
-        entry.isDirectory() &&
-        entry.name !== excludedDomain &&
-        hasLibraryLayout(path.join(collection, entry.name)) &&
-        !hasWorkspaceMarker(path.join(collection, entry.name)),
-    );
+    return readdirSync(collection, { withFileTypes: true }).some((entry) => {
+      if (!entry.isDirectory() || entry.name === excludedDomain) {
+        return false;
+      }
+      const library = path.join(collection, entry.name);
+      return (
+        (hasLibraryLayout(library) ||
+          Boolean(sourceLayer && existsSync(path.join(library, sourceLayer)))) &&
+        !hasWorkspaceMarker(library)
+      );
+    });
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
       return false;
@@ -316,7 +324,8 @@ function resolveUnmarkedWorkspace(
       !entrypoint &&
       !hasNamedManifest() &&
       !hasDomainEvidence() &&
-      !hasLayerManifest()
+      !hasLayerManifest() &&
+      !(sourcePath.includes("/") && hasLibraryPackage(ancestor, sourceDomain, sourceLayer))
     ) {
       continue;
     }
@@ -415,6 +424,27 @@ function isSeparateSourceProject(
   return localPolicy || !enclosingProjectIsNamed;
 }
 
+function resolveGitWorkspace(
+  checkoutRoot: string,
+  sourceProject: string | undefined,
+  explicitConfigDirectory: string | undefined,
+): string {
+  const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
+  if (!sourceProject || !library) {
+    return checkoutRoot;
+  }
+  const [, nestedPath] = library;
+  if (nestedPath) {
+    const enclosingDomain = path.resolve(sourceProject, ...nestedPath.split("/").map(() => ".."));
+    return isNamedPackage(enclosingDomain) ? checkoutRoot : sourceProject;
+  }
+  return checkoutRoot === explicitConfigDirectory ||
+    hasDefaultOxlintConfig(checkoutRoot) ||
+    isNamedPackage(checkoutRoot)
+    ? checkoutRoot
+    : sourceProject;
+}
+
 export function findWorkspaceRoot(filename: string, cwd: string): string {
   const explicitConfigDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
   const configDirectory =
@@ -430,23 +460,16 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     // A declared workspace retains ownership of its libraries and their private collections.
     if (hasWorkspaceDeclaration(directory)) {
       const declaration = sourceProjects.length ? readWorkspaceDeclaration(directory) : undefined;
-      return declaration
-        ? (sourceProjects.findLast(
-            (project) => !isWorkspaceMember(directory, project, declaration),
-          ) ?? directory)
-        : directory;
+      if (!declaration || isWorkspaceMember(directory, path.dirname(filename), declaration)) {
+        return directory;
+      }
+      return (
+        sourceProjects.findLast((project) => !isWorkspaceMember(directory, project, declaration)) ??
+        directory
+      );
     }
     if (existsSync(path.join(directory, ".git"))) {
-      if (
-        inferredProject &&
-        isWithinLibraryTree(directory, inferredProject) &&
-        directory !== configDirectory &&
-        !hasDefaultOxlintConfig(directory) &&
-        !isNamedPackage(directory)
-      ) {
-        return inferredProject;
-      }
-      return directory;
+      return resolveGitWorkspace(directory, inferredProject, configDirectory);
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
     if (projectLayout) {
