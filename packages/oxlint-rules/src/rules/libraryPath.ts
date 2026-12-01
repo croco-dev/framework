@@ -13,7 +13,7 @@ import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
 import { Minimatch } from "minimatch";
 import picomatch from "picomatch";
-import { parseDocument, YAMLParseError } from "yaml";
+import { CST, Lexer, parseDocument, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
 import type { BigIntStats } from "node:fs";
 
@@ -70,6 +70,9 @@ const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"]
 type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
+const MAX_YAML_TOKENS = 65_536;
+const MAX_YAML_FIELD_SEPARATORS = 4_096;
+const MAX_YAML_ALIASES = 32;
 const MAX_WORKSPACE_PATTERN_LENGTH = 65_536 - "/package.{json,yaml,json5}".length;
 const MAX_WORKSPACE_PATTERNS = 4_096;
 const MAX_WORKSPACE_EXPANSIONS = 4_096;
@@ -204,7 +207,39 @@ function isInvalidMetadata(error: unknown): boolean {
   );
 }
 
+function hasBoundedYamlStructure(contents: string): boolean {
+  let tokens = 0;
+  let fields = 0;
+  let aliases = 0;
+  let scalarContent = false;
+  // The parser's duplicate-key and alias lookups cost more than reading tokens.
+  for (const token of new Lexer().lex(contents)) {
+    if (++tokens > MAX_YAML_TOKENS) {
+      return false;
+    }
+    if (scalarContent) {
+      scalarContent = false;
+      continue;
+    }
+    scalarContent = token === CST.SCALAR;
+    const type = CST.tokenType(token);
+    // Bare flow-map entries and explicit keys can omit the colon.
+    const separatesFields =
+      type === "map-value-ind" || type === "explicit-key-ind" || type === "comma";
+    if (
+      (separatesFields && ++fields > MAX_YAML_FIELD_SEPARATORS) ||
+      (type === "alias" && ++aliases > MAX_YAML_ALIASES)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function parseYamlMetadata(contents: string): unknown {
+  if (!hasBoundedYamlStructure(contents)) {
+    return undefined;
+  }
   const document = parseDocument(contents);
   return document.errors.length === 0 ? document.toJS() : undefined;
 }
@@ -557,7 +592,7 @@ function resolveUnmarkedWorkspace(
     const [sourceDomain, sourcePath] = source;
     const domainDirectory = path.join(ancestor, sourceDomain);
     const nestedLibraryDirectory = path.join(domainDirectory, "libs");
-    const sourceLayer = sourcePath.split("/", 1)[0];
+    const [sourceLayer, nestedLayer] = sourcePath.split("/", 2);
     const policyPath = getLibPathParts(parent, directory)?.[1];
     let peerLibrary: boolean | undefined;
     const hasPeer = () =>
@@ -594,8 +629,11 @@ function resolveUnmarkedWorkspace(
         hasPeerLayer() ||
         hasPeer());
     const entrypoint = !sourcePath.includes("/") && hasPeer();
+    const configuredLayer =
+      hasSourcePolicy && parent === directory && DIRECT_LIBRARY_LAYERS.includes(nestedLayer);
     if (
       ancestor !== directory &&
+      !configuredLayer &&
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
       !entrypoint &&
@@ -715,9 +753,12 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
     isNamedPackage(enclosingDomain) ||
     (DIRECT_LIBRARY_LAYERS.includes(layer) &&
       isNamedPackage(path.join(enclosingDomain, layer)) &&
-      DIRECT_LIBRARY_LAYERS.some(
+      (DIRECT_LIBRARY_LAYERS.some(
         (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
-      ))
+      ) ||
+        hasLibraryPackage(path.dirname(enclosingDomain), {
+          excludedDomain: path.basename(enclosingDomain),
+        })))
   );
 }
 
