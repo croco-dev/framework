@@ -298,6 +298,30 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
+function isSeparateSourceProject(
+  directory: string,
+  explicitConfigDirectory: string | undefined,
+): boolean {
+  const libraries = path.join(directory, "libs");
+  if (!existsSync(libraries) || !isNamedPackage(directory) || !hasLibraryPackage(libraries)) {
+    return false;
+  }
+  const parent = path.dirname(directory);
+  if (path.basename(parent) !== "libs") {
+    return true;
+  }
+  // A named member of an existing collection can have private libraries of its own.
+  if (hasLibraryPackage(parent, path.basename(directory))) {
+    return false;
+  }
+  const enclosingProject = path.dirname(parent);
+  return (
+    directory === explicitConfigDirectory ||
+    hasDefaultOxlintConfig(directory) ||
+    (!hasDefaultOxlintConfig(enclosingProject) && !isNamedPackage(enclosingProject))
+  );
+}
+
 export function findWorkspaceRoot(filename: string, cwd: string): string {
   const explicitConfigDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
   const configDirectory =
@@ -305,20 +329,18 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       ? explicitConfigDirectory
       : undefined;
   let discoveredRoot: string | undefined;
+  let sourceProject: string | undefined;
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     // A checkout or workspace marker defines ownership independently of the active lint policy.
     if (hasWorkspaceMarker(directory)) {
-      if (
-        discoveredRoot &&
-        isWithinLibraryTree(directory, discoveredRoot) &&
-        isNamedPackage(discoveredRoot) &&
-        hasLibraryPackage(path.join(discoveredRoot, "libs"))
-      ) {
-        return discoveredRoot;
-      }
-      return directory;
+      return sourceProject && isWithinLibraryTree(directory, sourceProject)
+        ? sourceProject
+        : directory;
+    }
+    if (!sourceProject && isSeparateSourceProject(directory, configDirectory)) {
+      sourceProject = directory;
     }
     if (
       hasDefaultOxlintConfig(directory) &&
@@ -336,6 +358,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       }
     }
     directory = path.dirname(directory);
+  }
+  if (sourceProject) {
+    return sourceProject;
   }
   const explicitOwnsLibraries =
     configDirectory &&

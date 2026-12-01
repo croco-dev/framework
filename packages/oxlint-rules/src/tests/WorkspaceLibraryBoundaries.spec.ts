@@ -310,6 +310,48 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "source export inside a different Git checkout using a custom policy",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "custom-policy.json",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "source export inside a different Git checkout using a sibling policy",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "ordinary app source below an outer src and domain directory",
+    checkout: "libs/archives/src/domain/project",
+    source: "apps/api/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["package.json", "libs/orders/src/index.ts", "apps/api/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "apps/api/src/service",
+    ruleNames: [],
+  },
+  {
     case: "nested app using the export's libraries with nested configs disabled",
     checkout: "libs/project",
     source: "apps/admin/libs/orders/src/service/index.ts",
@@ -407,7 +449,7 @@ it.each([
     const config = fixture.ancestorPolicy
       ? join(dirname(workspace), "policy.json")
       : fixture.policyPackage
-        ? join(workspace, fixture.policyPackage, ".oxlintrc.json")
+        ? join(workspace, fixture.policyPackage, fixture.policyFilename ?? ".oxlintrc.json")
         : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
     mkdirSync(dirname(config), { recursive: true });
     writeFileSync(
