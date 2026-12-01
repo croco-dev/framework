@@ -161,7 +161,7 @@ function readWorkspaceMetadata<
   } | null,
 >(
   filename: string,
-  parse: (contents: string) => T | undefined,
+  parse: (contents: string, hasByteOrderMark: boolean) => T | undefined,
   cacheKey = filename,
   cache = metadataCache,
 ): T | undefined {
@@ -191,7 +191,8 @@ function readWorkspaceMetadata<
     try {
       const contents = buffer.subarray(0, length);
       if (isUtf8(contents)) {
-        value = parse(contents.toString("utf8").replace(/^\uFEFF/u, ""));
+        const text = contents.toString("utf8");
+        value = parse(text.replace(/^\uFEFF/u, ""), text.startsWith("\uFEFF"));
       }
     } catch (error) {
       if (!isInvalidMetadata(error)) {
@@ -1866,6 +1867,41 @@ function hasCompleteJsonModuleLineage(config: Record<string, unknown>): boolean 
   return true;
 }
 
+function normalizeOxlintHashComments(contents: string): string {
+  if (!contents.includes("#")) {
+    return contents;
+  }
+  let result = "";
+  let start = 0;
+  for (let index = 0; index < contents.length; index += 1) {
+    const character = contents[index];
+    const next = contents[index + 1];
+    if (character === '"') {
+      for (index += 1; index < contents.length && contents[index] !== '"'; index += 1) {
+        if (contents[index] === "\\") {
+          index += 1;
+        }
+      }
+    } else if (character === "/" && next === "*") {
+      const end = contents.indexOf("*/", index + 2);
+      if (end < 0) {
+        break;
+      }
+      index = end + 1;
+    } else if (character === "#" || (character === "/" && next === "/")) {
+      if (character === "#") {
+        result += contents.slice(start, index) + "//";
+        start = index + 1;
+      }
+      index = contents.indexOf("\n", index + 1);
+      if (index < 0) {
+        break;
+      }
+    }
+  }
+  return result + contents.slice(start);
+}
+
 function readPolicyLineage(
   filename: string,
   policyFile: string,
@@ -1879,12 +1915,17 @@ function readPolicyLineage(
   }
   return readWorkspaceMetadata(
     policyFile,
-    (contents) => {
+    (contents, hasByteOrderMark) => {
       if (mode) {
         return readTypeScriptPolicyParents(filename, contents, mode, checkNativeSyntax);
       }
+      if (format === "json-file" && hasByteOrderMark) {
+        return undefined;
+      }
       const config: unknown = JSON.parse(
-        format === "json-module" ? contents : stripJsonComments(contents),
+        format === "json-module"
+          ? contents
+          : stripJsonComments(normalizeOxlintHashComments(contents), { trailingCommas: true }),
       );
       if (!isPolicyObject(config)) {
         return undefined;
@@ -2278,7 +2319,17 @@ function resolveDeclaredWorkspace(
         return true;
       }
       // A lock in a conventional layer does not split an included library.
-      return !isIncludedLibraryLayer(directory, excludedBy);
+      return (
+        !isIncludedLibraryLayer(directory, excludedBy) &&
+        !declarations.some(
+          (workspace) =>
+            workspace.directory.length < directory.length &&
+            workspace.directory.length > excludedBy.directory.length &&
+            hasOwnPackageLock(workspace.directory) &&
+            findExcludingWorkspace(workspace.directory) &&
+            isIncludedLibraryLayer(directory, workspace),
+        )
+      );
     });
   if (lockedRoot) {
     return lockedRoot;

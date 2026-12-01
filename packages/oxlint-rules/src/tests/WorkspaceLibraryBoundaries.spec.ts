@@ -2788,7 +2788,30 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
-    case: "the implicit default Git policy inherits the named archive's policy",
+    case: "an independently excluded workspace retains its own included layer",
+    checkout: "libs/orders/service",
+    source: "libs/inventory/src/service/index.ts",
+    imported: "../../../billing/src/datasource/repository",
+    files: [
+      "../package.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "libs/inventory/package.json",
+      "libs/inventory/src/service/package.json",
+      "libs/inventory/src/service/package-lock.json",
+      "libs/billing/package.json",
+      "libs/billing/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/service'\n  - '!libs/orders/service/**'\n",
+    localWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: ".",
+    nestedCwd: "libs/inventory/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  ...(["slash", "trailing comma", "hash"] as const).map((jsonPolicySyntax) => ({
+    case: `JSON policy with ${jsonPolicySyntax} keeps Git archive ownership`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -2799,13 +2822,14 @@ it.each([
     ],
     enclosingGit: true,
     policyPackage: "libs/archive",
-    policyFilename: "archive-policy.json",
+    policyFilename: jsonPolicySyntax === "hash" ? "archive#policy.json" : "archive-policy.json",
+    jsonPolicySyntax,
     rootDefaultPolicy: true,
     explicitRootDefaultPolicy: true,
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
-  },
+  })),
   {
     case: "a linked default Git policy inherits the named archive policy",
     checkout: ".",
@@ -3359,7 +3383,7 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-datasource-import"],
   },
-  ...(["JSON5-only", "invalid UTF-8"] as const).map((invalidJsonPolicy) => ({
+  ...(["JSON5-only", "invalid UTF-8", "BOM"] as const).map((invalidJsonPolicy) => ({
     case: `${invalidJsonPolicy} ancestry does not claim a Git library`,
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -3697,6 +3721,7 @@ it.each([
     importedDefaultPolicy: undefined,
     emptyImportAttributes: undefined,
     invalidJsonPolicy: undefined,
+    jsonPolicySyntax: undefined,
     linkedPolicyImport: undefined,
     mutatesInheritedPolicy: undefined,
     nonErasablePolicy: undefined,
@@ -3898,7 +3923,9 @@ it.each([
         rootDefaultConfig,
         fixture.invalidJsonPolicy === "invalid UTF-8"
           ? Buffer.concat([Buffer.from([0x2f, 0x2f, 0xff, 0x0a]), Buffer.from(inheritedConfig)])
-          : inheritedConfig,
+          : fixture.invalidJsonPolicy === "BOM"
+            ? `\uFEFF${inheritedConfig}`
+            : inheritedConfig,
       );
     }
     if (fixture.inactiveOutsidePolicy) {
@@ -3978,12 +4005,14 @@ it.each([
           fixture.rootDefaultPolicy === "linked"
             ? join(workspace, "inherited-root-policy.json")
             : undefined;
-        writeFileSync(
-          linkedRoot ?? rootDefaultConfig,
-          fixture.rootOwnPolicy
-            ? policy
-            : `// Inherit the source policy.\n${JSON.stringify({ extends: [config] })}`,
-        );
+        const extendsPolicy = JSON.stringify({ extends: [config] });
+        const rootPolicy =
+          fixture.jsonPolicySyntax === "trailing comma"
+            ? `{"extends":[${JSON.stringify(config)},],}`
+            : fixture.jsonPolicySyntax === "hash"
+              ? `# This "comment contains an unmatched quote and a /* marker.\n${extendsPolicy}`
+              : `// Inherit the source policy.\n${extendsPolicy}`;
+        writeFileSync(linkedRoot ?? rootDefaultConfig, fixture.rootOwnPolicy ? policy : rootPolicy);
         if (linkedRoot) {
           symlinkSync(linkedRoot, rootDefaultConfig, "file");
         }
