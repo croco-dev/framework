@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
@@ -16,7 +16,7 @@ it.each([
   ["libs/worktrees/service/project", "inside"],
   ["libs/worktrees/service/project", "outside"],
 ] as const)("checks library boundaries for %s from %s the workspace", (checkout, invocation) => {
-  const directory = mkdtempSync(join(tmpdir(), "croco-library-boundaries-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   const workspace = join(directory, checkout);
   const config = join(workspace, ".oxlintrc.json");
   const ui = "templates/addon/libs/orders/src/ui/entry.ts";
@@ -60,12 +60,10 @@ it.each([
     const output = JSON.parse(result.stdout) as {
       diagnostics: { code: string; filename: string }[];
     };
-    expect(
-      output.diagnostics.map(({ code, filename }) => [code, filename.split(/[/\\]/).at(-2)]),
-    ).toEqual(
+    expect(output.diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)])).toEqual(
       expect.arrayContaining([
-        ["@croco/oxlint-rules(no-cross-domain-import)", "ui"],
-        ["@croco/oxlint-rules(no-datasource-import)", "service"],
+        ["@croco/oxlint-rules(no-cross-domain-import)", join(workspace, ui)],
+        ["@croco/oxlint-rules(no-datasource-import)", join(workspace, service)],
       ]),
     );
     expect(output.diagnostics).toHaveLength(2);
