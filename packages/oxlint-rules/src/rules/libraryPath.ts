@@ -1,5 +1,16 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { parseArgs } from "node:util";
+
+// Rule contexts expose the invocation directory, but not the explicitly selected config.
+const cliConfigPath =
+  path.basename(process.argv[1] ?? "") === "oxlint"
+    ? parseArgs({
+        options: { config: { type: "string", short: "c" } },
+        strict: false,
+        allowPositionals: true,
+      }).values.config
+    : undefined;
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -10,6 +21,13 @@ function isOutsideWorkspace(relativePath: string): boolean {
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
+  if (typeof cliConfigPath === "string") {
+    const configDirectory = path.dirname(path.resolve(cwd, cliConfigPath));
+    if (!isOutsideWorkspace(path.relative(configDirectory, filename))) {
+      return configDirectory;
+    }
+  }
+
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     if (

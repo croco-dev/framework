@@ -11,14 +11,16 @@ const oxlintPath = fileURLToPath(
 );
 
 it.each([
-  ["project", "root"],
-  ["libs/worktrees/service/project", "root"],
-  ["libs/worktrees/service/project", "inside"],
-  ["libs/worktrees/service/project", "outside"],
-] as const)("checks library boundaries for %s from %s the workspace", (checkout, invocation) => {
+  ["project", "root", ".oxlintrc.json"],
+  ["libs/worktrees/service/project", "root", ".oxlintrc.json"],
+  ["libs/worktrees/service/project", "inside", ".oxlintrc.json"],
+  ["libs/worktrees/service/project", "outside", ".oxlintrc.json"],
+  ["project", "inside", "custom-lint-policy.json"],
+  ["libs/worktrees/service/project", "inside", "custom-lint-policy.json"],
+] as const)("checks %s from %s the workspace with %s", (checkout, invocation, configName) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   const workspace = join(directory, checkout);
-  const config = join(workspace, ".oxlintrc.json");
+  const config = join(workspace, configName);
   const ui = "templates/addon/libs/orders/src/ui/entry.ts";
   const service = "templates/addon/libs/orders/src/service/entry.ts";
   try {
