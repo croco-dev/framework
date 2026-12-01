@@ -24,6 +24,12 @@ const endOfOptions = args.indexOf("--");
 const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
 const cliConfigPath = readOxlintConfigPath(options);
 const disableNestedConfig = options.includes("--disable-nested-config");
+const CONFIG_FILENAMES = [
+  ".oxlintrc.json",
+  ".oxlintrc.jsonc",
+  "oxlint.config.ts",
+  "oxlint.config.mts",
+];
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -65,7 +71,7 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
   if (hasOwnLibraryCollection(directory, filename)) {
     return directory;
   }
-  let inferredRoot: string | undefined;
+  let libraryDirectory: string | undefined;
   // Recover the conventional libs/<domain>/src layout when only a nested policy is present.
   for (
     let ancestor = directory;
@@ -77,17 +83,19 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
 
     const parent = path.dirname(ancestor);
-    if (!isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
+    if (ancestor !== directory && !isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
       continue;
     }
-    const policyPath = getLibPathParts(parent, directory)?.[1];
-    if (policyPath && /^(?:[^/]+\/)?src(?:\/libs(?:\/[^/]+)?)?$/.test(policyPath)) {
-      return parent;
+    const nestedCollection = libraryDirectory && getLibPathParts(parent, libraryDirectory)?.[1];
+    if (
+      !libraryDirectory ||
+      (nestedCollection && /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection))
+    ) {
+      libraryDirectory = ancestor;
     }
-    inferredRoot ??= parent;
   }
 
-  return inferredRoot ?? directory;
+  return libraryDirectory ? path.dirname(libraryDirectory) : directory;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -102,9 +110,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     if (
-      (!disableNestedConfig || directory === cwd) &&
-      (existsSync(path.join(directory, ".oxlintrc.json")) ||
-        existsSync(path.join(directory, ".oxlintrc.jsonc")))
+      (!disableNestedConfig || !isOutsideWorkspace(path.relative(directory, cwd))) &&
+      CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
       if (
@@ -123,6 +130,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       break;
     }
     directory = path.dirname(directory);
+  }
+  // An explicit config inside the checkout disables automatic nested config discovery.
+  if (
+    projectRoot &&
+    configDirectory &&
+    !isOutsideWorkspace(path.relative(projectRoot, configDirectory))
+  ) {
+    return constrainWorkspaceRoot(projectRoot, configDirectory);
   }
   const explicitOwnsLibraries =
     configDirectory &&

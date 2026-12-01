@@ -150,6 +150,56 @@ it.each([
     true,
     "nested-app",
   ],
+  [
+    "project",
+    "inside",
+    ".oxlintrc.json",
+    "-c=",
+    "apps/admin/.oxlintrc.json",
+    false,
+    true,
+    "nested-app-explicit",
+  ],
+  [
+    "project",
+    "policy",
+    "templates/addon/libs/oxlint.config.ts",
+    undefined,
+    undefined,
+    false,
+    false,
+    "native-policy",
+  ],
+  [
+    "project",
+    "inside",
+    "templates/addon/libs/.oxlintrc.json",
+    undefined,
+    undefined,
+    true,
+    false,
+    "native-policy",
+  ],
+  [
+    "project",
+    "root",
+    "templates/addon/libs/.oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "direct-layer",
+  ],
+  [
+    "project",
+    "root",
+    "templates/addon/libs/orders/src/libs/ui/src/.oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "private-deep-policy",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -165,38 +215,44 @@ it.each([
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
-    const orders =
-      layout === "nested-app" ? "apps/admin/libs/orders" : "templates/addon/libs/orders";
+    const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
+    const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
+    const orders = isNestedApp ? "apps/admin/libs/orders" : "templates/addon/libs/orders";
     const hasInnerLibs =
       additionalConfig || layout === "inner-libs" || layout === "layer-first-inner";
     const isNonLibrary = layout === "non-library" || layout === "root-named-libs";
     const isLayerFirst = layout === "layer-first" || layout === "layer-first-inner";
     const appSource = layout === "root-named-libs" ? "apps/api/src" : "apps";
-    const source = isNonLibrary ? appSource : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
+    const source = isNonLibrary
+      ? appSource
+      : layout === "direct-layer"
+        ? orders
+        : hasInnerLibs
+          ? `${orders}/src/libs`
+          : `${orders}/src`;
     const parent = hasInnerLibs ? "../" : "";
     const layerSource = hasInnerLibs ? "src/libs" : "src";
-    const ui =
-      layout === "private-policy"
-        ? `${orders}/src/libs/ui/src/entry.ts`
-        : isLayerFirst
-          ? `${orders}/ui/${layerSource}/entry.ts`
-          : `${source}/ui/entry.ts`;
-    const service =
-      layout === "private-policy"
-        ? `${orders}/src/libs/service/src/entry.ts`
-        : isLayerFirst
-          ? `${orders}/service/${layerSource}/entry.ts`
-          : `${source}/service/entry.ts`;
-    const paymentImport =
-      layout === "private-policy"
-        ? "../../../../../payments/src/payment"
-        : layout === "nested-app"
-          ? `${parent}../../../../../../libs/payments/src/payment`
+    const ui = isPrivatePolicy
+      ? `${orders}/src/libs/ui/src/entry.ts`
+      : isLayerFirst
+        ? `${orders}/ui/${layerSource}/entry.ts`
+        : `${source}/ui/entry.ts`;
+    const service = isPrivatePolicy
+      ? `${orders}/src/libs/service/src/entry.ts`
+      : isLayerFirst
+        ? `${orders}/service/${layerSource}/entry.ts`
+        : `${source}/service/entry.ts`;
+    const paymentImport = isPrivatePolicy
+      ? "../../../../../payments/src/payment"
+      : isNestedApp
+        ? `${parent}../../../../../../libs/payments/src/payment`
+        : layout === "direct-layer"
+          ? "../../payments/src/payment"
           : `${parent}../../../payments/src/payment`;
     const datasourceImport =
       layout === "root-named-libs"
         ? "../../../../libs/orders/src/datasource/repository"
-        : layout === "private-policy"
+        : isPrivatePolicy
           ? "../../../../src/datasource/repository"
           : isLayerFirst
             ? `${parent}../../datasource/src/repository`
@@ -215,17 +271,18 @@ it.each([
         mkdirSync(dirname(datasource), { recursive: true });
         writeFileSync(datasource, "export {};\n");
       }
-      writeFileSync(
-        config,
-        JSON.stringify({
-          categories: { correctness: "off" },
-          jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
-          rules: {
-            "@croco/oxlint-rules/no-cross-domain-import": "error",
-            "@croco/oxlint-rules/no-datasource-import": "error",
-          },
-        }),
-      );
+      const policy = JSON.stringify({
+        categories: { correctness: "off" },
+        jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
+        rules: {
+          "@croco/oxlint-rules/no-cross-domain-import": "error",
+          "@croco/oxlint-rules/no-datasource-import": "error",
+        },
+      });
+      writeFileSync(config, configName.endsWith(".ts") ? `export default ${policy};\n` : policy);
+      if (layout === "private-deep-policy") {
+        writeFileSync(join(workspace, dirname(service), ".oxlintrc.json"), policy);
+      }
       writeFileSync(
         join(workspace, ui),
         `import '${paymentImport}';\nimport '${datasourceImport}';\n`,
@@ -242,7 +299,9 @@ it.each([
       if (additionalConfig) {
         writeFileSync(extraConfig, JSON.stringify({ extends: [config] }));
       }
-      const selectedConfig = layout === "root-with-nested-policy" ? config : extraConfig;
+      const selectsRootPolicy =
+        layout === "root-with-nested-policy" || layout === "nested-app-explicit";
+      const selectedConfig = selectsRootPolicy ? config : extraConfig;
 
       const workingDirectories = {
         root: workspace,
@@ -257,7 +316,9 @@ it.each([
       const args =
         invocation === "root"
           ? [ui, service]
-          : [...configArgs, "-A=correctness", join(workspace, ui), join(workspace, service)];
+          : layout === "native-policy"
+            ? [join(workspace, ui), join(workspace, service)]
+            : [...configArgs, "-A=correctness", join(workspace, ui), join(workspace, service)];
       const flags = disableNestedConfig ? ["--disable-nested-config"] : [];
       const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", ...flags, ...args], {
         cwd,
