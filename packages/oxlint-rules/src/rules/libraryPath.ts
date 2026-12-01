@@ -502,9 +502,14 @@ function preparePnpmWorkspace(
     (negated ? excluded : included).push(path.posix.normalize(body));
   }
   const expandGlobs = (globs: string[]) =>
-    normalizePatterns(globs).map((pattern) =>
-      compile(pattern, { nocomment: true, nonegate: true }),
-    );
+    normalizePatterns(globs).map((pattern) => {
+      const expansions = compile(pattern, { nocomment: true, nonegate: true })?.expansions;
+      if (pattern.startsWith("!")) {
+        return expansions;
+      }
+      // A bang originally inside a brace alternative is literal.
+      return expansions?.map((glob) => (glob.startsWith("!") ? `\\${glob}` : glob));
+    });
   const includes = expandGlobs(included);
   const excludes = expandGlobs(excluded);
   if (
@@ -514,14 +519,12 @@ function preparePnpmWorkspace(
     return undefined;
   }
   // Pass only the alternatives whose matching work was checked.
-  const includesManifest = picomatch(
-    includes.flatMap(({ expansions }) => expansions),
-    { nobrace: true, regex: false },
-  );
-  const excludesManifest = picomatch(
-    excludes.flatMap(({ expansions }) => expansions),
-    { dot: true, nobrace: true, regex: false },
-  );
+  const includesManifest = picomatch(includes.flat(), { nobrace: true, regex: false });
+  const excludesManifest = picomatch(excludes.flat(), {
+    dot: true,
+    nobrace: true,
+    regex: false,
+  });
   return {
     packageManager: "pnpm",
     patterns,
@@ -837,7 +840,13 @@ function resolveGitWorkspace(
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
   }
-  return library[1] || getLibPathParts(sourceProject, filename) ? sourceProject : checkoutRoot;
+  if (library[1]) {
+    return sourceProject;
+  }
+  // An ordinary library can keep its own source beside a private collection.
+  const canBeSourceExport =
+    !existsSync(path.join(sourceProject, "src")) && getLibPathParts(sourceProject, filename);
+  return canBeSourceExport ? sourceProject : checkoutRoot;
 }
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
