@@ -2592,6 +2592,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "TypeScript policy imports resolve encoded filenames",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive policy.mts",
+    encodedPolicyImport: true,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "a TypeScript policy spreads an inherited archive policy",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2740,6 +2759,24 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/invalid-policy.mts\0",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an incomplete TypeScript extends list cannot claim a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/library-policy.mts",
+    invalidInheritedPolicyEntries: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -3002,8 +3039,8 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   })),
-  {
-    case: "an inactive default cannot hide an indexed peer library",
+  ...["an indexed", "a custom-source"].map((layout) => ({
+    case: `an inactive default cannot hide ${layout} peer library`,
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
     imported: "../../../payments/adapters/datasource/repository",
@@ -3011,7 +3048,7 @@ it.each([
       "libs/orders/package.json",
       "libs/orders/package-lock.json",
       "libs/payments/package.json",
-      "libs/payments/index.ts",
+      ...(layout === "an indexed" ? ["libs/payments/index.ts"] : []),
       "libs/payments/libs/format/src/index.ts",
       "libs/payments/.oxlintrc.json",
       "libs/payments/adapters/datasource/repository.ts",
@@ -3023,7 +3060,7 @@ it.each([
     noDefaultPolicy: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
-  },
+  })),
   {
     case: "a file named libs is not a separate library collection",
     checkout: ".",
@@ -3249,10 +3286,11 @@ it.each([
     if (fixture.inactivePolicyExtends) {
       const parents = [fixture.inactivePolicyExtends].flat();
       const parent = JSON.stringify(parents[0]);
+      const extraParents = fixture.invalidInheritedPolicyEntries ? ", null" : "";
       writeFileSync(
         rootDefaultConfig,
         usesTypeScriptPolicy
-          ? `import inheritedPolicy from ${parent};\nexport default { extends: [inheritedPolicy] };\n`
+          ? `import inheritedPolicy from ${parent};\nexport default { extends: [inheritedPolicy${extraParents}] };\n`
           : fixture.json5Policy
             ? `{ extends: [${parent}] }`
             : JSON.stringify({
@@ -3300,7 +3338,7 @@ it.each([
               : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
-          `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,
+          `import inheritedPolicy from ${JSON.stringify(fixture.encodedPolicyImport ? encodeURI(config) : config)};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =

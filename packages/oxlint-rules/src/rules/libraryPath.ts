@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
 import { braceExpand, Minimatch } from "minimatch";
@@ -919,7 +920,8 @@ function hasLibraryPackage(
         hasDirectory(path.join(library, "libs")) &&
         hasDefaultOxlintConfig(library) &&
         isNamedPackage(library) &&
-        !hasLibrarySourceLayout(library)
+        !hasLibrarySourceLayout(library) &&
+        !hasWorkspaceMarker(path.dirname(collection))
       ) {
         return false;
       }
@@ -1307,7 +1309,12 @@ function isPolicyPath(value: unknown): value is string {
   );
 }
 
-function readTypeScriptPolicyParents(filename: string, contents: string): string[] | undefined {
+type PolicyLineage = { extends: readonly string[]; complete: boolean };
+
+function readTypeScriptPolicyParents(
+  filename: string,
+  contents: string,
+): PolicyLineage | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return undefined;
   }
@@ -1352,7 +1359,11 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     if (!isPolicyPath(specifier)) {
       return undefined;
     }
-    const isLocal = specifier.startsWith(".") || path.isAbsolute(specifier);
+    const isLocal =
+      specifier.startsWith("./") ||
+      specifier.startsWith("../") ||
+      specifier.startsWith("file:") ||
+      path.isAbsolute(specifier);
     if (isLocal && imported.name) {
       bindings.set(imported.name.text, { name: imported.name, specifier });
     }
@@ -1427,17 +1438,20 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   };
   const parents = findExtends(config, 0);
   if (!parents) {
-    return [];
+    return { extends: [], complete: parents === undefined };
   }
   const parentBindings: TypeScript.Identifier[] = [];
   let remainingElements = MAX_INHERITED_POLICIES * 4;
+  let complete = true;
   const readParents = (expression: TypeScript.Expression, depth: number): void => {
     const list = unwrapConstant(expression);
     if (!list || !ts.isArrayLiteralExpression(list) || depth >= MAX_INHERITED_POLICIES) {
+      complete = false;
       return;
     }
     for (const element of list.elements) {
       if (--remainingElements < 0) {
+        complete = false;
         return;
       }
       const parent = unwrap(element);
@@ -1445,12 +1459,21 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
         readParents(parent.expression, depth + 1);
       } else if (parent && ts.isIdentifier(parent) && bindings.has(parent.text)) {
         parentBindings.push(parent);
+      } else if (parent && ts.isObjectLiteralExpression(parent)) {
+        const inlineParents = findExtends(parent, depth + 1);
+        if (inlineParents) {
+          readParents(inlineParents, depth + 1);
+        } else if (inlineParents === false) {
+          complete = false;
+        }
+      } else {
+        complete = false;
       }
     }
   };
   readParents(parents, 0);
   if (remainingElements < 0 || parentBindings.length === 0) {
-    return [];
+    return { extends: [], complete };
   }
   // A default import used outside the inherited list may have been customized by this module.
   const knownUses = new Set([
@@ -1462,10 +1485,15 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       bindings.delete(node.text);
     }
   }
-  return parentBindings.flatMap((parent) => {
+  const inherited = parentBindings.flatMap((parent) => {
     const specifier = bindings.get(parent.text)?.specifier;
-    return specifier ? [specifier] : [];
+    if (!specifier) {
+      complete = false;
+      return [];
+    }
+    return [specifier];
   });
+  return { extends: inherited, complete };
 }
 
 function isTypeScriptPolicyFile(filename: string): boolean {
@@ -1473,18 +1501,17 @@ function isTypeScriptPolicyFile(filename: string): boolean {
   return extension === ".ts" || extension === ".mts" || extension === ".cts";
 }
 
-function readPolicyExtends(filename: string, policyFile: string): readonly string[] | undefined {
+function readPolicyLineage(filename: string, policyFile: string): PolicyLineage | undefined {
   const isTypeScript = isTypeScriptPolicyFile(filename);
   const extension = path.extname(filename);
   if (!isTypeScript && extension !== ".json" && extension !== ".jsonc") {
     return undefined;
   }
-  const policy = readWorkspaceMetadata(
+  return readWorkspaceMetadata(
     policyFile,
     (contents) => {
       if (isTypeScript) {
-        const parents = readTypeScriptPolicyParents(filename, contents);
-        return parents && { extends: parents };
+        return readTypeScriptPolicyParents(filename, contents);
       }
       const config: unknown = JSON.parse(stripJsonComments(contents));
       if (!config || typeof config !== "object" || Array.isArray(config)) {
@@ -1498,11 +1525,10 @@ function readPolicyExtends(filename: string, policyFile: string): readonly strin
       ) {
         return undefined;
       }
-      return { extends: parents };
+      return { extends: parents, complete: true };
     },
     `policy:${filename}`,
   );
-  return policy?.extends;
 }
 
 function defaultPolicyFile(directory: string, selected = false): string | undefined {
@@ -1518,6 +1544,18 @@ function resolvePhysicalPath(filename: string): string | undefined {
     return realpathSync.native(filename);
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function resolveTypeScriptPolicyImport(importer: string, specifier: string): string | undefined {
+  try {
+    const filename = fileURLToPath(new URL(specifier, pathToFileURL(importer)));
+    return isPolicyPath(filename) ? filename : undefined;
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof URIError) {
       return undefined;
     }
     throw error;
@@ -1559,11 +1597,13 @@ function policyDirectories(
     const parent = path.dirname(filename);
     // Native-selected policies may resolve through links. Inactive metadata keeps no-follow reads.
     const policyFile = checkoutBoundary ? filename : physicalFile;
-    const extendedPolicies = readPolicyExtends(filename, policyFile);
+    const lineage = readPolicyLineage(filename, policyFile);
+    if (checkoutBoundary && !lineage?.complete) {
+      return false;
+    }
     if (
-      !extendedPolicies &&
-      (checkoutBoundary ||
-        filename !== selectedPolicy ||
+      !lineage &&
+      (filename !== selectedPolicy ||
         !hasRegularWorkspaceEntry(path.dirname(policyFile), [path.basename(policyFile)]))
     ) {
       return false;
@@ -1571,14 +1611,14 @@ function policyDirectories(
 
     activeFiles.add(physicalFile);
     let complete = true;
-    for (const extended of extendedPolicies ?? []) {
+    for (const extended of lineage?.extends ?? []) {
       // JSON is opened by Oxlint with parent components intact; TS imports use Node resolution.
       const inherited = isTypeScriptPolicyFile(filename)
-        ? path.resolve(path.dirname(physicalFile), extended)
+        ? resolveTypeScriptPolicyImport(physicalFile, extended)
         : path.isAbsolute(extended)
           ? extended
           : `${parent}${path.sep}${extended}`;
-      if (!visitPolicy(inherited) && checkoutBoundary) {
+      if ((!inherited || !visitPolicy(inherited)) && checkoutBoundary) {
         complete = false;
         break;
       }
