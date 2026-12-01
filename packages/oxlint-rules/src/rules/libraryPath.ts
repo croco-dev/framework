@@ -237,7 +237,7 @@ function hasBoundedYamlStructure(contents: string): boolean {
   let fields = 0;
   let aliases = 0;
   let scalarContent = false;
-  // The parser's duplicate-key and alias lookups cost more than reading tokens.
+  // Alias resolution and mapping conversion need bounds separate from the token count.
   for (const token of new Lexer().lex(contents)) {
     if (++tokens > MAX_YAML_TOKENS) {
       return false;
@@ -265,25 +265,37 @@ function parseYamlMetadata(contents: string): unknown {
   if (!hasBoundedYamlStructure(contents)) {
     return undefined;
   }
-  const document = parseDocument(contents, { merge: false });
+  // The default duplicate-key check scans the preceding keys for every map entry.
+  const document = parseDocument(contents, { merge: false, uniqueKeys: false });
   if (document.errors.length > 0) {
     return undefined;
   }
   // Merge keys can re-convert shared mappings outside the ordinary alias limit.
-  let hasMergeKey = false;
+  let hasAmbiguousKey = false;
   visit(document, {
+    Map(_key, map) {
+      const keys = new Set<unknown>();
+      for (const { key } of map.items) {
+        const identity = isScalar(key) ? key.value : key;
+        if (keys.has(identity)) {
+          hasAmbiguousKey = true;
+          return visit.BREAK;
+        }
+        keys.add(identity);
+      }
+    },
     Pair(_key, pair) {
       const key = pair.key;
       if (
         isScalar(key) &&
         ((key.source === "<<" && key.type === "PLAIN") || key.tag === "tag:yaml.org,2002:merge")
       ) {
-        hasMergeKey = true;
+        hasAmbiguousKey = true;
         return visit.BREAK;
       }
     },
   });
-  if (hasMergeKey) {
+  if (hasAmbiguousKey) {
     return undefined;
   }
   try {
@@ -880,11 +892,16 @@ function resolveUnmarkedWorkspace(
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    const otherLibsIndex = sourceSegments.indexOf("otherlibs");
     if (
       !libraryDirectory &&
-      sourceSegments.includes("otherlibs") &&
+      otherLibsIndex >= 0 &&
       !hasNamedManifest() &&
-      hasPeer() === false
+      (hasPeer() === false ||
+        (otherLibsIndex > 0 &&
+          hasLibraryPackage(
+            path.join(domainDirectory, ...sourceSegments.slice(0, otherLibsIndex), "libs"),
+          )))
     ) {
       continue;
     }
@@ -1004,7 +1021,10 @@ function resolveUnmarkedWorkspace(
   const appCollection = path.dirname(inferredRoot);
   if (path.basename(appCollection) === "apps") {
     const appWorkspace = path.dirname(appCollection);
-    if (hasAppLibraryCollection(appWorkspace, path.basename(inferredRoot))) {
+    if (
+      hasLibraryPackage(path.join(appWorkspace, "libs")) ||
+      hasAppLibraryCollection(appWorkspace, path.basename(inferredRoot))
+    ) {
       return appWorkspace;
     }
   }
