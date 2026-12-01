@@ -373,6 +373,21 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a shared ancestor policy keeps a named export separate",
+    checkout: "projects/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../../../other/libs/payments/src/datasource/repository",
+    files: [
+      "package.json",
+      "libs/billing/src/index.ts",
+      "../other/libs/payments/src/datasource/repository.ts",
+    ],
+    siblingCheckout: "../other",
+    policyAtExportRoot: true,
+    nestedCwd: "../..",
+    ruleNames: [],
+  },
+  {
     case: "a locked export keeps relative imports within project",
     checkout: "project",
     source: "libs/orders/src/service/index.ts",
@@ -1463,6 +1478,16 @@ it.each([
     policyPackage: ".",
     nestedCwd: "libs/orders/src/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "a second src folder inside the sole configured library",
+    checkout: "project",
+    source: "libs/orders/src/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["libs/orders/src/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/src/service",
+    ruleNames: ["no-datasource-import"],
   },
   {
     case: "a library named libs next to the source domain",

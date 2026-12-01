@@ -920,6 +920,23 @@ function findInheritedLibraryWorkspace(
   return undefined;
 }
 
+function ownsConfiguredLibraryWorkspace(directory: string, nestedRoot: string): boolean {
+  const relativeRoot = path.relative(directory, nestedRoot);
+  if (isOutsideWorkspace(relativeRoot) || isWithinLibraryTree(directory, nestedRoot)) {
+    return false;
+  }
+  const [area] = relativeRoot.split(path.sep, 1);
+  // A shared policy can apply to several separate exports under an ordinary directory.
+  return (
+    relativeRoot === "" ||
+    area === "apps" ||
+    area === "templates" ||
+    area === "src" ||
+    isNamedPackage(directory) ||
+    hasLibraryPackage(path.join(directory, "libs")) === true
+  );
+}
+
 function resolveUnmarkedWorkspace(
   directory: string,
   filename: string,
@@ -959,6 +976,7 @@ function resolveUnmarkedWorkspace(
     if (
       sourceLayer === "src" &&
       nestedLayer === "src" &&
+      !(isConfiguredCollection && hasDefaultOxlintConfig(parent)) &&
       !hasNamedManifest() &&
       !hasPeer() &&
       !hasSiblingLibraryLayer(path.join(domainDirectory, "src"), "src")
@@ -1117,21 +1135,7 @@ function resolveUnmarkedWorkspace(
   if (commonWorkspace) {
     return commonWorkspace;
   }
-  const relativeRoot = path.relative(directory, inferredRoot);
-  if (
-    !hasSourcePolicy ||
-    isWithinLibraryTree(directory, inferredRoot) ||
-    isOutsideWorkspace(relativeRoot)
-  ) {
-    return inferredRoot;
-  }
-  const [area] = relativeRoot.split(path.sep, 1);
-  // A shared policy can apply to several separate exports under an ordinary directory.
-  return area === "apps" ||
-    area === "templates" ||
-    area === "src" ||
-    isNamedPackage(directory) ||
-    hasLibraryPackage(path.join(directory, "libs"))
+  return hasSourcePolicy && ownsConfiguredLibraryWorkspace(directory, inferredRoot)
     ? directory
     : inferredRoot;
 }
@@ -1771,8 +1775,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (
       configuredRoot &&
       !hasOwnPackageLock(sourceProject) &&
-      !isOutsideWorkspace(path.relative(configuredRoot, sourceProject)) &&
-      !isWithinLibraryTree(configuredRoot, sourceProject) &&
+      ownsConfiguredLibraryWorkspace(configuredRoot, sourceProject) &&
       (isNamedPackage(configuredRoot) ||
         ((configuredRoot === configDirectory || hasDefaultOxlintConfig(configuredRoot)) &&
           !hasDefaultOxlintConfig(sourceProject)) ||
