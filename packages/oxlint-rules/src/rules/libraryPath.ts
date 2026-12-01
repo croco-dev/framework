@@ -8,6 +8,7 @@ import {
   openSync,
   opendirSync,
   readSync,
+  realpathSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -905,7 +906,8 @@ function hasLibraryPackage(
         excludedDomain !== undefined &&
         hasDirectory(path.join(library, "libs")) &&
         hasDefaultOxlintConfig(library) &&
-        isNamedPackage(library)
+        isNamedPackage(library) &&
+        !LIBRARY_LAYOUT_DIRECTORIES.some((name) => hasLibraryLayoutDirectory(library, name))
       ) {
         return false;
       }
@@ -998,8 +1000,7 @@ function resolveUnmarkedWorkspace(
     if (
       ancestor === directory &&
       hasSourcePolicy &&
-      sourceDomain === "otherlibs" &&
-      hasPeer() === false
+      (isNamedPackage(directory) || (sourceDomain === "otherlibs" && hasPeer() === false))
     ) {
       continue;
     }
@@ -1279,9 +1280,9 @@ function readUnaliasedPolicyConstant(
   return declaration.initializer;
 }
 
-function readTypeScriptPolicyParents(filename: string, contents: string): string[] {
+function readTypeScriptPolicyParents(filename: string, contents: string): string[] | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
-    return [];
+    return undefined;
   }
   // Read direct imported policy objects without evaluating a configuration module.
   const ts = loadTypeScript("typescript") as typeof TypeScript;
@@ -1299,6 +1300,11 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     return expression;
   };
   const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest, true);
+  for (const node of policyNodes(ts, source)) {
+    if (node.flags & ts.NodeFlags.ThisNodeHasError) {
+      return undefined;
+    }
+  }
   const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
     const value = unwrap(expression);
     return value && ts.isIdentifier(value)
@@ -1349,7 +1355,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     config = unwrapConstant(config.arguments[0]);
   }
   if (!config || !ts.isObjectLiteralExpression(config)) {
-    return [];
+    return undefined;
   }
   const mayWriteExtends = (property: TypeScript.ObjectLiteralElementLike): boolean =>
     ts.isSpreadAssignment(property) ||
@@ -1408,22 +1414,24 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   });
 }
 
-function readPolicyExtends(filename: string): readonly string[] {
+function readPolicyExtends(filename: string): readonly string[] | undefined {
   const extension = path.extname(filename);
   const isTypeScript = extension === ".ts" || extension === ".mts" || extension === ".cts";
   if (!isTypeScript && extension !== ".json" && extension !== ".jsonc") {
-    return [];
+    return undefined;
   }
   const policy = readWorkspaceMetadata(
     filename,
     (contents) => {
-      const config: unknown = isTypeScript
-        ? { extends: readTypeScriptPolicyParents(filename, contents) }
-        : JSON5.parse(contents);
-      const parents =
-        config !== null && typeof config === "object" && "extends" in config
-          ? config.extends
-          : undefined;
+      if (isTypeScript) {
+        const parents = readTypeScriptPolicyParents(filename, contents);
+        return parents && { extends: parents };
+      }
+      const config: unknown = JSON5.parse(contents);
+      if (!config || typeof config !== "object" || Array.isArray(config)) {
+        return undefined;
+      }
+      const parents = "extends" in config ? config.extends : [];
       if (!Array.isArray(parents) || parents.length > MAX_INHERITED_POLICIES) {
         return undefined;
       }
@@ -1439,12 +1447,23 @@ function readPolicyExtends(filename: string): readonly string[] {
     },
     `policy:${filename}`,
   );
-  return policy?.extends ?? [];
+  return policy?.extends;
 }
 
 function defaultPolicyFile(directory: string): string | undefined {
   const configs = CONFIG_FILENAMES.filter((name) => hasRegularWorkspaceEntry(directory, [name]));
   return configs.length === 1 ? path.join(directory, configs[0]) : undefined;
+}
+
+function resolvePhysicalPath(filename: string): string | undefined {
+  try {
+    return realpathSync.native(filename);
+  } catch (error) {
+    if (isUnavailableFilesystemEvidence(error)) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 function policyDirectories(
@@ -1453,13 +1472,29 @@ function policyDirectories(
 ): ReadonlySet<string> {
   const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
   const directories = new Set<string>();
+  const physicalBoundary = checkoutBoundary && resolvePhysicalPath(checkoutBoundary);
+  if (checkoutBoundary && !physicalBoundary) {
+    return directories;
+  }
   for (const filename of policyFiles) {
+    if (physicalBoundary) {
+      const physicalFile = resolvePhysicalPath(filename);
+      if (!physicalFile || isOutsideWorkspace(path.relative(physicalBoundary, physicalFile))) {
+        continue;
+      }
+    }
     const parent = path.dirname(filename);
-    if (!hasRegularWorkspaceEntry(parent, [path.basename(filename)])) {
+    const extendedPolicies = readPolicyExtends(filename);
+    if (
+      !extendedPolicies &&
+      (checkoutBoundary ||
+        filename !== selectedPolicy ||
+        !hasRegularWorkspaceEntry(parent, [path.basename(filename)]))
+    ) {
       continue;
     }
     directories.add(parent);
-    for (const extended of readPolicyExtends(filename)) {
+    for (const extended of extendedPolicies ?? []) {
       if (policyFiles.size >= MAX_INHERITED_POLICIES) {
         break;
       }
@@ -1572,6 +1607,7 @@ function resolveGitWorkspace(
   filename: string,
   usesProjectPolicy: (directory: string) => boolean,
   explicitPolicy: string | undefined,
+  invocationPolicyDirectory: string | undefined,
 ): string {
   if (!sourceProject || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
@@ -1583,13 +1619,19 @@ function resolveGitWorkspace(
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
     // A library-local config can override rules without changing the checkout's boundary.
-    const explicitCheckoutPolicy =
-      explicitPolicy && !isWithinLibraryTree(checkoutRoot, path.dirname(explicitPolicy));
-    const checkoutPolicy = explicitCheckoutPolicy ? undefined : defaultPolicyFile(checkoutRoot);
+    const selectedDirectory = explicitPolicy
+      ? path.dirname(explicitPolicy)
+      : invocationPolicyDirectory;
+    const usesPolicyOutsideLibrary =
+      selectedDirectory &&
+      (explicitPolicy || disableNestedConfig) &&
+      !isWithinLibraryTree(checkoutRoot, selectedDirectory);
+    const checkoutPolicy = usesPolicyOutsideLibrary ? undefined : defaultPolicyFile(checkoutRoot);
     ownsAppScope = checkoutPolicy
-      ? policyDirectories(checkoutPolicy, explicitPolicy ? checkoutRoot : undefined).has(
-          sourceProject,
-        )
+      ? policyDirectories(
+          checkoutPolicy,
+          selectedDirectory === checkoutRoot ? undefined : checkoutRoot,
+        ).has(sourceProject)
       : usesProjectPolicy(sourceProject);
   }
   if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
@@ -1772,7 +1814,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
           directory,
           usesProjectPolicy,
         ) ??
-        resolveGitWorkspace(directory, inferredProject, filename, usesProjectPolicy, explicitPolicy)
+        resolveGitWorkspace(
+          directory,
+          inferredProject,
+          filename,
+          usesProjectPolicy,
+          explicitPolicy,
+          invocationPolicyDirectory,
+        )
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);

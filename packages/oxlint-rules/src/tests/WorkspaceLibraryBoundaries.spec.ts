@@ -1494,6 +1494,16 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a named libs checkout keeps ordinary source beside tooling",
+    checkout: "libs",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../../../../tooling/src/datasource/repo",
+    files: ["package.json", "tooling/src/datasource/repo.ts"],
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src",
+    ruleNames: [],
+  },
+  {
     case: "ordinary source in a checkout named src under an outer libs",
     checkout: "libs/worktrees/src",
     source: "src/service/index.ts",
@@ -2535,6 +2545,43 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "an external default ignores the checkout's inactive policy",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    projectGit: true,
+    defaultPolicy: true,
+    disabledNested: true,
+    noDefaultPolicy: true,
+    inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
+    nestedCwd: "../lint",
+    ruleNames: ["no-datasource-import"],
+  },
+  ...["json", "txt"].map((extension) => ({
+    case: `invalid inherited ${extension} does not claim the Git library`,
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      `libs/orders/invalid-policy.${extension}`,
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactivePolicyExtends: `./libs/orders/invalid-policy.${extension}`,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  })),
+  {
     case: "inactive default policy does not inherit ownership outside Git",
     checkout: "project",
     source: "libs/orders/src/service/index.ts",
@@ -2548,6 +2595,23 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "library-policy.json",
     inactiveOutsidePolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "inactive policy cannot inherit through a directory link outside Git",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    projectGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactiveOutsidePolicy: "directory-link",
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -2620,8 +2684,8 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
-  {
-    case: "a directory named like a policy does not hide a peer library",
+  ...[".oxlintrc.json/notes.txt", ".oxlintrc.json"].map((policyPath) => ({
+    case: `an inactive peer policy path (${policyPath}) does not hide the library`,
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
     imported: "../../../payments/src/datasource/repository",
@@ -2630,7 +2694,7 @@ it.each([
       "libs/orders/package-lock.json",
       "libs/payments/package.json",
       "libs/payments/libs/format/src/index.ts",
-      "libs/payments/.oxlintrc.json/notes.txt",
+      `libs/payments/${policyPath}`,
       "libs/payments/src/datasource/repository.ts",
     ],
     enclosingGit: true,
@@ -2640,7 +2704,7 @@ it.each([
     noDefaultPolicy: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
-  },
+  })),
   {
     case: "a file named libs is not a separate library collection",
     checkout: ".",
@@ -2867,7 +2931,14 @@ it.each([
     }
     if (fixture.inactiveOutsidePolicy) {
       writeFileSync(join(dirname(workspace), "preset.json"), JSON.stringify({ extends: [config] }));
-      writeFileSync(rootDefaultConfig, JSON.stringify({ extends: ["../preset.json"] }));
+      const preset =
+        fixture.inactiveOutsidePolicy === "directory-link"
+          ? "./linked-policies/preset.json"
+          : "../preset.json";
+      if (fixture.inactiveOutsidePolicy === "directory-link") {
+        symlinkSync(dirname(workspace), join(workspace, "linked-policies"), "dir");
+      }
+      writeFileSync(rootDefaultConfig, JSON.stringify({ extends: [preset] }));
     }
     if (
       fixture.ancestorPolicy ||
