@@ -898,10 +898,32 @@ function hasLibraryPackage(
   }
 }
 
+function findInheritedLibraryWorkspace(
+  boundary: string | undefined,
+  nestedRoot: string,
+  usesProjectPolicy: (directory: string) => boolean,
+): string | undefined {
+  for (
+    let directory = path.dirname(nestedRoot);
+    directory !== boundary && directory !== path.dirname(directory);
+    directory = path.dirname(directory)
+  ) {
+    if (
+      !isWithinLibraryTree(directory, nestedRoot) &&
+      usesProjectPolicy(directory) &&
+      hasLibraryPackage(path.join(directory, "libs"))
+    ) {
+      return directory;
+    }
+  }
+  return undefined;
+}
+
 function resolveUnmarkedWorkspace(
   directory: string,
   filename: string,
   hasSourcePolicy: boolean,
+  usesProjectPolicy: (directory: string) => boolean,
 ): string {
   let libraryDirectory: string | undefined;
   // A shared config can sit above the source tree and a nested config can sit inside it.
@@ -1080,9 +1102,11 @@ function resolveUnmarkedWorkspace(
   }
 
   const inferredRoot = path.dirname(libraryDirectory);
-  const appWorkspace = findSharedAppWorkspace(inferredRoot);
-  if (appWorkspace) {
-    return appWorkspace;
+  const commonWorkspace =
+    findSharedAppWorkspace(inferredRoot) ??
+    findInheritedLibraryWorkspace(directory, inferredRoot, usesProjectPolicy);
+  if (commonWorkspace) {
+    return commonWorkspace;
   }
   if (
     !hasSourcePolicy ||
@@ -1095,7 +1119,7 @@ function resolveUnmarkedWorkspace(
 }
 
 function hasDefaultOxlintConfig(directory: string): boolean {
-  return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
+  return hasRegularWorkspaceEntry(directory, CONFIG_FILENAMES);
 }
 
 function hasRegularWorkspaceEntry(directory: string, names: readonly string[]): boolean {
@@ -1130,6 +1154,16 @@ function* policyNodes(
   }
 }
 
+function isPolicyPropertyName(ts: typeof TypeScript, node: TypeScript.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isPropertyAssignment(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isPropertyAccessExpression(parent)) &&
+    parent.name === node
+  );
+}
+
 function readUnaliasedPolicyConstant(
   ts: typeof TypeScript,
   source: TypeScript.SourceFile,
@@ -1147,7 +1181,12 @@ function readUnaliasedPolicyConstant(
   // An object bound by const can still be changed through another use of its binding.
   let references = 0;
   for (const node of policyNodes(ts, source)) {
-    if (ts.isIdentifier(node) && node.text === binding.text && ++references > 2) {
+    if (
+      ts.isIdentifier(node) &&
+      node.text === binding.text &&
+      !isPolicyPropertyName(ts, node) &&
+      ++references > 2
+    ) {
       return undefined;
     }
   }
@@ -1173,7 +1212,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     }
     return expression;
   };
-  const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest);
+  const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest, true);
   const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
     const value = unwrap(expression);
     return value && ts.isIdentifier(value)
@@ -1268,7 +1307,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     ...Array.from(bindings.values(), ({ name }) => name),
   ]);
   for (const node of policyNodes(ts, source)) {
-    if (ts.isIdentifier(node) && !knownUses.has(node)) {
+    if (ts.isIdentifier(node) && !knownUses.has(node) && !isPolicyPropertyName(ts, node)) {
       bindings.delete(node.text);
     }
   }
@@ -1661,9 +1700,13 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
           hasOwnLibraryCollection(project, filename) && isSeparateSourceProject(project, filename),
       ) ?? inferredProject);
   if (sourceProject) {
-    const appWorkspace = findSharedAppWorkspace(sourceProject);
-    if (appWorkspace) {
-      return appWorkspace;
+    const commonWorkspace =
+      findSharedAppWorkspace(sourceProject) ??
+      (getLibPathParts(sourceProject, filename) && !hasWorkspaceMarker(sourceProject)
+        ? findInheritedLibraryWorkspace(configuredRoot, sourceProject, usesProjectPolicy)
+        : undefined);
+    if (commonWorkspace) {
+      return commonWorkspace;
     }
     if (
       configuredRoot &&
@@ -1686,7 +1729,12 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   const inferenceRoot =
     configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
   return inferenceRoot
-    ? resolveUnmarkedWorkspace(inferenceRoot, filename, configuredRoot !== undefined)
+    ? resolveUnmarkedWorkspace(
+        inferenceRoot,
+        filename,
+        configuredRoot !== undefined,
+        usesProjectPolicy,
+      )
     : cwd;
 }
 

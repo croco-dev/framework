@@ -1457,6 +1457,19 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "an inherited custom project policy includes template and root libraries",
+    checkout: "libs/worktrees/project",
+    source: "templates/addon/libs/orders/src/service/index.ts",
+    imported: "../../../../../../libs/payments/src/datasource/repository",
+    files: ["libs/payments/package.json", "libs/payments/src/datasource/repository.ts"],
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    rootCustomPolicy: true,
+    rootPolicyOutsideExport: true,
+    nestedCwd: "templates/addon",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "sibling app collections with a checkout-external policy",
     checkout: "project",
     source: "apps/admin/libs/orders/src/service/index.ts",
@@ -2208,6 +2221,27 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a directory named like a policy does not hide a peer library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/package-lock.json",
+      "libs/payments/package.json",
+      "libs/payments/libs/format/src/index.ts",
+      "libs/payments/.oxlintrc.json/notes.txt",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    noDefaultPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2413,7 +2447,7 @@ it.each([
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
           : fixture.spreadsInheritedPolicies
-            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents] };\n"
+            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], settings: { inheritedPolicy: true } };\n"
             : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
@@ -2427,7 +2461,7 @@ it.each([
       }
     }
     const rootConfig = join(
-      workspace,
+      fixture.rootPolicyOutsideExport ? directory : workspace,
       usesTypeScriptPolicy ? "root-policy.mts" : "root-policy.json",
     );
     if (fixture.rootCustomPolicy) {
