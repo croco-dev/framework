@@ -1442,7 +1442,10 @@ function defaultPolicyFile(directory: string): string | undefined {
   return configs.length === 1 ? path.join(directory, configs[0]) : undefined;
 }
 
-function policyDirectories(selectedPolicy: string | undefined): ReadonlySet<string> {
+function policyDirectories(
+  selectedPolicy: string | undefined,
+  checkoutBoundary?: string,
+): ReadonlySet<string> {
   const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
   const directories = new Set<string>();
   for (const filename of policyFiles) {
@@ -1455,7 +1458,10 @@ function policyDirectories(selectedPolicy: string | undefined): ReadonlySet<stri
       if (policyFiles.size >= MAX_INHERITED_POLICIES) {
         break;
       }
-      policyFiles.add(path.resolve(parent, extended));
+      const inherited = path.resolve(parent, extended);
+      if (!checkoutBoundary || !isOutsideWorkspace(path.relative(checkoutBoundary, inherited))) {
+        policyFiles.add(inherited);
+      }
     }
   }
   return directories;
@@ -1576,7 +1582,9 @@ function resolveGitWorkspace(
       explicitPolicy && !isWithinLibraryTree(checkoutRoot, path.dirname(explicitPolicy));
     const checkoutPolicy = explicitCheckoutPolicy ? undefined : defaultPolicyFile(checkoutRoot);
     ownsAppScope = checkoutPolicy
-      ? policyDirectories(checkoutPolicy).has(sourceProject)
+      ? policyDirectories(checkoutPolicy, explicitPolicy ? checkoutRoot : undefined).has(
+          sourceProject,
+        )
       : usesProjectPolicy(sourceProject);
   }
   if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
@@ -1641,7 +1649,8 @@ function resolveDeclaredWorkspace(
     const hasExcludedRoot =
       excludedBy &&
       declaration.packageManager === "pnpm" &&
-      !isInsideEstablishedLibrary(excludedBy.directory, directory);
+      (!isInsideEstablishedLibrary(excludedBy.directory, directory) ||
+        hasLockedLibraryScope(directory, filename));
     return (
       (excludedBy !== undefined || canClaimSource(directory, filename, enclosingRoot)) &&
       (hasExcludedRoot || isWorkspaceMember(directory, sourceDirectory, declaration))
@@ -1663,7 +1672,8 @@ function resolveDeclaredWorkspace(
     if (
       enclosingRoot &&
       enclosingLibrary?.[1] &&
-      (!manifest || isInsideEstablishedLibrary(enclosingRoot, directory))
+      ((!manifest && !hasOwnPackageLock(directory)) ||
+        isInsideEstablishedLibrary(enclosingRoot, directory))
     ) {
       return false;
     }

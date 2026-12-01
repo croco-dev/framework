@@ -1825,6 +1825,25 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "an explicitly excluded locked export beneath library src",
+    checkout: "libs/orders/src/demo",
+    source: "libs/inventory/src/service/index.ts",
+    imported: "../../../billing/src/datasource/repository",
+    files: [
+      "package.json",
+      "pnpm-lock.yaml",
+      "../../package.json",
+      "libs/billing/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "packages:\n  - libs/*\n  - '!libs/orders/src/demo'\n  - '!libs/orders/src/demo/**'\n",
+    localWorkspace: "packages: []\n",
+    policyPackage: ".",
+    nestedCwd: "libs/inventory/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "a Git library with one named layer and an unpackaged datasource layer",
     checkout: ".",
     source: "libs/orders/service/src/index.ts",
@@ -2160,6 +2179,22 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a locked manifestless pnpm project inside Git owns its own libraries",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../billing/src/datasource/repository",
+    files: [
+      "pnpm-lock.yaml",
+      "packages/api/package.json",
+      "libs/billing/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    localWorkspace: "packages:\n  - packages/*\n",
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "a declared pnpm workspace before installing dependencies",
     checkout: "libs/project",
     source: "src/service/index.ts",
@@ -2458,6 +2493,23 @@ it.each([
     disabledNested: true,
     noDefaultPolicy: true,
     inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "inactive default policy does not inherit ownership outside Git",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    projectGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.json",
+    inactiveOutsidePolicy: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -2774,6 +2826,10 @@ it.each([
         rootDefaultConfig,
         JSON.stringify({ extends: [fixture.inactivePolicyExtends] }),
       );
+    }
+    if (fixture.inactiveOutsidePolicy) {
+      writeFileSync(join(dirname(workspace), "preset.json"), JSON.stringify({ extends: [config] }));
+      writeFileSync(rootDefaultConfig, JSON.stringify({ extends: ["../preset.json"] }));
     }
     if (
       fixture.ancestorPolicy ||
