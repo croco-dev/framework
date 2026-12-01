@@ -2313,7 +2313,16 @@ function isIncludedLibraryLayer(
     return false;
   }
   const segments = relative.split(path.sep);
-  const collection = segments.lastIndexOf("libs");
+  const outerCollection = segments.indexOf("libs");
+  let collection = outerCollection;
+  // Consume the domain name with each collection, including domains named "libs".
+  for (
+    let nested = segments.indexOf("libs", collection + 2);
+    nested >= 0;
+    nested = segments.indexOf("libs", nested + 2)
+  ) {
+    collection = nested;
+  }
   if (collection < 0 || collection + 2 >= segments.length) {
     return false;
   }
@@ -2324,8 +2333,7 @@ function isIncludedLibraryLayer(
   }
   const library = path.join(boundary, ...segments.slice(0, collection + 2));
   // A nested collection must supply its own membership evidence.
-  const membershipBoundary =
-    collection === segments.indexOf("libs") ? boundary : path.dirname(library);
+  const membershipBoundary = collection === outerCollection ? boundary : path.dirname(library);
   const parent = path.dirname(directory);
   return (
     isWorkspaceMember(workspace.directory, library, workspace.declaration, membershipBoundary) ||
