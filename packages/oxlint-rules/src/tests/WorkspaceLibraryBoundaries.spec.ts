@@ -362,6 +362,17 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a nested locked export owns its own libraries",
+    checkout: "libs/archive",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["package.json", "package-lock.json", "libs/payments/src/datasource/repository.ts"],
+    enclosingNpmProject: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an import outside the archive with a policy in the common parent",
     checkout: "libs/worktrees/project",
     source: "libs/orders/src/service/index.ts",
@@ -1340,6 +1351,26 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "ordinary source in a checkout named src under an outer libs",
+    checkout: "libs/worktrees/src",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["src/datasource/repository.ts"],
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: [],
+  },
+  {
+    case: "ordinary source in a checkout named src outside an outer libs",
+    checkout: "src",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["src/datasource/repository.ts"],
+    policyAtExportRoot: true,
+    nestedCwd: "..",
+    ruleNames: [],
+  },
+  {
     case: "ordinary otherlibs layers beneath a shared ancestor policy",
     checkout: "libs/worktrees/project",
     source: "otherlibs/orders/service/index.ts",
@@ -2042,6 +2073,22 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "invalid peer workspace metadata does not split a Git library collection",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/package-lock.json",
+      "libs/payments/pnpm-workspace.yaml",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2109,6 +2156,10 @@ it.each([
     if (fixture.enclosingGit) {
       mkdirSync(join(directory, ".git"));
     }
+    if (fixture.enclosingNpmProject) {
+      writeFileSync(join(directory, "package.json"), '{"name":"host","private":true}\n');
+      writeFileSync(join(directory, "package-lock.json"), '{"name":"host","lockfileVersion":3}\n');
+    }
     if (fixture.enclosingWorkspaces) {
       writeFileSync(
         join(directory, "package.json"),
@@ -2142,15 +2193,17 @@ it.each([
             })
           : name === "package-lock.json" || name.endsWith("/package-lock.json")
             ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
-            : name === "pnpm-lock.yaml"
-              ? "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
-              : name === "package.yaml" || name.endsWith("/package.yaml")
-                ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
-                : name === "package.json5"
-                  ? "{ name: 'project', }\n"
-                  : name.endsWith("/.oxlintrc.json")
-                    ? "{}\n"
-                    : "export {};\n";
+            : name.endsWith("/pnpm-workspace.yaml")
+              ? "packages: [\n"
+              : name === "pnpm-lock.yaml"
+                ? "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
+                : name === "package.yaml" || name.endsWith("/package.yaml")
+                  ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
+                  : name === "package.json5"
+                    ? "{ name: 'project', }\n"
+                    : name.endsWith("/.oxlintrc.json")
+                      ? "{}\n"
+                      : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.projectGit) {

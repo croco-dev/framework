@@ -146,19 +146,25 @@ function isUnavailableFilesystemEvidence(error: unknown): boolean {
   );
 }
 
-const metadataCache = new Map<string, { identity: string; bytes: number; value: unknown }>();
-let cachedMetadataBytes = 0;
+type MetadataCacheEntry = { identity: string; bytes: number; value: unknown };
+const metadataCache = { entries: new Map<string, MetadataCacheEntry>(), bytes: 0 };
+const peerMetadataCache = { entries: new Map<string, MetadataCacheEntry>(), bytes: 0 };
 
 function metadataIdentity(stats: BigIntStats): string {
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
 }
 
 function readWorkspaceMetadata<
-  T extends { patterns?: readonly string[]; extends?: readonly string[] } | null,
+  T extends {
+    patterns?: readonly string[];
+    extends?: readonly string[];
+    workspace?: boolean;
+  } | null,
 >(
   filename: string,
   parse: (contents: string) => T | undefined,
   cacheKey = filename,
+  cache = metadataCache,
 ): T | undefined {
   let descriptor: number | undefined;
   try {
@@ -167,7 +173,7 @@ function readWorkspaceMetadata<
       return undefined;
     }
     const identity = metadataIdentity(stats);
-    const cached = metadataCache.get(cacheKey);
+    const cached = cache.entries.get(cacheKey);
     if (cached?.identity === identity) {
       return cached.value as T | undefined;
     }
@@ -191,26 +197,26 @@ function readWorkspaceMetadata<
       }
     }
     if (cached) {
-      metadataCache.delete(cacheKey);
-      cachedMetadataBytes -= cached.bytes;
+      cache.entries.delete(cacheKey);
+      cache.bytes -= cached.bytes;
     }
     // The cache holds only the projected workspace metadata, not the original file.
     const entries = value?.patterns ?? value?.extends;
     const retainedBytes =
       128 + (entries?.reduce((total, entry) => total + 32 + entry.length * 2, 0) ?? 0);
     while (
-      metadataCache.size >= MAX_CACHED_METADATA_ENTRIES ||
-      cachedMetadataBytes + retainedBytes > MAX_CACHED_METADATA_BYTES
+      cache.entries.size >= MAX_CACHED_METADATA_ENTRIES ||
+      cache.bytes + retainedBytes > MAX_CACHED_METADATA_BYTES
     ) {
-      const oldest = metadataCache.entries().next().value;
+      const oldest = cache.entries.entries().next().value;
       if (!oldest) {
         break;
       }
-      metadataCache.delete(oldest[0]);
-      cachedMetadataBytes -= oldest[1].bytes;
+      cache.entries.delete(oldest[0]);
+      cache.bytes -= oldest[1].bytes;
     }
-    metadataCache.set(cacheKey, { identity, bytes: retainedBytes, value });
-    cachedMetadataBytes += retainedBytes;
+    cache.entries.set(cacheKey, { identity, bytes: retainedBytes, value });
+    cache.bytes += retainedBytes;
     return value;
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
@@ -313,35 +319,42 @@ function parseYamlMetadata(contents: string): unknown {
 function readPackageManifest(
   directory: string,
   manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
-): { named: boolean; patterns?: readonly string[] } | undefined {
+  markerOnly = false,
+): { named: boolean; patterns?: readonly string[]; workspace?: boolean } | undefined {
   for (const name of manifestNames) {
     const filename = path.join(directory, name);
     if (!existsSync(filename)) {
       continue;
     }
-    return readWorkspaceMetadata(filename, (contents) => {
-      const manifest: unknown =
-        name === "package.json"
-          ? JSON.parse(contents)
-          : name === "package.json5"
-            ? JSON5.parse(contents)
-            : parseYamlMetadata(contents);
-      if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
-        return undefined;
-      }
-      const { name: packageName, workspaces } = manifest as {
-        name?: unknown;
-        workspaces?: unknown;
-      };
-      const packages =
-        workspaces && typeof workspaces === "object" && "packages" in workspaces
-          ? workspaces.packages
-          : workspaces;
-      return {
-        named: typeof packageName === "string" && packageName.trim() !== "",
-        patterns: isWorkspacePatternList(packages) ? packages : undefined,
-      };
-    });
+    return readWorkspaceMetadata(
+      filename,
+      (contents) => {
+        const manifest: unknown =
+          name === "package.json"
+            ? JSON.parse(contents)
+            : name === "package.json5"
+              ? JSON5.parse(contents)
+              : parseYamlMetadata(contents);
+        if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
+          return undefined;
+        }
+        const { name: packageName, workspaces } = manifest as {
+          name?: unknown;
+          workspaces?: unknown;
+        };
+        const packages =
+          workspaces && typeof workspaces === "object" && "packages" in workspaces
+            ? workspaces.packages
+            : workspaces;
+        const named = typeof packageName === "string" && packageName.trim() !== "";
+        const patterns = isWorkspacePatternList(packages) ? packages : undefined;
+        return markerOnly
+          ? { named, workspace: Boolean(patterns?.length && prepareWorkspace("npm", patterns)) }
+          : { named, patterns };
+      },
+      filename,
+      markerOnly ? peerMetadataCache : metadataCache,
+    );
   }
   return undefined;
 }
@@ -731,12 +744,26 @@ function isWorkspaceMember(
 }
 
 function hasWorkspaceMarker(directory: string): boolean {
-  // Peer discovery needs boundary evidence, not the peer's compiled membership rules.
+  if (existsSync(path.join(directory, ".git")) || hasOwnPackageLock(directory)) {
+    return true;
+  }
+  // Retain compact peer evidence separately so membership data cannot evict a complete scan.
+  const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
+  const pnpmMarker = existsSync(pnpmManifest)
+    ? readWorkspaceMetadata(
+        pnpmManifest,
+        (contents) => {
+          const declaration = parsePnpmWorkspaceDeclaration(contents);
+          return declaration === undefined ? undefined : { workspace: declaration !== null };
+        },
+        pnpmManifest,
+        peerMetadataCache,
+      )
+    : undefined;
   return (
-    existsSync(path.join(directory, ".git")) ||
-    hasOwnPackageLock(directory) ||
-    hasRegularWorkspaceEntry(directory, ["pnpm-workspace.yaml"]) ||
-    Boolean(readPackageManifest(directory)?.patterns?.length)
+    pnpmMarker?.workspace ??
+    readPackageManifest(directory, PNPM_PACKAGE_MANIFESTS, true)?.workspace ??
+    false
   );
 }
 
@@ -901,6 +928,14 @@ function resolveUnmarkedWorkspace(
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    if (
+      sourceLayer === "src" &&
+      nestedLayer === "src" &&
+      !hasNamedManifest() &&
+      !hasSiblingLibraryLayer(path.join(domainDirectory, "src"), "src")
+    ) {
+      continue;
+    }
     const otherLibsIndex = sourceSegments.indexOf("otherlibs");
     if (!libraryDirectory && otherLibsIndex >= 0 && !hasNamedManifest()) {
       const layerIndex = sourceLayer === "src" ? 1 : 0;
@@ -1519,6 +1554,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       sourceProjects.push(directory);
       const ownsProjectBoundary = projectLayout === "project";
       if (
+        (!inferredProject || !hasOwnPackageLock(inferredProject)) &&
         (ownsProjectBoundary ||
           (!inferredProject &&
             (projectLayout === "direct" || hasOwnLibraryCollection(directory, filename)))) &&
