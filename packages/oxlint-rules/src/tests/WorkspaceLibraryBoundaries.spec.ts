@@ -939,6 +939,16 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "a sole Git library organized by direct layers",
+    checkout: ".",
+    enclosingGit: true,
+    source: "libs/orders/service/libs/check/src/index.ts",
+    imported: "../../../../datasource/repository",
+    files: ["libs/orders/package.json", "libs/orders/datasource/repository.ts"],
+    nestedCwd: "libs/orders/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "direct layer with a peer library and no sibling layers",
     checkout: "libs/worktrees/project",
     source: "libs/orders/service/entry.ts",
@@ -2006,6 +2016,45 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a TypeScript policy spreads an inherited archive policy",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    rootDefaultPolicy: true,
+    spreadsInheritedPolicies: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a modified TypeScript preset does not inherit its discarded policy",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "private-policy.mts",
+    rootDefaultPolicy: true,
+    mutatesInheritedPolicy: true,
+    explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "a replaced TypeScript extends does not claim a private Git library",
     checkout: ".",
     source: "libs/orders/src/service/index.ts",
@@ -2346,19 +2395,26 @@ it.each([
       fixture.rootDefaultPolicy ||
       (fixture.disabledNested && !fixture.noDefaultPolicy)
     ) {
-      if (usesTypeScriptPolicy && fixture.usesNamedPolicyExport) {
+      if (
+        usesTypeScriptPolicy &&
+        (fixture.usesNamedPolicyExport || fixture.mutatesInheritedPolicy)
+      ) {
         writeFileSync(
           join(workspace, "preset.mts"),
           `import privatePolicy from ${JSON.stringify(config)};\nexport const checkoutPolicy = { ...privatePolicy, extends: [] };\nexport default { extends: [privatePolicy] };\n`,
         );
         writeFileSync(
           rootDefaultConfig,
-          'import { checkoutPolicy } from "./preset.mts";\nexport default { extends: [checkoutPolicy] };\n',
+          fixture.mutatesInheritedPolicy
+            ? `import preset from "./preset.mts";\npreset.extends = [];\nexport default { ...${policy}, extends: [preset] };\n`
+            : 'import { checkoutPolicy } from "./preset.mts";\nexport default { extends: [checkoutPolicy] };\n',
         );
       } else if (usesTypeScriptPolicy) {
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
-          : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+          : fixture.spreadsInheritedPolicies
+            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents] };\n"
+            : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
           `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,

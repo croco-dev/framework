@@ -201,10 +201,16 @@ function readWorkspaceMetadata<
       cache.entries.delete(cacheKey);
       cache.bytes -= cached.bytes;
     }
-    // The cache holds only the projected workspace metadata, not the original file.
+    // A projected string token can share the decoded file's backing storage.
     const entries = value?.patterns ?? value?.extends;
     const retainedBytes =
-      128 + (entries?.reduce((total, entry) => total + 32 + entry.length * 2, 0) ?? 0);
+      128 +
+      (entries?.length
+        ? bytes * 2 + entries.reduce((total, entry) => total + 32 + entry.length * 2, 0)
+        : 0);
+    if (retainedBytes > MAX_CACHED_METADATA_BYTES) {
+      return value;
+    }
     while (
       cache.entries.size >= MAX_CACHED_METADATA_ENTRIES ||
       cache.bytes + retainedBytes > MAX_CACHED_METADATA_BYTES
@@ -1111,6 +1117,19 @@ function hasOwnPackageLock(directory: string): boolean {
 
 const loadTypeScript = createRequire(import.meta.url);
 
+function* policyNodes(
+  ts: typeof TypeScript,
+  root: TypeScript.Node,
+): IterableIterator<TypeScript.Node> {
+  const pending = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    yield node;
+    ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+}
+
 function readUnaliasedPolicyConstant(
   ts: typeof TypeScript,
   source: TypeScript.SourceFile,
@@ -1127,14 +1146,10 @@ function readUnaliasedPolicyConstant(
 
   // An object bound by const can still be changed through another use of its binding.
   let references = 0;
-  const pending: TypeScript.Node[] = [source];
-  for (let node = pending.pop(); node; node = pending.pop()) {
+  for (const node of policyNodes(ts, source)) {
     if (ts.isIdentifier(node) && node.text === binding.text && ++references > 2) {
       return undefined;
     }
-    ts.forEachChild(node, (child) => {
-      pending.push(child);
-    });
   }
   return declaration.initializer;
 }
@@ -1165,7 +1180,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       ? unwrap(readUnaliasedPolicyConstant(ts, source, value))
       : value;
   };
-  const bindings = new Map<string, string>();
+  const bindings = new Map<string, { name: TypeScript.Identifier; specifier: string }>();
   let defineConfig: string | undefined;
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
@@ -1178,7 +1193,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     const specifier = statement.moduleSpecifier.text;
     const isLocal = specifier.startsWith(".") || path.isAbsolute(specifier);
     if (isLocal && imported.name) {
-      bindings.set(imported.name.text, specifier);
+      bindings.set(imported.name.text, { name: imported.name, specifier });
     }
     if (imported.namedBindings && ts.isNamedImports(imported.namedBindings)) {
       for (const binding of imported.namedBindings.elements) {
@@ -1193,7 +1208,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
         }
         // The lineage reader inspects only the imported module's default export.
         if (isLocal && (binding.propertyName ?? binding.name).text === "default") {
-          bindings.set(binding.name.text, specifier);
+          bindings.set(binding.name.text, { name: binding.name, specifier });
         }
       }
     }
@@ -1224,13 +1239,41 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   if (!parents || !ts.isPropertyAssignment(parents) || ts.isComputedPropertyName(parents.name)) {
     return [];
   }
-  const list = unwrapConstant(parents.initializer);
-  if (!list || !ts.isArrayLiteralExpression(list)) {
+  const parentBindings: TypeScript.Identifier[] = [];
+  let remainingElements = MAX_INHERITED_POLICIES * 4;
+  const readParents = (expression: TypeScript.Expression, depth: number): void => {
+    const list = unwrapConstant(expression);
+    if (!list || !ts.isArrayLiteralExpression(list) || depth >= MAX_INHERITED_POLICIES) {
+      return;
+    }
+    for (const element of list.elements) {
+      if (--remainingElements < 0) {
+        return;
+      }
+      const parent = unwrap(element);
+      if (parent && ts.isSpreadElement(parent)) {
+        readParents(parent.expression, depth + 1);
+      } else if (parent && ts.isIdentifier(parent) && bindings.has(parent.text)) {
+        parentBindings.push(parent);
+      }
+    }
+  };
+  readParents(parents.initializer, 0);
+  if (remainingElements < 0 || parentBindings.length === 0) {
     return [];
   }
-  return list.elements.flatMap((parent) => {
-    const binding = unwrap(parent);
-    const specifier = binding && ts.isIdentifier(binding) ? bindings.get(binding.text) : undefined;
+  // A default import used outside the inherited list may have been customized by this module.
+  const knownUses = new Set([
+    ...parentBindings,
+    ...Array.from(bindings.values(), ({ name }) => name),
+  ]);
+  for (const node of policyNodes(ts, source)) {
+    if (ts.isIdentifier(node) && !knownUses.has(node)) {
+      bindings.delete(node.text);
+    }
+  }
+  return parentBindings.flatMap((parent) => {
+    const specifier = bindings.get(parent.text)?.specifier;
     return specifier ? [specifier] : [];
   });
 }
@@ -1402,8 +1445,14 @@ function resolveGitWorkspace(
     return sourceProject;
   }
   // An ordinary library can keep its own source beside a private collection.
+  const [sourceLayer] = path.relative(sourceProject, filename).split(path.sep, 1);
+  const hasDirectLayers =
+    DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+    hasSiblingLibraryLayer(sourceProject, sourceLayer);
   const canBeSourceExport =
-    !existsSync(path.join(sourceProject, "src")) && getLibPathParts(sourceProject, filename);
+    !hasDirectLayers &&
+    !existsSync(path.join(sourceProject, "src")) &&
+    getLibPathParts(sourceProject, filename);
   return canBeSourceExport ? sourceProject : checkoutRoot;
 }
 
