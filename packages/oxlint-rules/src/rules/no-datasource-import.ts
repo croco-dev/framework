@@ -31,23 +31,20 @@ const rule: Rule.RuleModule = {
   },
   create(context) {
     const sourcePath = path.resolve(context.cwd, context.filename);
-    const workspaceRoot = findWorkspaceRoot(sourcePath, context.cwd);
-    const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
-    if (!sourceParts) {
-      return {};
-    }
-
-    const currentLayer = getRestrictedLayer(sourceParts[1]);
-    if (!currentLayer) {
-      return {};
-    }
-
     const sourceDirectory = path.dirname(sourcePath);
+    let workspaceRoot: string | undefined;
     const checkSource = (
       node: ImportDeclaration | ExportNamedDeclaration | ExportAllDeclaration,
     ): void => {
       const sourceValue = node.source?.value;
       if (typeof sourceValue !== "string" || !sourceValue.startsWith(".")) {
+        return;
+      }
+
+      workspaceRoot ??= findWorkspaceRoot(sourcePath, context.cwd);
+      const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
+      const currentLayer = sourceParts && getRestrictedLayer(sourceParts[1]);
+      if (!currentLayer) {
         return;
       }
 

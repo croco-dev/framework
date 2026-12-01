@@ -73,6 +73,7 @@ type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
 const MAX_LIBRARY_COLLECTION_ENTRIES = 512;
+const MAX_CACHED_METADATA_ENTRIES = MAX_LIBRARY_COLLECTION_ENTRIES * 2;
 const MAX_CACHED_LIBRARY_COLLECTIONS = 32;
 const MAX_INHERITED_POLICIES = 32;
 const MAX_POLICY_PATH_LENGTH = 4_096;
@@ -198,7 +199,7 @@ function readWorkspaceMetadata<
     const retainedBytes =
       128 + (entries?.reduce((total, entry) => total + 32 + entry.length * 2, 0) ?? 0);
     while (
-      metadataCache.size >= 128 ||
+      metadataCache.size >= MAX_CACHED_METADATA_ENTRIES ||
       cachedMetadataBytes + retainedBytes > MAX_CACHED_METADATA_BYTES
     ) {
       const oldest = metadataCache.entries().next().value;
@@ -730,10 +731,12 @@ function isWorkspaceMember(
 }
 
 function hasWorkspaceMarker(directory: string): boolean {
+  // Peer discovery needs boundary evidence, not the peer's compiled membership rules.
   return (
     existsSync(path.join(directory, ".git")) ||
-    readWorkspaceDeclaration(directory) !== undefined ||
-    hasOwnPackageLock(directory)
+    hasOwnPackageLock(directory) ||
+    hasRegularWorkspaceEntry(directory, ["pnpm-workspace.yaml"]) ||
+    Boolean(readPackageManifest(directory)?.patterns?.length)
   );
 }
 
@@ -791,6 +794,12 @@ function hasDirectory(directory: string): boolean {
     }
     throw error;
   }
+}
+
+function hasSiblingLibraryLayer(directory: string, layer: string): boolean {
+  return DIRECT_LIBRARY_LAYERS.some(
+    (peer) => peer !== layer && hasDirectory(path.join(directory, peer)),
+  );
 }
 
 function hasAppLibraryCollection(directory: string, excludedApp?: string): boolean {
@@ -893,17 +902,26 @@ function resolveUnmarkedWorkspace(
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
     const otherLibsIndex = sourceSegments.indexOf("otherlibs");
-    if (
-      !libraryDirectory &&
-      otherLibsIndex >= 0 &&
-      !hasNamedManifest() &&
-      (hasPeer() === false ||
-        (otherLibsIndex > 0 &&
-          hasLibraryPackage(
-            path.join(domainDirectory, ...sourceSegments.slice(0, otherLibsIndex), "libs"),
-          )))
-    ) {
-      continue;
+    if (!libraryDirectory && otherLibsIndex >= 0 && !hasNamedManifest()) {
+      const layerIndex = sourceLayer === "src" ? 1 : 0;
+      const layer = sourceSegments[layerIndex];
+      const inLibraryLayer =
+        otherLibsIndex > layerIndex &&
+        DIRECT_LIBRARY_LAYERS.includes(layer) &&
+        hasSiblingLibraryLayer(
+          path.join(domainDirectory, ...sourceSegments.slice(0, layerIndex)),
+          layer,
+        );
+      if (
+        !inLibraryLayer &&
+        (hasPeer() === false ||
+          (otherLibsIndex > 0 &&
+            hasLibraryPackage(
+              path.join(domainDirectory, ...sourceSegments.slice(0, otherLibsIndex), "libs"),
+            )))
+      ) {
+        continue;
+      }
     }
     let ownsDomain: boolean | undefined;
     const hasDomainEvidence = () =>
@@ -1323,9 +1341,7 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
     (layer !== undefined &&
       DIRECT_LIBRARY_LAYERS.includes(layer) &&
       isNamedPackage(path.join(layerRoot, layer)) &&
-      DIRECT_LIBRARY_LAYERS.some(
-        (peer) => peer !== layer && hasDirectory(path.join(layerRoot, peer)),
-      ))
+      hasSiblingLibraryLayer(layerRoot, layer))
   );
 }
 
@@ -1562,6 +1578,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   if (sourceProject) {
     if (
       configuredRoot &&
+      !hasOwnPackageLock(sourceProject) &&
       !isOutsideWorkspace(path.relative(configuredRoot, sourceProject)) &&
       !isWithinLibraryTree(configuredRoot, sourceProject) &&
       (isNamedPackage(configuredRoot) ||

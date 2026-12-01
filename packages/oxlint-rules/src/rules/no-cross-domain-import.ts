@@ -19,15 +19,8 @@ const rule: Rule.RuleModule = {
   },
   create(context) {
     const sourcePath = path.resolve(context.cwd, context.filename);
-    const workspaceRoot = findWorkspaceRoot(sourcePath, context.cwd);
-    const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
-    if (!sourceParts) {
-      return {};
-    }
-
-    const [sourceDomain, sourceRest] = sourceParts;
-    const sourceIsDatasource = isDatasourcePath(sourceRest);
     const sourceDirectory = path.dirname(sourcePath);
+    let workspaceRoot: string | undefined;
     const checkSource = (
       node: ImportDeclaration | ExportNamedDeclaration | ExportAllDeclaration,
     ): void => {
@@ -35,6 +28,13 @@ const rule: Rule.RuleModule = {
       if (typeof sourceValue !== "string" || !sourceValue.startsWith(".")) {
         return;
       }
+
+      workspaceRoot ??= findWorkspaceRoot(sourcePath, context.cwd);
+      const sourceParts = getLibPathParts(workspaceRoot, sourcePath);
+      if (!sourceParts) {
+        return;
+      }
+      const [sourceDomain, sourceRest] = sourceParts;
 
       const targetParts = getLibPathParts(
         workspaceRoot,
@@ -52,7 +52,7 @@ const rule: Rule.RuleModule = {
         return;
       }
 
-      if (sourceIsDatasource && targetIsDatasource) {
+      if (isDatasourcePath(sourceRest) && targetIsDatasource) {
         return;
       }
 
