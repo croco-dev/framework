@@ -282,6 +282,7 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
     return undefined;
   }
   const packages = (config as { packages?: unknown } | null)?.packages;
+  // pnpm's config defaults to the root package when packages is omitted.
   const patterns = packages === undefined ? [] : packages;
   return Array.isArray(patterns) && patterns.every(isWorkspacePattern)
     ? prepareWorkspace("pnpm", patterns)
@@ -703,28 +704,33 @@ function isSeparateSourceProject(directory: string, filename: string): boolean {
   return getLibPathParts(directory, filename) !== null || !enclosingProjectIsNamed;
 }
 
+function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): boolean {
+  const nestedPath = getLibPathParts(workspaceRoot, directory)?.[1];
+  if (!nestedPath) {
+    return false;
+  }
+  const enclosingDomain = path.resolve(directory, ...nestedPath.split("/").map(() => ".."));
+  const [layer] = nestedPath.split("/", 1);
+  return (
+    isNamedPackage(enclosingDomain) ||
+    (DIRECT_LIBRARY_LAYERS.includes(layer) &&
+      isNamedPackage(path.join(enclosingDomain, layer)) &&
+      DIRECT_LIBRARY_LAYERS.some(
+        (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
+      ))
+  );
+}
+
 function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
   filename: string,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
-  if (!sourceProject || !library) {
+  if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
   }
-  const [, nestedPath] = library;
-  if (nestedPath) {
-    const enclosingDomain = path.resolve(sourceProject, ...nestedPath.split("/").map(() => ".."));
-    const [layer] = nestedPath.split("/", 1);
-    const layerPackage =
-      DIRECT_LIBRARY_LAYERS.includes(layer) &&
-      isNamedPackage(path.join(enclosingDomain, layer)) &&
-      DIRECT_LIBRARY_LAYERS.some(
-        (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
-      );
-    return isNamedPackage(enclosingDomain) || layerPackage ? checkoutRoot : sourceProject;
-  }
-  return getLibPathParts(sourceProject, filename) === null ? checkoutRoot : sourceProject;
+  return library[1] || getLibPathParts(sourceProject, filename) ? sourceProject : checkoutRoot;
 }
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
@@ -734,16 +740,21 @@ function canClaimSource(
   filename: string,
   enclosingRoot: string | undefined,
 ): boolean {
-  if (!enclosingRoot || directory === enclosingRoot || getLibPathParts(directory, filename)) {
+  if (!enclosingRoot || directory === enclosingRoot) {
+    return true;
+  }
+  if (isInsideEstablishedLibrary(enclosingRoot, directory)) {
+    return false;
+  }
+  if (getLibPathParts(directory, filename)) {
     return true;
   }
   const library = getLibPathParts(enclosingRoot, directory);
-  if (!library) {
-    return true;
-  }
+  // A declaration can describe an independent export even without a root package.
   return (
-    library[1] === "" &&
-    hasLibraryPackage(path.join(directory, "libs")) &&
+    !library ||
+    library[1] !== "" ||
+    !isNamedPackage(directory) ||
     !hasLibraryPackage(path.dirname(directory), { excludedDomain: path.basename(directory) })
   );
 }
@@ -769,16 +780,19 @@ function resolveDeclaredWorkspace(
     if (directory === enclosingRoot) {
       return true;
     }
-    const nestedPath = enclosingRoot && getLibPathParts(enclosingRoot, directory)?.[1];
-    if (nestedPath) {
-      const domain = path.resolve(directory, ...nestedPath.split("/").map(() => ".."));
-      if (isNamedPackage(domain) || !readPackageManifest(directory)) {
-        return false;
-      }
+    const enclosingLibrary = enclosingRoot && getLibPathParts(enclosingRoot, directory);
+    const manifest = readPackageManifest(directory);
+    if (
+      enclosingRoot &&
+      enclosingLibrary?.[1] &&
+      (!manifest || isInsideEstablishedLibrary(enclosingRoot, directory))
+    ) {
+      return false;
     }
     return (
       getLibPathParts(directory, filename) !== null ||
-      (readPackageManifest(directory) !== undefined &&
+      (!enclosingLibrary && isNamedPackage(directory)) ||
+      (manifest !== undefined &&
         declaration.patterns.some(
           (pattern) =>
             !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
@@ -798,7 +812,8 @@ function resolveDeclaredWorkspace(
         getLibPathParts(project, filename) !== null &&
         !isWorkspaceMember(directory, project, declaration) &&
         (workspacePathMembership(directory, project, declaration) === false ||
-          isSeparateSourceProject(project, filename)),
+          (!isInsideEstablishedLibrary(directory, project) &&
+            isSeparateSourceProject(project, filename))),
     ) ?? directory
   );
 }
