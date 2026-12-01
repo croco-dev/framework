@@ -13,6 +13,7 @@
     "test:evidence": "pnpm run test --maxWorkers=1 --reporter=json --outputFile=.turbo/croco-test-evidence.json"
   },
   "dependencies": {
+    "@pnpm/workspace.package-patterns": "1100.0.1",
     "yaml": "2.9.0"
   },
   "devDependencies": {

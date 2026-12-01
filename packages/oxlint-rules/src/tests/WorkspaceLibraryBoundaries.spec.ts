@@ -145,6 +145,24 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "custom root and library policies in the same Git checkout",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/libs/format/src/index.ts",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "custom-policy.json",
+    rootCustomPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "test code in a single library package",
     checkout: "libs/project",
     source: "libs/orders/test/service/index.ts",
@@ -407,6 +425,47 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "source files below an excluded package-discovery directory",
+    checkout: ".",
+    source: "apps/admin/libs/orders/test/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: [
+      "apps/admin/package.json",
+      "apps/admin/libs/orders/package.json",
+      "apps/backoffice/libs/payments/package.json",
+      "apps/backoffice/libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingPnpmWorkspace: "packages:\n  - apps/*/libs/*\n  - '!**/test/**'\n",
+    nestedCwd: "apps/admin/libs/orders/test",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "a hidden source export excluded by a pnpm wildcard",
+    checkout: "libs/.archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingPnpmWorkspace: "packages:\n  - libs/.archive\n  - '!libs/**'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    noIgnore: true,
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "private fixture modules in a workspace member with a YAML manifest",
+    checkout: ".",
+    source: "libs/orders/fixtures/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    files: [
+      "libs/orders/package.yaml",
+      "libs/orders/fixtures/package.json",
+      "libs/orders/fixtures/libs/theme/src/index.ts",
+    ],
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n",
+    nestedCwd: "libs/orders/fixtures",
+    ruleNames: [],
+  },
+  {
     case: "a source archive outside the enclosing npm workspace membership",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -629,9 +688,11 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : name.endsWith("/.oxlintrc.json")
-            ? "{}\n"
-            : "export {};\n";
+          : name.endsWith("/package.yaml")
+            ? `name: ${dirname(name).split("/").at(-1)}\n`
+            : name.endsWith("/.oxlintrc.json")
+              ? "{}\n"
+              : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.workspacePatterns) {
@@ -661,6 +722,10 @@ it.each([
     if (fixture.ancestorPolicy || fixture.disabledNested || fixture.rootDefaultPolicy) {
       writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
     }
+    const rootConfig = join(workspace, "root-policy.json");
+    if (fixture.rootCustomPolicy) {
+      writeFileSync(rootConfig, JSON.stringify({ extends: [config] }));
+    }
 
     const expected = fixture.ruleNames.map((ruleName) => [
       `@croco/oxlint-rules(${ruleName})`,
@@ -671,9 +736,13 @@ it.each([
       const useDefaultPolicy =
         (fixture.defaultPolicy && cwd === dirname(config)) ||
         (fixture.rootDefaultPolicy && index === 0);
-      const configArgs = useDefaultPolicy ? [] : ["-c", config];
+      const selectedConfig = fixture.rootCustomPolicy && index === 0 ? rootConfig : config;
+      const configArgs = useDefaultPolicy ? [] : ["-c", selectedConfig];
       if (fixture.ancestorPolicy || fixture.disabledNested) {
         configArgs.push("--disable-nested-config");
+      }
+      if (fixture.noIgnore) {
+        configArgs.push("--no-ignore");
       }
       const result = spawnSync(
         process.execPath,

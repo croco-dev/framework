@@ -1,5 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import {
+  createManifestExclusionMatcher,
+  isWorkspaceProjectDir,
+} from "@pnpm/workspace.package-patterns";
 import { parse as parseYaml, YAMLParseError } from "yaml";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
@@ -148,10 +152,9 @@ function hasWorkspaceDeclaration(directory: string): boolean {
   );
 }
 
-type WorkspaceDeclaration = {
-  packageManager: "npm" | "pnpm";
-  patterns: readonly string[];
-};
+type WorkspaceDeclaration =
+  | { packageManager: "npm"; patterns: readonly string[] }
+  | { packageManager: "pnpm"; patterns: string[]; excludesManifest: (manifest: string) => boolean };
 
 function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
   const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
@@ -164,13 +167,18 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
     if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
       return undefined;
     }
-    if (config?.packages === undefined) {
-      return { packageManager: "pnpm", patterns: [] };
+    const patterns = config?.packages === undefined ? [] : config.packages;
+    if (
+      !Array.isArray(patterns) ||
+      !patterns.every((pattern: unknown) => typeof pattern === "string")
+    ) {
+      return undefined;
     }
-    return Array.isArray(config?.packages) &&
-      config.packages.every((pattern: unknown) => typeof pattern === "string")
-      ? { packageManager: "pnpm", patterns: config.packages }
-      : undefined;
+    return {
+      packageManager: "pnpm",
+      patterns,
+      excludesManifest: createManifestExclusionMatcher(patterns),
+    };
   } catch (error) {
     if (
       error instanceof YAMLParseError ||
@@ -183,12 +191,12 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
   }
 }
 
-function workspacePathMembership(
-  declaration: WorkspaceDeclaration,
+function npmWorkspacePathMembership(
+  patterns: readonly string[],
   relativePath: string,
 ): boolean | undefined {
   let included: boolean | undefined;
-  for (const pattern of declaration.patterns) {
+  for (const pattern of patterns) {
     const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
     const glob = path.posix.normalize(
       pattern
@@ -198,9 +206,6 @@ function workspacePathMembership(
     );
     if (path.posix.matchesGlob(relativePath, glob)) {
       included = prefix % 2 === 0;
-      if (!included && declaration.packageManager === "pnpm") {
-        return false;
-      }
     }
   }
   return included;
@@ -211,13 +216,35 @@ function isWorkspaceMember(
   project: string,
   declaration: WorkspaceDeclaration,
 ): boolean {
+  const manifestNames =
+    declaration.packageManager === "pnpm"
+      ? ["package.json", "package.json5", "package.yaml"]
+      : ["package.json"];
   for (let directory = project; directory !== root; directory = path.dirname(directory)) {
+    if (!manifestNames.some((name) => existsSync(path.join(directory, name)))) {
+      continue;
+    }
     const relative = path.relative(root, directory).replace(/\\/g, "/");
-    const included = workspacePathMembership(declaration, relative);
+    if (declaration.packageManager === "pnpm") {
+      if (declaration.excludesManifest(`${relative}/package.json`)) {
+        return false;
+      }
+      if (
+        isWorkspaceProjectDir({
+          workspaceDir: root,
+          dir: directory,
+          patterns: declaration.patterns,
+        })
+      ) {
+        return true;
+      }
+      continue;
+    }
+    const included = npmWorkspacePathMembership(declaration.patterns, relative);
     if (included === false) {
       return false;
     }
-    if (included && existsSync(path.join(directory, "package.json"))) {
+    if (included) {
       return true;
     }
   }
@@ -243,6 +270,14 @@ function hasLibraryPackage(
         return false;
       }
       const library = path.join(collection, entry.name);
+      if (
+        excludedDomain !== undefined &&
+        existsSync(path.join(library, "libs")) &&
+        hasDefaultOxlintConfig(library) &&
+        isNamedPackage(library)
+      ) {
+        return false;
+      }
       return (
         (hasLibraryLayout(library) ||
           Boolean(sourceLayer && existsSync(path.join(library, sourceLayer)))) &&
@@ -414,9 +449,6 @@ function isSeparateSourceProject(
   const enclosingProjectIsNamed =
     hasDefaultOxlintConfig(enclosingProject) || isNamedPackage(enclosingProject);
   const localPolicy = directory === explicitConfigDirectory || hasDefaultOxlintConfig(directory);
-  if (!enclosingProjectIsNamed && localPolicy) {
-    return true;
-  }
   // A named member of an existing collection can have private libraries of its own.
   if (hasLibraryPackage(parent, path.basename(directory))) {
     return false;
