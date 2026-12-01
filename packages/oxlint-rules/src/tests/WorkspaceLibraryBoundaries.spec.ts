@@ -1547,6 +1547,16 @@ it.each([
     nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
   },
+  ...["project", "libs/project"].map((checkout) => ({
+    case: `ordinary source in a named archive with nested app libraries at ${checkout}`,
+    checkout,
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["package.json", "apps/admin/libs/orders/src/index.ts", "src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "src/service",
+    ruleNames: [],
+  })),
   {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",

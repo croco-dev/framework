@@ -742,6 +742,22 @@ function readLibraryDirectoryNames(collection: string): readonly string[] | unde
   return names;
 }
 
+function hasAppLibraryCollection(directory: string): boolean {
+  const appDirectory = path.join(directory, "apps");
+  try {
+    return (
+      readLibraryDirectoryNames(appDirectory)?.some((app) =>
+        lstatSync(path.join(appDirectory, app, "libs"), { throwIfNoEntry: false })?.isDirectory(),
+      ) === true
+    );
+  } catch (error) {
+    if (isUnavailableFilesystemEvidence(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function hasLibraryPackage(
   collection: string,
   {
@@ -886,8 +902,16 @@ function resolveUnmarkedWorkspace(
       continue;
     }
     // A policy at a domain-shaped path could belong to a checkout under an outer libs directory.
-    if (policyPath === "" && !directLayer && !hasPeer() && !hasNamedManifest()) {
-      continue;
+    if (policyPath === "" && !directLayer) {
+      if (
+        (hasSourcePolicy &&
+          hasNamedManifest() &&
+          !getLibPathParts(domainDirectory, filename) &&
+          hasAppLibraryCollection(domainDirectory)) ||
+        (!hasPeer() && !hasNamedManifest())
+      ) {
+        continue;
+      }
     }
     if (!libraryDirectory) {
       libraryDirectory = ancestor;
