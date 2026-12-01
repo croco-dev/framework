@@ -55,9 +55,8 @@ const DIRECT_LIBRARY_LAYERS: readonly string[] = [
   "datasource",
   "ui",
 ];
-const LIBRARY_LAYOUT_MARKERS = [
-  "src",
-  ...DIRECT_LIBRARY_LAYERS,
+const LIBRARY_LAYOUT_DIRECTORIES = ["src", ...DIRECT_LIBRARY_LAYERS];
+const LIBRARY_LAYOUT_FILES = [
   "package.json",
   "index.ts",
   "index.tsx",
@@ -281,7 +280,7 @@ function parseYamlMetadata(contents: string): unknown {
     return undefined;
   }
   // The default duplicate-key check scans the preceding keys for every map entry.
-  const document = parseDocument(contents, { merge: false, uniqueKeys: false });
+  const document = parseDocument(contents, { merge: false, uniqueKeys: false, logLevel: "error" });
   if (document.errors.length > 0) {
     return undefined;
   }
@@ -757,7 +756,18 @@ function hasWorkspaceMarker(directory: string): boolean {
 }
 
 function hasLibraryLayout(directory: string): boolean {
-  return LIBRARY_LAYOUT_MARKERS.some((marker) => existsSync(path.join(directory, marker)));
+  return (
+    hasRegularWorkspaceEntry(directory, LIBRARY_LAYOUT_FILES) ||
+    LIBRARY_LAYOUT_DIRECTORIES.some((name) => {
+      const candidate = path.join(directory, name);
+      return (
+        hasDirectory(candidate) &&
+        (name === "src"
+          ? !hasWorkspaceMarker(candidate)
+          : !existsSync(path.join(candidate, ".git")) && !hasOwnPackageLock(candidate))
+      );
+    })
+  );
 }
 
 const libraryCollectionCache = new Map<
@@ -973,10 +983,22 @@ function resolveUnmarkedWorkspace(
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    const ordinarySourceIndex = sourceSegments.indexOf("src", 1);
+    if (
+      !libraryDirectory &&
+      ordinarySourceIndex > 0 &&
+      !DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+      !hasNamedManifest() &&
+      hasLibraryPackage(
+        path.join(domainDirectory, ...sourceSegments.slice(0, ordinarySourceIndex), "libs"),
+      )
+    ) {
+      continue;
+    }
     if (
       sourceLayer === "src" &&
       nestedLayer === "src" &&
-      !(isConfiguredCollection && hasDefaultOxlintConfig(parent)) &&
+      !isConfiguredCollection &&
       !hasNamedManifest() &&
       !hasPeer() &&
       !hasSiblingLibraryLayer(path.join(domainDirectory, "src"), "src")

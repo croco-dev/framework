@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 import { findWorkspaceRoot } from "../rules/libraryPath.ts";
 
 const pluginPath = fileURLToPath(new URL("../index.ts", import.meta.url));
+const OXLINT_TIMEOUT_MS = 30_000;
 const oxlintPath = fileURLToPath(
   new URL("../../../../node_modules/oxlint/bin/oxlint", import.meta.url),
 );
@@ -1444,7 +1445,11 @@ it.each([
     checkout: "libs/worktrees/project",
     source: "src/service/index.ts",
     imported: "../datasource/repository",
-    files: ["src/datasource/repository.ts"],
+    files: [
+      "src/datasource/repository.ts",
+      "libs/billing/src/index.ts",
+      "../../neighbor/src/index.ts",
+    ],
     policyAtExportRoot: true,
     nestedCwd: "../../..",
     ruleNames: [],
@@ -1454,7 +1459,7 @@ it.each([
     checkout: "libs/worktrees/src",
     source: "src/service/index.ts",
     imported: "../datasource/repository",
-    files: ["src/datasource/repository.ts"],
+    files: ["src/datasource/repository.ts", "libs/billing/src/index.ts"],
     policyAtExportRoot: true,
     nestedCwd: "../../..",
     ruleNames: [],
@@ -1464,7 +1469,7 @@ it.each([
     checkout: "src",
     source: "src/service/index.ts",
     imported: "../datasource/repository",
-    files: ["src/datasource/repository.ts"],
+    files: ["src/datasource/repository.ts", "libs/billing/src/index.ts"],
     policyAtExportRoot: true,
     nestedCwd: "..",
     ruleNames: [],
@@ -1486,8 +1491,20 @@ it.each([
     imported: "../datasource/repository",
     files: ["libs/orders/src/src/datasource/repository.ts"],
     policyPackage: ".",
+    policyFilename: "project-policy.json",
     nestedCwd: "libs/orders/src/src/service",
     ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an adjacent checkout named src cannot replace an exported collection",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts", "../../neighbor/src/index.ts"],
+    siblingCheckout: "../src",
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
     case: "a library named libs next to the source domain",
@@ -2339,6 +2356,18 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "ancillary YAML mappings do not add lint warnings",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/archive\nsettings:\n  ? [one, two]\n  : true\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: [],
+  },
+  {
     case: "duplicate workspace metadata does not claim an export",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2666,7 +2695,7 @@ it.each([
       const result = spawnSync(
         process.execPath,
         [oxlintPath, "-f", "json", ...configArgs, source],
-        { cwd, encoding: "utf8" },
+        { cwd, encoding: "utf8", timeout: OXLINT_TIMEOUT_MS },
       );
       expect(result.error).toBeUndefined();
       expect(result.stderr).toBe("");
@@ -3281,6 +3310,7 @@ it.each<BoundaryCase>([
       const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", ...flags, ...args], {
         cwd,
         encoding: "utf8",
+        timeout: OXLINT_TIMEOUT_MS,
       });
       expect(result.error).toBeUndefined();
       expect(result.stderr).toBe("");
