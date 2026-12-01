@@ -859,6 +859,68 @@ it.each([
     nestedCwd: "apps/checker",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
+  {
+    case: "equivalent custom policies for an archive outside declared npm members",
+    checkout: ".",
+    source: "libs/archive/libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "packages/main/package.json",
+      "libs/archive/package.json",
+      "libs/archive/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    workspacePatterns: ["packages/*"],
+    workspacePackageName: "example-host",
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.json",
+    rootCustomPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "an npm workspace exclusion with overlapping inclusion globs",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts", "../main/package.json"],
+    enclosingGit: true,
+    enclosingWorkspaces: ["libs/*", "!libs/archive", "{libs,apps}/*"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a private workspace marker without its own collection in a configured archive",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    nestedWorkspace: "packages: []\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an unmatched workspace declaration inside a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    nestedWorkspace: "packages:\n  - unrelated/*\n",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
 ])("keeps ownership from another invocation directory for $case", (fixture) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   try {
@@ -929,7 +991,11 @@ it.each([
     if (fixture.workspacePatterns) {
       writeFileSync(
         join(workspace, "package.json"),
-        JSON.stringify({ private: true, workspaces: fixture.workspacePatterns }),
+        JSON.stringify({
+          name: fixture.workspacePackageName,
+          private: true,
+          workspaces: fixture.workspacePatterns,
+        }),
       );
     }
 

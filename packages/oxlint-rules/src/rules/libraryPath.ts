@@ -251,7 +251,8 @@ function npmWorkspacePathMembership(
   patterns: readonly string[],
   relativePath: string,
 ): boolean | undefined {
-  let included: boolean | undefined;
+  const inclusions: string[] = [];
+  let exclusions: string[] = [];
   for (const pattern of patterns) {
     const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
     const glob = path.posix.normalize(
@@ -260,11 +261,24 @@ function npmWorkspacePathMembership(
         .replace(/\\/g, "/")
         .replace(/^\.?\/+|\/+$/g, ""),
     );
-    if (path.posix.matchesGlob(relativePath, glob)) {
-      included = prefix % 2 === 0;
+    if (prefix % 2 === 1) {
+      exclusions.push(glob);
+    } else {
+      // npm removes an earlier exclusion only if the inclusion pattern itself matches it.
+      exclusions = exclusions.filter((exclusion) => !path.posix.matchesGlob(glob, exclusion));
+      inclusions.push(glob);
     }
   }
-  return included;
+  if (exclusions.some((exclusion) => path.posix.matchesGlob(relativePath, exclusion))) {
+    return false;
+  }
+  return (
+    inclusions.some(
+      (glob) =>
+        path.posix.matchesGlob(relativePath, glob) &&
+        !exclusions.some((exclusion) => path.posix.matchesGlob(glob, exclusion)),
+    ) || undefined
+  );
 }
 
 function workspacePathMembership(
@@ -495,10 +509,7 @@ function getSourceProjectLayout(
   return getLibPathParts(directory, filename) && isNamedPackage(directory) ? "nested" : undefined;
 }
 
-function isSeparateSourceProject(
-  directory: string,
-  explicitConfigDirectory: string | undefined,
-): boolean {
+function isSeparateSourceProject(directory: string, filename: string): boolean {
   const parent = path.dirname(directory);
   if (path.basename(parent) !== "libs") {
     return true;
@@ -506,12 +517,11 @@ function isSeparateSourceProject(
   const enclosingProject = path.dirname(parent);
   const enclosingProjectIsNamed =
     hasDefaultOxlintConfig(enclosingProject) || isNamedPackage(enclosingProject);
-  const localPolicy = directory === explicitConfigDirectory || hasDefaultOxlintConfig(directory);
   // A named member of an existing collection can have private libraries of its own.
   if (hasLibraryPackage(parent, path.basename(directory))) {
     return false;
   }
-  return localPolicy || !enclosingProjectIsNamed;
+  return getLibPathParts(directory, filename) !== null || !enclosingProjectIsNamed;
 }
 
 function resolveGitWorkspace(
@@ -528,11 +538,7 @@ function resolveGitWorkspace(
     const enclosingDomain = path.resolve(sourceProject, ...nestedPath.split("/").map(() => ".."));
     return isNamedPackage(enclosingDomain) ? checkoutRoot : sourceProject;
   }
-  return hasDefaultOxlintConfig(checkoutRoot) ||
-    isNamedPackage(checkoutRoot) ||
-    getLibPathParts(sourceProject, filename) === null
-    ? checkoutRoot
-    : sourceProject;
+  return getLibPathParts(sourceProject, filename) === null ? checkoutRoot : sourceProject;
 }
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
@@ -541,13 +547,8 @@ function resolveDeclaredWorkspace(
   declarations: readonly DeclaredWorkspace[],
   sourceProjects: readonly string[],
   filename: string,
-  explicitConfigDirectory: string | undefined,
-  gitRoot?: string,
+  enclosingRoot: string | undefined,
 ): string | undefined {
-  const enclosing = declarations.at(-1);
-  if (!enclosing) {
-    return undefined;
-  }
   const sourceDirectory = path.dirname(filename);
   // The enclosing workspace's actual member takes precedence over private declarations.
   const owner = declarations.findLast(({ directory, declaration }) =>
@@ -557,14 +558,30 @@ function resolveDeclaredWorkspace(
     return owner.directory;
   }
 
-  const { directory, declaration } = enclosing;
-  const hasMemberPatterns = declaration.patterns.some(
-    (pattern) =>
-      !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
-  );
-  if (gitRoot && gitRoot !== directory && !hasMemberPatterns) {
+  const enclosing = declarations.findLast(({ directory, declaration }) => {
+    if (directory === enclosingRoot) {
+      return true;
+    }
+    const nestedPath = enclosingRoot && getLibPathParts(enclosingRoot, directory)?.[1];
+    if (nestedPath) {
+      const domain = path.resolve(directory, ...nestedPath.split("/").map(() => ".."));
+      if (isNamedPackage(domain)) {
+        return false;
+      }
+    }
+    return (
+      getLibPathParts(directory, filename) !== null ||
+      (readPackageManifest(directory) !== undefined &&
+        declaration.patterns.some(
+          (pattern) =>
+            !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
+        ))
+    );
+  });
+  if (!enclosing) {
     return undefined;
   }
+  const { directory, declaration } = enclosing;
 
   return (
     sourceProjects.findLast(
@@ -574,7 +591,7 @@ function resolveDeclaredWorkspace(
         getLibPathParts(project, filename) !== null &&
         !isWorkspaceMember(directory, project, declaration) &&
         (workspacePathMembership(directory, project, declaration) === false ||
-          isSeparateSourceProject(project, explicitConfigDirectory)),
+          isSeparateSourceProject(project, filename)),
     ) ?? directory
   );
 }
@@ -600,13 +617,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     if (existsSync(path.join(directory, ".git"))) {
       return (
-        resolveDeclaredWorkspace(
-          declarations,
-          sourceProjects,
-          filename,
-          configDirectory,
-          directory,
-        ) ?? resolveGitWorkspace(directory, inferredProject, filename)
+        resolveDeclaredWorkspace(declarations, sourceProjects, filename, directory) ??
+        resolveGitWorkspace(directory, inferredProject, filename)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
@@ -617,7 +629,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         (projectLayout === "direct" ||
           ((directory === configDirectory || hasDefaultOxlintConfig(directory)) &&
             hasOwnLibraryCollection(directory, filename))) &&
-        isSeparateSourceProject(directory, configDirectory)
+        isSeparateSourceProject(directory, filename)
       ) {
         inferredProject = directory;
       }
@@ -644,7 +656,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     declarations,
     sourceProjects,
     filename,
-    configDirectory,
+    discoveredRoot,
   );
   if (declaredRoot) {
     return declaredRoot;
