@@ -19,23 +19,39 @@ it.each([
   ["project", "inside", "custom-lint-policy.json", "-c"],
   ["libs/worktrees/service/project", "inside", "custom-lint-policy.json", "-c="],
   ["libs/worktrees/service/project", "outside", "custom-lint-policy.json", "--config="],
-  ["project", "root", ".oxlintrc.json", undefined, ".oxlintrc.json"],
-  ["libs/worktrees/service/project", "inside", ".oxlintrc.json", "-c=", "nested-lint-policy.json"],
-  ["libs/worktrees/service/project", "root", ".oxlintrc.json", undefined, ".oxlintrc.json", true],
+  ["project", "root", ".oxlintrc.json", undefined, "templates/addon/libs/orders/.oxlintrc.json"],
+  [
+    "libs/worktrees/service/project",
+    "inside",
+    ".oxlintrc.json",
+    "-c=",
+    "templates/addon/libs/orders/nested-lint-policy.json",
+  ],
+  [
+    "libs/worktrees/service/project",
+    "root",
+    ".oxlintrc.json",
+    undefined,
+    "templates/addon/libs/orders/.oxlintrc.json",
+    true,
+  ],
+  ["project", "root", ".oxlintrc.json", undefined, "templates/addon/libs/.oxlintrc.json"],
+  ["libs/worktrees/service/project", "inside", ".oxlintrc.json", "-c=", "shared"],
 ] as const)(
   "checks %s from %s with %s (case %#)",
-  (checkout, invocation, configName, inlineConfig, nestedConfigName, disableNestedConfig) => {
+  (checkout, invocation, configName, inlineConfig, additionalConfig, disableNestedConfig) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
     const orders = "templates/addon/libs/orders";
-    const source = nestedConfigName ? `${orders}/src/libs` : `${orders}/src`;
-    const parent = nestedConfigName ? "../" : "";
+    const source = additionalConfig ? `${orders}/src/libs` : `${orders}/src`;
+    const parent = additionalConfig ? "../" : "";
     const ui = `${source}/ui/entry.ts`;
     const service = `${source}/service/entry.ts`;
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
+      mkdirSync(join(workspace, ".git"));
       writeFileSync(
         config,
         JSON.stringify({
@@ -56,8 +72,11 @@ it.each([
         `export * from '${parent}../datasource/repository';\n`,
       );
 
-      const selectedConfig = nestedConfigName ? join(workspace, orders, nestedConfigName) : config;
-      if (nestedConfigName) {
+      const selectedConfig =
+        additionalConfig === "shared"
+          ? join(directory, "shared-lint-policy.json")
+          : join(workspace, additionalConfig ?? configName);
+      if (additionalConfig) {
         writeFileSync(selectedConfig, JSON.stringify({ extends: [config] }));
       }
 

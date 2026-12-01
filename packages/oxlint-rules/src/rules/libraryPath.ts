@@ -35,6 +35,11 @@ function isOutsideWorkspace(relativePath: string): boolean {
   );
 }
 
+function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean {
+  const relativePath = path.relative(workspaceRoot, directory);
+  return !isOutsideWorkspace(relativePath) && relativePath.split(path.sep).includes("libs");
+}
+
 export function findWorkspaceRoot(filename: string, cwd: string): string {
   const configDirectory = cliConfigPath && path.dirname(path.resolve(cwd, cliConfigPath));
   let workspaceRoot =
@@ -49,12 +54,15 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       existsSync(path.join(directory, ".oxlintrc.jsonc"))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
-      if (!workspaceRoot || getLibPathParts(directory, workspaceRoot)) {
+      if (!workspaceRoot || isWithinLibraryTree(directory, workspaceRoot)) {
         workspaceRoot = directory;
       }
     }
     if (existsSync(path.join(directory, ".git"))) {
-      break;
+      // A shared config can live outside the checkout without widening its library paths.
+      return workspaceRoot && !isOutsideWorkspace(path.relative(directory, workspaceRoot))
+        ? workspaceRoot
+        : directory;
     }
     directory = path.dirname(directory);
   }
