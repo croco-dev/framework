@@ -2351,7 +2351,8 @@ function resolveDeclaredWorkspace(
     .sort((first, second) => second.length - first.length)
     .find((directory) => {
       if (directory === lockedDeclaration?.directory) {
-        return true;
+        // An installed host still defers to the membership of an unmatched or excluded project.
+        return directory !== workspaceChain[0].directory;
       }
       // A lock in a conventional layer does not split an included library.
       return (
@@ -2427,7 +2428,7 @@ function resolveDeclaredWorkspace(
     );
   });
   if (!enclosing) {
-    return undefined;
+    return lockedDeclaration?.directory;
   }
   const { directory, declaration } = enclosing;
 

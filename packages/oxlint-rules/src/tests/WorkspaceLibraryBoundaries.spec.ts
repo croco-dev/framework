@@ -2001,8 +2001,8 @@ it.each([
     nestedCwd: "src/service",
     ruleNames: [],
   },
-  {
-    case: "an excluded pnpm project owns its root before installation",
+  ...([false, true] as const).map((installedHost) => ({
+    case: `an excluded pnpm project owns source with ${installedHost ? "an installed" : "an uninstalled"} host`,
     checkout: "libs/archive",
     source: "src/service/index.ts",
     imported: "../datasource/repository",
@@ -2011,13 +2011,36 @@ it.each([
       "src/datasource/repository.ts",
       "../payments/package.json",
       "../payments/src/index.ts",
+      ...(installedHost ? ["../../pnpm-lock.yaml"] : []),
     ],
     enclosingGit: true,
     enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!libs/archive'\n",
     localWorkspace: "packages: []\n",
+    pnpmLockMember: "libs/payments",
     policyPackage: ".",
     nestedCwd: "src/service",
     ruleNames: [],
+  })),
+  {
+    case: "an unrelated installed host leaves the nested workspace in scope",
+    checkout: "libs/archive",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/payment",
+    files: [
+      "../../pnpm-lock.yaml",
+      "../../packages/main/package.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/payment.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - packages/*\n",
+    localWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import"],
   },
   {
     case: "an explicitly excluded locked export beneath library src",
@@ -3844,7 +3867,7 @@ it.each([
             ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
             : name.endsWith("/pnpm-workspace.yaml")
               ? "packages: [\n"
-              : name === "pnpm-lock.yaml"
+              : name === "pnpm-lock.yaml" || name.endsWith("/pnpm-lock.yaml")
                 ? `lockfileVersion: '9.0'\nimporters:\n  .: {}\n${fixture.pnpmLockMember ? `  ${fixture.pnpmLockMember}: {}\n` : ""}`
                 : name === "package.yaml" || name.endsWith("/package.yaml")
                   ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
