@@ -378,8 +378,26 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
 
 const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
 
+function hasCrossComponentClass(glob: string): boolean {
+  let classDepth = 0;
+  for (let index = 0; index < glob.length; index += 1) {
+    const character = glob[index];
+    if (classDepth && (character === "/" || (character === "\\" && glob[index + 1] === "/"))) {
+      return true;
+    }
+    if (character === "\\") {
+      index += 1;
+    } else if (character === "[") {
+      classDepth += 1;
+    } else if (character === "]" && classDepth) {
+      classDepth -= 1;
+    }
+  }
+  return false;
+}
+
 function hasBoundedGlobMatching(glob: string): boolean {
-  if (workspacePathDepth(glob) > MAX_WORKSPACE_PATH_COMPONENTS) {
+  if (workspacePathDepth(glob) > MAX_WORKSPACE_PATH_COMPONENTS || hasCrossComponentClass(glob)) {
     return false;
   }
   let ambiguousComponents = 0;
@@ -777,7 +795,8 @@ function resolveUnmarkedWorkspace(
     const [sourceDomain, sourcePath] = source;
     const domainDirectory = path.join(ancestor, sourceDomain);
     const nestedLibraryDirectory = path.join(domainDirectory, "libs");
-    const [sourceLayer, nestedLayer] = sourcePath.split("/", 2);
+    const sourceSegments = sourcePath.split("/");
+    const [sourceLayer, nestedLayer] = sourceSegments;
     const policyPath = getLibPathParts(parent, directory)?.[1];
     const isConfiguredCollection = hasSourcePolicy && parent === directory;
     const isConfiguredSourceCollection = hasSourcePolicy && parent === path.join(directory, "src");
@@ -816,6 +835,10 @@ function resolveUnmarkedWorkspace(
         hasPeerLayer() ||
         hasPeer());
     const entrypoint = sourcePath !== "" && !sourcePath.includes("/");
+    const hasConfiguredLayer =
+      isConfiguredCollection &&
+      !sourceSegments.includes("src") &&
+      sourceSegments.slice(0, -1).some((segment) => DIRECT_LIBRARY_LAYERS.includes(segment));
     const nestedLayerEvidence =
       DIRECT_LIBRARY_LAYERS.includes(nestedLayer) &&
       (isConfiguredCollection ||
@@ -826,6 +849,7 @@ function resolveUnmarkedWorkspace(
     if (
       ancestor !== directory &&
       !isConfiguredSourceCollection &&
+      !hasConfiguredLayer &&
       !nestedLayerEvidence &&
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
@@ -1163,7 +1187,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       (isNamedPackage(configuredRoot) ||
         (disableNestedConfig &&
           configDirectory === configuredRoot &&
-          !hasDefaultOxlintConfig(sourceProject)))
+          (hasDefaultOxlintConfig(configuredRoot) || !hasDefaultOxlintConfig(sourceProject))))
     ) {
       return configuredRoot;
     }
