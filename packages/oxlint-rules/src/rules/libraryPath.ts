@@ -9,14 +9,13 @@ import {
   readSync,
 } from "node:fs";
 import path from "node:path";
-import {
-  createManifestExclusionMatcher,
-  isWorkspaceProjectDir,
-} from "@pnpm/workspace.package-patterns";
+import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
 import { Minimatch } from "minimatch";
+import picomatch from "picomatch";
 import { parseDocument, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
+import type { BigIntStats } from "node:fs";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
   for (const [index, argument] of args.entries()) {
@@ -70,6 +69,7 @@ const LIBRARY_LAYOUT_MARKERS = [
 const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"] as const;
 type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
 const MAX_METADATA_BYTES = 8 * 1024 * 1024;
+const MAX_CACHED_METADATA_BYTES = 16 * 1024 * 1024;
 const MAX_WORKSPACE_PATTERN_LENGTH = 65_536 - "/package.{json,yaml,json5}".length;
 const MAX_WORKSPACE_PATTERNS = 4_096;
 const MAX_WORKSPACE_EXPANSIONS = 4_096;
@@ -127,25 +127,62 @@ function isUnavailableFilesystemEvidence(error: unknown): boolean {
   );
 }
 
-function readWorkspaceMetadata(filename: string): string | undefined {
-  if (!existsSync(filename)) {
-    return undefined;
-  }
+const metadataCache = new Map<string, { identity: string; bytes: number; value: unknown }>();
+let cachedMetadataBytes = 0;
+
+function metadataIdentity(stats: BigIntStats): string {
+  return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
+}
+
+function readWorkspaceMetadata<T>(
+  filename: string,
+  parse: (contents: string) => T | undefined,
+): T | undefined {
   let descriptor: number | undefined;
   try {
-    if (!lstatSync(filename).isFile()) {
+    const stats = lstatSync(filename, { bigint: true });
+    if (!stats.isFile() || stats.size > BigInt(MAX_METADATA_BYTES)) {
       return undefined;
+    }
+    const identity = metadataIdentity(stats);
+    const cached = metadataCache.get(filename);
+    if (cached?.identity === identity) {
+      return cached.value as T | undefined;
     }
     descriptor = openSync(filename, METADATA_OPEN_FLAGS);
-    const stats = fstatSync(descriptor);
-    if (!stats.isFile() || stats.size > MAX_METADATA_BYTES) {
+    const opened = fstatSync(descriptor, { bigint: true });
+    if (!opened.isFile() || metadataIdentity(opened) !== identity) {
       return undefined;
     }
-    const buffer = Buffer.alloc(stats.size + 1);
+    const bytes = Number(stats.size);
+    const buffer = Buffer.alloc(bytes + 1);
     const length = readSync(descriptor, buffer, 0, buffer.length, 0);
-    return length === stats.size
-      ? buffer.toString("utf8", 0, length).replace(/^\uFEFF/u, "")
-      : undefined;
+    if (length !== bytes) {
+      return undefined;
+    }
+    let value: T | undefined;
+    try {
+      value = parse(buffer.toString("utf8", 0, length).replace(/^\uFEFF/u, ""));
+    } catch (error) {
+      if (!isInvalidMetadata(error)) {
+        throw error;
+      }
+    }
+    if (cached) {
+      metadataCache.delete(filename);
+      cachedMetadataBytes -= cached.bytes;
+    }
+    while (metadataCache.size >= 128 || cachedMetadataBytes + bytes > MAX_CACHED_METADATA_BYTES) {
+      const oldest = metadataCache.entries().next().value;
+      if (!oldest) {
+        break;
+      }
+      metadataCache.delete(oldest[0]);
+      cachedMetadataBytes -= oldest[1].bytes;
+    }
+    metadataCache.set(filename, { identity, bytes, value });
+    cachedMetadataBytes += bytes;
+    return value;
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
       return undefined;
@@ -177,11 +214,11 @@ function readPackageManifest(
   manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
 ): { name?: unknown; workspaces?: unknown } | undefined {
   for (const name of manifestNames) {
-    const contents = readWorkspaceMetadata(path.join(directory, name));
-    if (contents === undefined) {
+    const filename = path.join(directory, name);
+    if (!existsSync(filename)) {
       continue;
     }
-    try {
+    return readWorkspaceMetadata(filename, (contents) => {
       const manifest: unknown =
         name === "package.json"
           ? JSON.parse(contents)
@@ -191,12 +228,7 @@ function readPackageManifest(
       return manifest !== null && typeof manifest === "object" && !Array.isArray(manifest)
         ? manifest
         : undefined;
-    } catch (error) {
-      if (isInvalidMetadata(error)) {
-        return undefined;
-      }
-      throw error;
-    }
+    });
   }
   return undefined;
 }
@@ -234,32 +266,26 @@ type WorkspaceDeclaration =
   | {
       packageManager: "pnpm";
       patterns: readonly string[];
-      membership: (root: string, directory: string, relativePath: string) => boolean | undefined;
+      membership: (relativePath: string) => boolean | undefined;
     };
 
 function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
   const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
-  const contents = readWorkspaceMetadata(pnpmManifest);
-  if (contents === undefined) {
+  const config = existsSync(pnpmManifest)
+    ? readWorkspaceMetadata(pnpmManifest, parseYamlMetadata)
+    : undefined;
+  if (config === undefined) {
     const patterns = readPackageWorkspacePatterns(directory);
     return patterns?.length ? prepareWorkspace("npm", patterns) : undefined;
   }
-  try {
-    const config = parseYamlMetadata(contents) as { packages?: unknown } | null;
-    if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
-      return undefined;
-    }
-    const patterns = config?.packages === undefined ? [] : config.packages;
-    if (!Array.isArray(patterns) || !patterns.every(isWorkspacePattern)) {
-      return undefined;
-    }
-    return prepareWorkspace("pnpm", patterns);
-  } catch (error) {
-    if (isInvalidMetadata(error)) {
-      return undefined;
-    }
-    throw error;
+  if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
+    return undefined;
   }
+  const packages = (config as { packages?: unknown } | null)?.packages;
+  const patterns = packages === undefined ? [] : packages;
+  return Array.isArray(patterns) && patterns.every(isWorkspacePattern)
+    ? prepareWorkspace("pnpm", patterns)
+    : undefined;
 }
 
 const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
@@ -348,7 +374,11 @@ function prepareNpmWorkspace(
       exclusions.push({ glob, matcher });
     } else {
       // npm removes an earlier exclusion only if the inclusion pattern itself matches it.
-      exclusions = exclusions.filter(({ matcher }) => !matcher.match(glob));
+      for (let index = 0; index < exclusions.length; index += 1) {
+        if (exclusions[index].matcher.match(glob)) {
+          exclusions.splice(index, 1);
+        }
+      }
       inclusions.push(glob);
     }
   }
@@ -385,32 +415,39 @@ function preparePnpmWorkspace(
   patterns: readonly string[],
   compile: CompileWorkspacePattern,
 ): WorkspaceDeclaration | undefined {
-  if (!patterns.every((pattern) => compile(pattern.startsWith("!") ? pattern.slice(1) : pattern))) {
+  const included: string[] = [];
+  const excluded: string[] = [];
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith("!");
+    const body = negated ? pattern.slice(1) : pattern;
+    if (body.startsWith("/")) {
+      continue;
+    }
+    (negated ? excluded : included).push(path.posix.normalize(body));
+  }
+  const includes = normalizePatterns(included);
+  const excludes = normalizePatterns(excluded);
+  if (
+    !includes.every((pattern) => compile(pattern)) ||
+    !excludes.every((pattern) => compile(pattern))
+  ) {
     return undefined;
   }
-  const workspacePatterns = [...patterns];
-  const excludesManifest = createManifestExclusionMatcher(workspacePatterns);
-  const memberships = new Map<string, boolean | undefined>();
+  const includesManifest = picomatch(includes);
+  const excludesManifest = picomatch(excludes, { dot: true });
   return {
     packageManager: "pnpm",
-    patterns: workspacePatterns,
-    membership(root, directory, relativePath) {
-      if (memberships.has(relativePath)) {
-        return memberships.get(relativePath);
+    patterns,
+    membership(relativePath) {
+      if (
+        relativePath
+          .split("/")
+          .some((name) => name === "node_modules" || name === "bower_components")
+      ) {
+        return undefined;
       }
-      const membership = excludesManifest(`${relativePath}/package.json`)
-        ? false
-        : isWorkspaceProjectDir({
-            workspaceDir: root,
-            dir: directory,
-            patterns: workspacePatterns,
-          }) || undefined;
-      const oldest = memberships.keys().next().value;
-      if (memberships.size >= 512 && oldest !== undefined) {
-        memberships.delete(oldest);
-      }
-      memberships.set(relativePath, membership);
-      return membership;
+      const manifestPath = `${relativePath}/package.json`;
+      return excludesManifest(manifestPath) ? false : includesManifest(manifestPath) || undefined;
     },
   };
 }
@@ -421,10 +458,7 @@ function workspacePathMembership(
   declaration: WorkspaceDeclaration,
 ): boolean | undefined {
   const relative = path.relative(root, directory).replace(/\\/g, "/");
-  if (declaration.packageManager === "npm") {
-    return declaration.membership(relative);
-  }
-  return declaration.membership(root, directory, relative);
+  return declaration.membership(relative);
 }
 
 function isWorkspaceMember(
@@ -681,12 +715,38 @@ function resolveGitWorkspace(
   const [, nestedPath] = library;
   if (nestedPath) {
     const enclosingDomain = path.resolve(sourceProject, ...nestedPath.split("/").map(() => ".."));
-    return isNamedPackage(enclosingDomain) ? checkoutRoot : sourceProject;
+    const [layer] = nestedPath.split("/", 1);
+    const layerPackage =
+      DIRECT_LIBRARY_LAYERS.includes(layer) &&
+      isNamedPackage(path.join(enclosingDomain, layer)) &&
+      DIRECT_LIBRARY_LAYERS.some(
+        (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
+      );
+    return isNamedPackage(enclosingDomain) || layerPackage ? checkoutRoot : sourceProject;
   }
   return getLibPathParts(sourceProject, filename) === null ? checkoutRoot : sourceProject;
 }
 
 type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
+
+function canClaimSource(
+  directory: string,
+  filename: string,
+  enclosingRoot: string | undefined,
+): boolean {
+  if (!enclosingRoot || directory === enclosingRoot || getLibPathParts(directory, filename)) {
+    return true;
+  }
+  const library = getLibPathParts(enclosingRoot, directory);
+  if (!library) {
+    return true;
+  }
+  return (
+    library[1] === "" &&
+    hasLibraryPackage(path.join(directory, "libs")) &&
+    !hasLibraryPackage(path.dirname(directory), { excludedDomain: path.basename(directory) })
+  );
+}
 
 function resolveDeclaredWorkspace(
   declarations: readonly DeclaredWorkspace[],
@@ -696,8 +756,10 @@ function resolveDeclaredWorkspace(
 ): string | undefined {
   const sourceDirectory = path.dirname(filename);
   // The enclosing workspace's actual member takes precedence over private declarations.
-  const owner = declarations.findLast(({ directory, declaration }) =>
-    isWorkspaceMember(directory, sourceDirectory, declaration),
+  const owner = declarations.findLast(
+    ({ directory, declaration }) =>
+      canClaimSource(directory, filename, enclosingRoot) &&
+      isWorkspaceMember(directory, sourceDirectory, declaration),
   );
   if (owner) {
     return owner.directory;

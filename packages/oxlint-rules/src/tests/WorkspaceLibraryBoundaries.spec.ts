@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { findWorkspaceRoot } from "../rules/libraryPath.ts";
 
 const pluginPath = fileURLToPath(new URL("../index.ts", import.meta.url));
 const oxlintPath = fileURLToPath(
@@ -1021,6 +1022,51 @@ it.each([
     nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
   },
+  {
+    case: "npm preserves an adjacent overlapping exclusion after reinclusion",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts", "../main/package.json"],
+    enclosingGit: true,
+    enclosingWorkspaces: ["libs/*", "!libs/arch*", "!libs/archive", "libs/archive"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a layer-first library with a private collection in a Git checkout",
+    checkout: ".",
+    source: "libs/orders/service/libs/format/src/index.ts",
+    imported: "../../../../datasource/src/repository",
+    files: [
+      "libs/orders/service/package.json",
+      "libs/orders/datasource/package.json",
+      "libs/orders/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a nested declaration selecting non-library source within a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/service/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - packages/*\n",
+    nestedWorkspace: "packages:\n  - src/service\n",
+    nestedWorkspaceRoot: "libs/orders",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
 ])("keeps ownership from another invocation directory for $case", (fixture) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   try {
@@ -1158,6 +1204,28 @@ it.each([
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("refreshes workspace ownership when a same-size manifest changes", () => {
+  const workspace = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
+  try {
+    const archive = join(workspace, "libs/archive");
+    const source = join(archive, "libs/orders/src/index.ts");
+    const target = join(archive, "libs/payments/src/index.ts");
+    mkdirSync(join(workspace, ".git"));
+    for (const file of [source, target]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "export {};\n");
+    }
+    writeFileSync(join(archive, "package.json"), '{"name":"archive"}\n');
+    const manifest = join(workspace, "package.json");
+    writeFileSync(manifest, '{"name":"host","workspaces":["libs/*"]}\n');
+    expect(findWorkspaceRoot(source, workspace)).toBe(workspace);
+    writeFileSync(manifest, '{"name":"host","workspaces":["apps/*"]}\n');
+    expect(findWorkspaceRoot(source, workspace)).toBe(archive);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
   }
 });
 

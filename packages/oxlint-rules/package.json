@@ -16,9 +16,11 @@
     "@pnpm/workspace.package-patterns": "1100.0.1",
     "json5": "2.2.3",
     "minimatch": "10.2.5",
+    "picomatch": "4.0.7",
     "yaml": "2.9.0"
   },
   "devDependencies": {
+    "@types/picomatch": "4.0.3",
     "vitest": "4.1.8"
   }
 }
