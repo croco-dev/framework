@@ -1300,6 +1300,45 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "ordinary root source beneath a shared ancestor policy",
+    checkout: "libs/worktrees/project",
+    source: "src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["src/datasource/repository.ts"],
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: [],
+  },
+  {
+    case: "ordinary otherlibs layers beneath a shared ancestor policy",
+    checkout: "libs/worktrees/project",
+    source: "otherlibs/orders/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["otherlibs/orders/datasource/repository.ts", "libs/billing/src/index.ts"],
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: [],
+  },
+  {
+    case: "sibling app collections beneath a shared ancestor policy",
+    checkout: "libs/worktrees/project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: ["apps/backoffice/libs/payments/src/datasource/repository.ts"],
+    policyAtExportRoot: true,
+    nestedCwd: "../../..",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "sibling app collections with a checkout-external policy",
+    checkout: "project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: ["apps/backoffice/libs/payments/src/datasource/repository.ts"],
+    nestedCwd: "apps/admin",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an outer workspace glob groups alternatives across directory boundaries",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1899,7 +1938,27 @@ it.each([
     policyFilename: "project-policy.json",
     disabledNested: true,
     noDefaultPolicy: true,
-    inactiveInvalidPolicy: true,
+    inactivePolicyExtends: "invalid\0path",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "inactive default policy cannot promote a Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    noDefaultPolicy: true,
+    inactivePolicyExtends: "./libs/orders/.oxlintrc.json",
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -2059,11 +2118,13 @@ it.each([
       );
     }
 
-    const config = fixture.ancestorPolicy
-      ? join(dirname(workspace), "policy.json")
-      : fixture.policyPackage
-        ? join(workspace, fixture.policyPackage, fixture.policyFilename ?? ".oxlintrc.json")
-        : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
+    const config = fixture.policyAtExportRoot
+      ? join(directory, "shared-lint-policy.json")
+      : fixture.ancestorPolicy
+        ? join(dirname(workspace), "policy.json")
+        : fixture.policyPackage
+          ? join(workspace, fixture.policyPackage, fixture.policyFilename ?? ".oxlintrc.json")
+          : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
     mkdirSync(dirname(config), { recursive: true });
     const policy = JSON.stringify({
       categories: { correctness: "off" },
@@ -2079,8 +2140,11 @@ it.each([
       usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
     );
     writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
-    if (fixture.inactiveInvalidPolicy) {
-      writeFileSync(rootDefaultConfig, JSON.stringify({ extends: ["invalid\0path"] }));
+    if (fixture.inactivePolicyExtends) {
+      writeFileSync(
+        rootDefaultConfig,
+        JSON.stringify({ extends: [fixture.inactivePolicyExtends] }),
+      );
     }
     if (
       fixture.ancestorPolicy ||

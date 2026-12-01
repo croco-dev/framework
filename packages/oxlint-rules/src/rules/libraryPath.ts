@@ -781,12 +781,15 @@ function hasDirectory(directory: string): boolean {
   }
 }
 
-function hasAppLibraryCollection(directory: string): boolean {
+function hasAppLibraryCollection(directory: string, excludedApp?: string): boolean {
   const appDirectory = path.join(directory, "apps");
   try {
     return (
-      readLibraryDirectoryNames(appDirectory)?.some((app) =>
-        hasDirectory(path.join(appDirectory, app, "libs")),
+      readLibraryDirectoryNames(appDirectory)?.some(
+        (app) =>
+          app !== excludedApp &&
+          (excludedApp === undefined || !hasWorkspaceMarker(path.join(appDirectory, app))) &&
+          hasDirectory(path.join(appDirectory, app, "libs")),
       ) === true
     );
   } catch (error) {
@@ -879,8 +882,7 @@ function resolveUnmarkedWorkspace(
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
     if (
       !libraryDirectory &&
-      sourceLayer === "src" &&
-      nestedLayer === "otherlibs" &&
+      sourceSegments.includes("otherlibs") &&
       !hasNamedManifest() &&
       hasPeer() === false
     ) {
@@ -928,12 +930,16 @@ function resolveUnmarkedWorkspace(
           (layer) =>
             layer !== nestedLayer && existsSync(path.join(domainDirectory, sourceLayer, layer)),
         ));
+    // An arbitrary folder followed by src can be the checkout itself, not a library layout.
+    const hasSourceLayout =
+      sourceLayer === "src" ||
+      (nestedLayer === "src" && (namedLayer || hasNamedManifest() || hasPeer()));
     if (
       ancestor !== directory &&
       !isConfiguredSourceCollection &&
       !hasLayerInCollection &&
       !nestedLayerEvidence &&
-      !isLibrarySourcePath(sourcePath) &&
+      !hasSourceLayout &&
       !directLayer &&
       !entrypoint &&
       !hasNamedManifest() &&
@@ -995,6 +1001,13 @@ function resolveUnmarkedWorkspace(
   }
 
   const inferredRoot = path.dirname(libraryDirectory);
+  const appCollection = path.dirname(inferredRoot);
+  if (path.basename(appCollection) === "apps") {
+    const appWorkspace = path.dirname(appCollection);
+    if (hasAppLibraryCollection(appWorkspace, path.basename(inferredRoot))) {
+      return appWorkspace;
+    }
+  }
   if (
     !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
@@ -1308,7 +1321,8 @@ function resolveGitWorkspace(
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
-    const checkoutPolicy = defaultPolicyFile(checkoutRoot);
+    const checkoutPolicy =
+      cliConfigPath && disableNestedConfig ? undefined : defaultPolicyFile(checkoutRoot);
     ownsAppScope = checkoutPolicy
       ? policyDirectories(checkoutPolicy).has(sourceProject)
       : usesProjectPolicy(sourceProject);
