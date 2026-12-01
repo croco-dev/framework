@@ -37,7 +37,19 @@ const DIRECT_LIBRARY_LAYERS: readonly string[] = [
   "datasource",
   "ui",
 ];
-const LIBRARY_SOURCE_DIRECTORIES = ["src", ...DIRECT_LIBRARY_LAYERS];
+const LIBRARY_LAYOUT_MARKERS = [
+  "src",
+  ...DIRECT_LIBRARY_LAYERS,
+  "package.json",
+  "index.ts",
+  "index.tsx",
+  "index.mts",
+  "index.cts",
+  "index.js",
+  "index.jsx",
+  "index.mjs",
+  "index.cjs",
+];
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -81,7 +93,7 @@ function hasPeerLibrary(collection: string, domain: string): boolean {
       (entry) =>
         entry.isDirectory() &&
         entry.name !== domain &&
-        LIBRARY_SOURCE_DIRECTORIES.some((source) =>
+        LIBRARY_LAYOUT_MARKERS.some((source) =>
           existsSync(path.join(collection, entry.name, source)),
         ),
     );
@@ -128,10 +140,7 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
           (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
         ) ||
         hasPeer());
-    const entrypoint =
-      !sourcePath.includes("/") &&
-      LIBRARY_SOURCE_DIRECTORIES.some((source) => existsSync(path.join(domainDirectory, source))) &&
-      hasPeer();
+    const entrypoint = !sourcePath.includes("/") && hasPeer();
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer && !entrypoint) {
       continue;
     }
@@ -145,13 +154,22 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
 
     const nestedCollection = getLibPathParts(parent, libraryDirectory)?.[1];
-    const nestedSourceDirectory = path.dirname(libraryDirectory);
+    if (!nestedCollection || !isLibrarySourcePath(nestedCollection)) {
+      continue;
+    }
+    const nestedSource = nestedCollection.startsWith("src/")
+      ? "src"
+      : nestedCollection.split("/", 2).join("/");
+    const enclosingSourceDirectory = path.join(domainDirectory, nestedSource);
+    const nestedBranch = path
+      .relative(enclosingSourceDirectory, libraryDirectory)
+      .split(path.sep, 1)[0];
     if (
-      nestedCollection &&
-      /^(?:[^/]+\/)?src\/libs$/.test(nestedCollection) &&
       // A cwd or policy inside src/libs cannot distinguish a private collection from a checkout.
-      (hasPeer() ||
-        DIRECT_LIBRARY_LAYERS.some((layer) => existsSync(path.join(nestedSourceDirectory, layer))))
+      hasPeer() ||
+      DIRECT_LIBRARY_LAYERS.some(
+        (layer) => layer !== nestedBranch && existsSync(path.join(enclosingSourceDirectory, layer)),
+      )
     ) {
       libraryDirectory = ancestor;
     }
