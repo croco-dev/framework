@@ -2848,6 +2848,34 @@ it.each([
     nestedCwd: "libs/orders/service/src",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
+  ...(["included", "excluded"] as const).map((hostMembership) => ({
+    case: `a host-${hostMembership} service follows host membership`,
+    checkout: "libs/orders/service",
+    source: "src/index.ts",
+    imported: "../../../payments/datasource/src/repository",
+    files: [
+      "../package.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "../../payments/package.json",
+      "../../payments/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      hostMembership === "included"
+        ? "packages:\n  - libs/*\n  - libs/*/*\n"
+        : "packages:\n  - libs/*\n  - '!libs/orders/service'\n  - '!libs/orders/service/**'\n",
+    nestedWorkspaceRoot: "..",
+    nestedWorkspace:
+      hostMembership === "included"
+        ? "packages:\n  - unrelated/*\n  - '!service'\n"
+        : "packages:\n  - service\n",
+    localWorkspace: "packages: []\n",
+    policyPackage: ".",
+    nestedCwd: "src",
+    ruleNames:
+      hostMembership === "included" ? ["no-cross-domain-import", "no-datasource-import"] : [],
+  })),
   ...(["slash", "trailing comma", "hash", "open comment"] as const).map((jsonPolicySyntax) => ({
     case: `JSON policy with ${jsonPolicySyntax} keeps Git archive ownership`,
     checkout: ".",
@@ -3044,8 +3072,8 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  {
-    case: "a TypeScript literal spread declares inherited archive ownership",
+  ...(["literal", "constant"] as const).map((spreadsInheritedPolicies) => ({
+    case: `a TypeScript ${spreadsInheritedPolicies} spread declares inherited archive ownership`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -3058,11 +3086,11 @@ it.each([
     policyPackage: "libs/archive",
     policyFilename: "archive-policy.mts",
     rootDefaultPolicy: true,
-    spreadsInheritedPolicies: "literal",
+    spreadsInheritedPolicies,
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
-  },
+  })),
   ...(["extends", "re-export"] as const).map((mutatesInheritedPolicy) => ({
     case: `a modified preset via ${mutatesInheritedPolicy} discards its inherited policy`,
     checkout: ".",
@@ -3765,6 +3793,7 @@ it.each([
     linkedPolicyImport: undefined,
     mutatesInheritedPolicy: undefined,
     nonErasablePolicy: undefined,
+    spreadsInheritedPolicies: undefined as boolean | "literal" | "constant" | undefined,
     unloadableOwnershipPreset: undefined,
     ...testCase,
   };
@@ -4024,19 +4053,21 @@ it.each([
               ? "export default { extends: [inheritedPolicy, { extends: undefined }] };\n"
               : fixture.spreadsInheritedPolicies === "literal"
                 ? 'export default { ...{ ["extends"]: [inheritedPolicy] } };\n'
-                : fixture.spreadsInheritedPolicies
-                  ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
-                  : fixture.namedDefaultPolicy
-                    ? "export { config as default };\nconst config = { extends: [inheritedPolicy] };\n"
-                    : fixture.importedDefaultPolicy === "assignment"
-                      ? "export default inheritedPolicy;\n"
-                      : fixture.importedDefaultPolicy === "alias"
-                        ? "export { inheritedPolicy as default };\n"
-                        : fixture.importedDefaultPolicy === "typed assignment"
-                          ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
-                          : fixture.importedDefaultPolicy === "chained assignment"
-                            ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
-                            : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+                : fixture.spreadsInheritedPolicies === "constant"
+                  ? 'const base = { ["extends"]: [inheritedPolicy] };\nexport default { ...base };\n'
+                  : fixture.spreadsInheritedPolicies
+                    ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
+                    : fixture.namedDefaultPolicy
+                      ? "export { config as default };\nconst config = { extends: [inheritedPolicy] };\n"
+                      : fixture.importedDefaultPolicy === "assignment"
+                        ? "export default inheritedPolicy;\n"
+                        : fixture.importedDefaultPolicy === "alias"
+                          ? "export { inheritedPolicy as default };\n"
+                          : fixture.importedDefaultPolicy === "typed assignment"
+                            ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
+                            : fixture.importedDefaultPolicy === "chained assignment"
+                              ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
+                              : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );

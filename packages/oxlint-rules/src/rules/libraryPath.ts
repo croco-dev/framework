@@ -1756,7 +1756,7 @@ function readTypeScriptPolicyParents(
         return false;
       }
       if (ts.isSpreadAssignment(property)) {
-        const spread = unwrap(property.expression);
+        const spread = unwrapConstant(property.expression);
         if (!spread || !ts.isObjectLiteralExpression(spread)) {
           return false;
         }
@@ -2316,8 +2316,10 @@ function resolveDeclaredWorkspace(
     return undefined;
   }
   const sourceDirectory = path.dirname(filename);
+  const workspaceChain = declarations.toReversed();
+  let applicableWorkspaces = workspaceChain;
   const findExcludingWorkspace = (directory: string): DeclaredWorkspace | undefined => {
-    for (const workspace of declarations) {
+    for (const workspace of applicableWorkspaces) {
       // Both sets of directories were collected from the same source ancestor chain.
       if (workspace.directory.length >= directory.length) {
         continue;
@@ -2333,16 +2335,18 @@ function resolveDeclaredWorkspace(
     }
     return undefined;
   };
-  // A declared project with its own lock owns its source tree absent enclosing workspace ownership.
+  // Resolve host membership first. An independently locked workspace starts a new inner scope.
   const declaredRoots = new Set(declarations.map(({ directory }) => directory));
-  const lockedDeclaration = declarations.find(
-    ({ directory }, index) =>
-      hasOwnPackageLock(directory) &&
-      (index === declarations.length - 1 || findExcludingWorkspace(directory)),
-  );
-  const layerWorkspaces = lockedDeclaration
-    ? declarations.filter(({ directory }) => directory.length >= lockedDeclaration.directory.length)
-    : declarations;
+  let lockedDeclaration: DeclaredWorkspace | undefined;
+  for (const [index, workspace] of workspaceChain.entries()) {
+    if (
+      hasOwnPackageLock(workspace.directory) &&
+      (index === 0 || findExcludingWorkspace(workspace.directory))
+    ) {
+      lockedDeclaration = workspace;
+      applicableWorkspaces = workspaceChain.slice(index);
+    }
+  }
   const lockedRoot = Array.from(new Set([...sourceProjects, ...declaredRoots]))
     .sort((first, second) => second.length - first.length)
     .find((directory) => {
@@ -2354,7 +2358,7 @@ function resolveDeclaredWorkspace(
         !declaredRoots.has(directory) &&
         hasOwnPackageLock(directory) &&
         findExcludingWorkspace(directory) !== undefined &&
-        !layerWorkspaces.some(
+        !applicableWorkspaces.some(
           (workspace) =>
             workspace.directory.length < directory.length &&
             isIncludedLibraryLayer(directory, workspace),
