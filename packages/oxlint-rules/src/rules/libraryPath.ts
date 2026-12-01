@@ -3,9 +3,6 @@ import path from "node:path";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
   for (const [index, argument] of args.entries()) {
-    if (argument === "--") {
-      break;
-    }
     if (argument === "--config") {
       return args[index + 1];
     }
@@ -22,10 +19,11 @@ function readOxlintConfigPath(args: readonly string[]): string | undefined {
 }
 
 // Rule contexts expose the invocation directory, but not the explicitly selected config.
-const cliConfigPath =
-  path.basename(process.argv[1] ?? "") === "oxlint"
-    ? readOxlintConfigPath(process.argv.slice(2))
-    : undefined;
+const args = path.basename(process.argv[1] ?? "") === "oxlint" ? process.argv.slice(2) : [];
+const endOfOptions = args.indexOf("--");
+const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
+const cliConfigPath = readOxlintConfigPath(options);
+const disableNestedConfig = options.includes("--disable-nested-config");
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -82,7 +80,8 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     if (!isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
       continue;
     }
-    if (ancestor === directory || isLibrarySourcePath(getLibPathParts(parent, directory)?.[1])) {
+    const policyPath = getLibPathParts(parent, directory)?.[1];
+    if (policyPath && /^(?:[^/]+\/)?src(?:\/libs(?:\/[^/]+)?)?$/.test(policyPath)) {
       return parent;
     }
     inferredRoot ??= parent;
@@ -103,8 +102,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     if (
-      existsSync(path.join(directory, ".oxlintrc.json")) ||
-      existsSync(path.join(directory, ".oxlintrc.jsonc"))
+      (!disableNestedConfig || directory === cwd) &&
+      (existsSync(path.join(directory, ".oxlintrc.json")) ||
+        existsSync(path.join(directory, ".oxlintrc.jsonc")))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
       if (
@@ -124,9 +124,15 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  const configuredRoot = discoveredRoot
-    ? constrainWorkspaceRoot(discoveredRoot, configDirectory)
-    : configDirectory;
+  const explicitOwnsLibraries =
+    configDirectory &&
+    discoveredRoot &&
+    hasOwnLibraryCollection(configDirectory, filename) &&
+    !hasOwnLibraryCollection(discoveredRoot, filename);
+  const configuredRoot =
+    !discoveredRoot || explicitOwnsLibraries
+      ? configDirectory
+      : constrainWorkspaceRoot(discoveredRoot, configDirectory);
   if (projectRoot) {
     return constrainWorkspaceRoot(projectRoot, configuredRoot);
   }

@@ -120,6 +120,36 @@ it.each([
     false,
     false,
   ],
+  [
+    "libs/archives/src/domain/project",
+    "inside",
+    "root-policy.json",
+    "--config=",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    false,
+    false,
+    "root-with-nested-policy",
+  ],
+  [
+    "libs/worktrees/service/project",
+    "inside",
+    "templates/addon/libs/orders/src/libs/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "private-policy",
+  ],
+  [
+    "project",
+    "root",
+    ".oxlintrc.json",
+    undefined,
+    "apps/admin/.oxlintrc.json",
+    true,
+    true,
+    "nested-app",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -135,7 +165,8 @@ it.each([
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
-    const orders = "templates/addon/libs/orders";
+    const orders =
+      layout === "nested-app" ? "apps/admin/libs/orders" : "templates/addon/libs/orders";
     const hasInnerLibs =
       additionalConfig || layout === "inner-libs" || layout === "layer-first-inner";
     const isNonLibrary = layout === "non-library" || layout === "root-named-libs";
@@ -144,16 +175,32 @@ it.each([
     const source = isNonLibrary ? appSource : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
     const parent = hasInnerLibs ? "../" : "";
     const layerSource = hasInnerLibs ? "src/libs" : "src";
-    const ui = isLayerFirst ? `${orders}/ui/${layerSource}/entry.ts` : `${source}/ui/entry.ts`;
-    const service = isLayerFirst
-      ? `${orders}/service/${layerSource}/entry.ts`
-      : `${source}/service/entry.ts`;
+    const ui =
+      layout === "private-policy"
+        ? `${orders}/src/libs/ui/src/entry.ts`
+        : isLayerFirst
+          ? `${orders}/ui/${layerSource}/entry.ts`
+          : `${source}/ui/entry.ts`;
+    const service =
+      layout === "private-policy"
+        ? `${orders}/src/libs/service/src/entry.ts`
+        : isLayerFirst
+          ? `${orders}/service/${layerSource}/entry.ts`
+          : `${source}/service/entry.ts`;
+    const paymentImport =
+      layout === "private-policy"
+        ? "../../../../../payments/src/payment"
+        : layout === "nested-app"
+          ? `${parent}../../../../../../libs/payments/src/payment`
+          : `${parent}../../../payments/src/payment`;
     const datasourceImport =
       layout === "root-named-libs"
         ? "../../../../libs/orders/src/datasource/repository"
-        : isLayerFirst
-          ? `${parent}../../datasource/src/repository`
-          : `${parent}../datasource/repository`;
+        : layout === "private-policy"
+          ? "../../../../src/datasource/repository"
+          : isLayerFirst
+            ? `${parent}../../datasource/src/repository`
+            : `${parent}../datasource/repository`;
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
       mkdirSync(dirname(join(workspace, service)), { recursive: true });
@@ -181,11 +228,11 @@ it.each([
       );
       writeFileSync(
         join(workspace, ui),
-        `import '${parent}../../../payments/src/payment';\nimport '${datasourceImport}';\n`,
+        `import '${paymentImport}';\nimport '${datasourceImport}';\n`,
       );
       writeFileSync(join(workspace, service), `export * from '${datasourceImport}';\n`);
 
-      const selectedConfig =
+      const extraConfig =
         additionalConfig === "shared"
           ? join(
               directory,
@@ -193,8 +240,9 @@ it.each([
             )
           : join(workspace, additionalConfig ?? configName);
       if (additionalConfig) {
-        writeFileSync(selectedConfig, JSON.stringify({ extends: [config] }));
+        writeFileSync(extraConfig, JSON.stringify({ extends: [config] }));
       }
+      const selectedConfig = layout === "root-with-nested-policy" ? config : extraConfig;
 
       const workingDirectories = {
         root: workspace,
