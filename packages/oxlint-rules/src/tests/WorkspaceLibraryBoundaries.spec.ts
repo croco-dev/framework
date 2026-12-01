@@ -48,6 +48,48 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "private modules of a single declared workspace package",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/internal/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    additionalImport: "./datasource/repo",
+    workspacePatterns: ["libs/*"],
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/service/internal/libs/format/src/datasource/repo.ts",
+      "libs/orders/src/service/internal/libs/theme/src/index.ts",
+    ],
+    nestedCwd: "libs/orders",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "flat package in a separate declared collection",
+    checkout: "libs/project",
+    source: "libs/orders/index.ts",
+    imported: "../../apps/backend/libs/payments/src/index",
+    workspacePatterns: ["libs/*", "apps/backend/libs/*"],
+    files: [
+      "libs/orders/package.json",
+      "apps/backend/libs/payments/package.json",
+      "apps/backend/libs/payments/src/index.ts",
+    ],
+    nestedCwd: "libs/orders",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "private modules of a layer-first package",
+    checkout: "libs/project",
+    source: "libs/orders/service/src/internal/libs/format/src/index.ts",
+    imported: "../../../../../../datasource/src/repository",
+    files: [
+      "libs/orders/service/package.json",
+      "libs/orders/datasource/package.json",
+      "libs/orders/datasource/src/repository.ts",
+    ],
+    nestedCwd: "libs/orders/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "direct layer with a peer library and no sibling layers",
     checkout: "libs/worktrees/project",
     source: "libs/orders/service/entry.ts",
@@ -61,12 +103,22 @@ it.each([
   try {
     const workspace = join(directory, fixture.checkout);
     const source = join(workspace, fixture.source);
+    const imports = [fixture.imported, fixture.additionalImport]
+      .filter((value) => value !== undefined)
+      .map((value) => `export * from '${value}';\n`)
+      .join("");
     for (const name of [...fixture.files, fixture.source]) {
       const file = join(workspace, name);
       mkdirSync(dirname(file), { recursive: true });
+      const contents = name.endsWith("/package.json")
+        ? JSON.stringify({ name: dirname(name).split("/").at(-1), private: true })
+        : "export {};\n";
+      writeFileSync(file, name === fixture.source ? imports : contents);
+    }
+    if (fixture.workspacePatterns) {
       writeFileSync(
-        file,
-        name === fixture.source ? `export * from '${fixture.imported}';\n` : "export {};\n",
+        join(workspace, "package.json"),
+        JSON.stringify({ private: true, workspaces: fixture.workspacePatterns }),
       );
     }
 

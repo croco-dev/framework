@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
@@ -87,6 +87,37 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
   );
 }
 
+function isUnavailableFilesystemEvidence(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "EACCES" || code === "EPERM" || code === "ENOENT" || code === "ENOTDIR";
+}
+
+function declaresPackageWorkspaces(directory: string): boolean {
+  const manifestPath = path.join(directory, "package.json");
+  if (!existsSync(manifestPath)) {
+    return false;
+  }
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      workspaces?: unknown;
+    } | null;
+    const workspaces = manifest?.workspaces;
+    const packages =
+      workspaces && typeof workspaces === "object" && "packages" in workspaces
+        ? workspaces.packages
+        : workspaces;
+    return (
+      Array.isArray(packages) &&
+      packages.some((pattern: unknown) => typeof pattern === "string" && pattern.trim() !== "")
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError || isUnavailableFilesystemEvidence(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function hasPeerLibrary(collection: string, domain: string): boolean {
   try {
     return readdirSync(collection, { withFileTypes: true }).some(
@@ -98,8 +129,7 @@ function hasPeerLibrary(collection: string, domain: string): boolean {
         ),
     );
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EACCES" || code === "EPERM" || code === "ENOENT" || code === "ENOTDIR") {
+    if (isUnavailableFilesystemEvidence(error)) {
       return false;
     }
     throw error;
@@ -129,16 +159,19 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     const policyPath = getLibPathParts(parent, directory)?.[1];
     let peerLibrary: boolean | undefined;
     const hasPeer = () => (peerLibrary ??= hasPeerLibrary(ancestor, sourceDomain));
+    const namedLayer = DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
+    const hasPeerLayer = () =>
+      DIRECT_LIBRARY_LAYERS.some(
+        (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
+      );
     const shallowDirectLayer =
       !isOutsideWorkspace(path.relative(directory, ancestor)) && /^[^/]+\/[^/]+$/.test(sourcePath);
     const directLayer =
-      DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
+      namedLayer &&
       (policyPath === "" ||
         policyPath === sourceLayer ||
         shallowDirectLayer ||
-        DIRECT_LIBRARY_LAYERS.some(
-          (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
-        ) ||
+        hasPeerLayer() ||
         hasPeer());
     const entrypoint = !sourcePath.includes("/") && hasPeer();
     if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer && !entrypoint) {
@@ -167,6 +200,7 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     if (
       // A cwd or policy inside src/libs cannot distinguish a private collection from a checkout.
       hasPeer() ||
+      (namedLayer && hasPeerLayer()) ||
       DIRECT_LIBRARY_LAYERS.some(
         (layer) => layer !== nestedBranch && existsSync(path.join(enclosingSourceDirectory, layer)),
       )
@@ -197,6 +231,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       ? explicitConfigDirectory
       : undefined;
   let discoveredRoot: string | undefined;
+  const ancestors: string[] = [];
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
@@ -207,6 +242,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     ) {
       return directory;
     }
+    ancestors.push(directory);
     if (
       (!disableNestedConfig || !isOutsideWorkspace(path.relative(directory, cwd))) &&
       CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)))
@@ -221,6 +257,11 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       }
     }
     directory = path.dirname(directory);
+  }
+  // Declared package workspaces also provide a boundary in exports without Git or pnpm metadata.
+  const packageWorkspaceRoot = ancestors.find(declaresPackageWorkspaces);
+  if (packageWorkspaceRoot) {
+    return packageWorkspaceRoot;
   }
   const explicitOwnsLibraries =
     configDirectory &&
