@@ -79,6 +79,7 @@ const MAX_WORKSPACE_EXPANSIONS = 4_096;
 const MAX_PATTERN_EXPANSIONS = 256;
 const MAX_WORKSPACE_PATTERN_CHARACTERS = 512 * 1024;
 const MAX_NPM_WORKSPACE_PATTERN_PAIRS = 65_536;
+const MAX_AMBIGUOUS_GLOB_COMPONENTS = 2;
 const METADATA_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 function isOutsideWorkspace(relativePath: string): boolean {
@@ -326,6 +327,28 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
 
 const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
 
+function hasBoundedGlobMatching(glob: string): boolean {
+  let ambiguousComponents = 0;
+  for (const component of glob.split("/")) {
+    // Escaped characters and character classes consume at most one character.
+    const operators = component.replace(/\\.|\[(?:\\.|[^\[\\\]])*\]/gu, "");
+    if (/[+*]\(/u.test(operators)) {
+      return false;
+    }
+    const spans = operators.match(/\*+|\(/gu)?.length ?? 0;
+    if (spans > 2) {
+      return false;
+    }
+    if (
+      (spans > 1 || /^\*{2,}$/u.test(operators)) &&
+      ++ambiguousComponents > MAX_AMBIGUOUS_GLOB_COMPONENTS
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function createWorkspacePatternCompiler() {
   let remainingExpansions = MAX_WORKSPACE_EXPANSIONS;
   let remainingCharacters = MAX_WORKSPACE_PATTERN_CHARACTERS;
@@ -340,7 +363,11 @@ function createWorkspacePatternCompiler() {
     }
     const matcher = new Minimatch(pattern, { ...options, braceExpandMax: allowance + 1 });
     const characters = matcher.globSet.reduce((total, glob) => total + glob.length, 0);
-    if (matcher.globSet.length > allowance || characters > remainingCharacters) {
+    if (
+      matcher.globSet.length > allowance ||
+      characters > remainingCharacters ||
+      !matcher.globSet.every(hasBoundedGlobMatching)
+    ) {
       return undefined;
     }
     remainingExpansions -= matcher.globSet.length;
@@ -628,12 +655,17 @@ function resolveUnmarkedWorkspace(
         shallowDirectLayer ||
         hasPeerLayer() ||
         hasPeer());
-    const entrypoint = !sourcePath.includes("/") && hasPeer();
-    const configuredLayer =
-      hasSourcePolicy && parent === directory && DIRECT_LIBRARY_LAYERS.includes(nestedLayer);
+    const entrypoint = sourcePath !== "" && !sourcePath.includes("/");
+    const nestedLayerEvidence =
+      DIRECT_LIBRARY_LAYERS.includes(nestedLayer) &&
+      ((hasSourcePolicy && parent === directory) ||
+        DIRECT_LIBRARY_LAYERS.some(
+          (layer) =>
+            layer !== nestedLayer && existsSync(path.join(domainDirectory, sourceLayer, layer)),
+        ));
     if (
       ancestor !== directory &&
-      !configuredLayer &&
+      !nestedLayerEvidence &&
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
       !entrypoint &&
