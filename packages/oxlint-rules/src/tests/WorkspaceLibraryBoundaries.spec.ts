@@ -921,6 +921,60 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
+  {
+    case: "an npm wildcard excluding an explicitly named hidden archive",
+    checkout: "libs/.archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingWorkspaces: ["libs/.archive", "!libs/**"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    noIgnore: true,
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a declared npm library under a root manifest with a UTF-8 BOM",
+    checkout: ".",
+    source: "libs/orders/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    files: ["libs/orders/package.json", "libs/orders/libs/theme/src/index.ts"],
+    enclosingGit: true,
+    workspacePatterns: ["libs/*"],
+    workspaceBom: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/libs",
+    ruleNames: [],
+  },
+  {
+    case: "an unmatched declaration above private source in a manifestless Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/libs/private/src/index.ts",
+    imported: "./datasource/repository",
+    files: ["libs/orders/src/service/libs/private/src/datasource/repository.ts"],
+    enclosingGit: true,
+    nestedWorkspace: "packages:\n  - unrelated/*\n",
+    nestedWorkspaceRoot: "libs/orders/src/service",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an npm declaration exceeding the matching work budget",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingWorkspaces: [
+      "libs/archive",
+      ...Array.from({ length: 257 }, (_, index) => `!excluded/pkg-${index}`),
+      ...Array.from({ length: 257 }, (_, index) => `included/pkg-${index}`),
+    ],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
 ])("keeps ownership from another invocation directory for $case", (fixture) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   try {
@@ -991,11 +1045,12 @@ it.each([
     if (fixture.workspacePatterns) {
       writeFileSync(
         join(workspace, "package.json"),
-        JSON.stringify({
-          name: fixture.workspacePackageName,
-          private: true,
-          workspaces: fixture.workspacePatterns,
-        }),
+        (fixture.workspaceBom ? "\uFEFF" : "") +
+          JSON.stringify({
+            name: fixture.workspacePackageName,
+            private: true,
+            workspaces: fixture.workspacePatterns,
+          }),
       );
     }
 

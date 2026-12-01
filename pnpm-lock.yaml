@@ -5488,6 +5488,9 @@ importers:
       json5:
         specifier: 2.2.3
         version: 2.2.3
+      minimatch:
+        specifier: 10.2.5
+        version: 10.2.5
       yaml:
         specifier: 2.9.0
         version: 2.9.0

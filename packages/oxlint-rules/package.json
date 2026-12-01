@@ -15,6 +15,7 @@
   "dependencies": {
     "@pnpm/workspace.package-patterns": "1100.0.1",
     "json5": "2.2.3",
+    "minimatch": "10.2.5",
     "yaml": "2.9.0"
   },
   "devDependencies": {
