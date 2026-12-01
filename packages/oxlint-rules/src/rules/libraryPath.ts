@@ -543,6 +543,14 @@ function hasBoundedGlobMatching(glob: string): boolean {
   return true;
 }
 
+const PNPM_GLOB_OPTIONS = {
+  nobrace: true,
+  regex: false,
+  nonegate: true,
+  posix: true,
+  literalBrackets: false,
+};
+
 function hasBoundedPnpmMatching(glob: string, dot: boolean): boolean {
   let ambiguousComponents = 0;
   let spans = 0;
@@ -551,7 +559,7 @@ function hasBoundedPnpmMatching(glob: string, dot: boolean): boolean {
     spans <= 2 &&
     ((!spansPath && spans <= 1) || ++ambiguousComponents <= MAX_AMBIGUOUS_GLOB_COMPONENTS);
   // Count Picomatch's actual wildcard tokens and reject classes that can match a separator.
-  const options = { nobrace: true, regex: false, maxLength: glob.length, dot };
+  const options = { ...PNPM_GLOB_OPTIONS, maxLength: glob.length, dot };
   for (const { type, value } of picomatch.parse(glob, options).tokens) {
     if (type === "slash") {
       if (!boundsComponent()) {
@@ -753,23 +761,21 @@ function preparePnpmWorkspace(
 ): WorkspaceMembership | undefined {
   const included: string[] = [];
   const excluded: string[] = [];
+  const absoluteIncludes = new Set<string>();
   for (const pattern of patterns) {
     const negated = pattern.startsWith("!");
     const body = negated ? pattern.slice(1) : pattern;
-    if (body.startsWith("/")) {
+    if (path.isAbsolute(body)) {
+      // The pinned CLI discovers absolute literal directories, but ignores absolute exclusions.
+      if (!negated && !/[\\*?[\]{}<>()]/u.test(body)) {
+        absoluteIncludes.add(path.resolve(body));
+      }
       continue;
     }
     (negated ? excluded : included).push(path.posix.normalize(body));
   }
   const expandGlobs = (globs: string[]) =>
-    normalizePatterns(globs).map((pattern) => {
-      const expansions = expand(pattern)?.expansions;
-      if (pattern.startsWith("!")) {
-        return expansions;
-      }
-      // A bang originally inside a brace alternative is literal.
-      return expansions?.map((glob) => (glob.startsWith("!") ? `\\${glob}` : glob));
-    });
+    normalizePatterns(globs).map((pattern) => expand(pattern)?.expansions);
   const includes = expandGlobs(included);
   const excludes = expandGlobs(excluded);
   if (
@@ -796,17 +802,19 @@ function preparePnpmWorkspace(
   }
   const includeMatchers = Array.from(includesByAnchor, ([levels, globs]) => ({
     levels,
-    matches: picomatch(globs, { nobrace: true, regex: false }),
+    matches: picomatch(globs, PNPM_GLOB_OPTIONS),
   }));
   const excludesManifest = picomatch(excludePatterns, {
+    ...PNPM_GLOB_OPTIONS,
     dot: true,
-    nobrace: true,
-    regex: false,
   });
   return (relativePath, root) => {
     const manifestPath = `${relativePath}/package.json`;
     if (excludesManifest(manifestPath)) {
       return false;
+    }
+    if (absoluteIncludes.size > 0 && absoluteIncludes.has(path.resolve(root, relativePath))) {
+      return true;
     }
     // pnpm rebases positive parent-relative patterns, but checks negatives from the original root.
     const rootSegments = path.relative(path.parse(root).root, root).split(path.sep).filter(Boolean);

@@ -2208,6 +2208,70 @@ it.each([
     ruleNames: excludesArchive ? [] : ["no-cross-domain-import", "no-datasource-import"],
   })),
   {
+    case: "a literal bang after the pnpm anchor does not negate membership",
+    checkout: "!host",
+    source: "libs/archive/libs/orders/src/index.ts",
+    imported: "../../billing/src/index",
+    files: [
+      "package.json",
+      "libs/archive/package.json",
+      "libs/archive/pnpm-lock.yaml",
+      "libs/archive/libs/orders/package.json",
+      "libs/archive/libs/billing/package.json",
+      "libs/archive/libs/billing/src/index.ts",
+      "libs/payments/package.json",
+    ],
+    projectGit: true,
+    localWorkspace: "packages:\n  - ../!host/libs/payments\n",
+    nestedWorkspaceRoot: "libs/archive",
+    nestedWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: "libs/archive",
+    nestedCwd: "libs/archive/libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a negated pnpm character class retains the actual host member",
+    checkout: "host",
+    source: "libs/archive/libs/orders/src/service/index.ts",
+    imported: "../../../../../payments/datasource/src/repository",
+    files: [
+      "package.json",
+      "libs/archive/package.json",
+      "libs/archive/pnpm-lock.yaml",
+      "libs/archive/libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    projectGit: true,
+    localWorkspace: "packages:\n  - 'libs/[!x]rchive'\n  - libs/payments\n",
+    nestedWorkspaceRoot: "libs/archive",
+    nestedWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: "libs/archive",
+    nestedCwd: "libs/archive/libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an absolute literal pnpm pattern retains an in-checkout host member",
+    checkout: "host",
+    source: "libs/archive/libs/orders/src/service/index.ts",
+    imported: "../../../../../payments/datasource/src/repository",
+    files: [
+      "package.json",
+      "libs/archive/package.json",
+      "libs/archive/pnpm-lock.yaml",
+      "libs/archive/libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    projectGit: true,
+    absoluteWorkspaceMember: "libs/archive",
+    nestedWorkspaceRoot: "libs/archive",
+    nestedWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: "libs/archive",
+    nestedCwd: "libs/archive/libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an excluded src directory keeps the host member inside a locked archive",
     checkout: "libs/archive",
     source: "libs/orders/src/service/index.ts",
@@ -4178,6 +4242,12 @@ it.each([
     }
     if (fixture.localWorkspace) {
       writeFileSync(join(workspace, "pnpm-workspace.yaml"), fixture.localWorkspace);
+    }
+    if (fixture.absoluteWorkspaceMember) {
+      writeFileSync(
+        join(workspace, "pnpm-workspace.yaml"),
+        JSON.stringify({ packages: [resolve(workspace, fixture.absoluteWorkspaceMember)] }),
+      );
     }
     if (fixture.linkedLibraries) {
       const outsideLibraries = join(directory, "external-libraries");
