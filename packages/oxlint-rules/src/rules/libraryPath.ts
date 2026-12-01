@@ -13,7 +13,7 @@ import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
 import { braceExpand, Minimatch } from "minimatch";
 import picomatch from "picomatch";
-import { CST, Lexer, parseDocument, YAMLParseError } from "yaml";
+import { CST, isScalar, Lexer, parseDocument, visit, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
 import type { BigIntStats } from "node:fs";
 
@@ -254,8 +254,25 @@ function parseYamlMetadata(contents: string): unknown {
   if (!hasBoundedYamlStructure(contents)) {
     return undefined;
   }
-  const document = parseDocument(contents);
-  return document.errors.length === 0 ? document.toJS() : undefined;
+  const document = parseDocument(contents, { merge: false });
+  if (document.errors.length > 0) {
+    return undefined;
+  }
+  // Merge keys can re-convert shared mappings outside the ordinary alias limit.
+  let hasMergeKey = false;
+  visit(document, {
+    Pair(_key, pair) {
+      const key = pair.key;
+      if (
+        isScalar(key) &&
+        ((key.source === "<<" && key.type === "PLAIN") || key.tag === "tag:yaml.org,2002:merge")
+      ) {
+        hasMergeKey = true;
+        return visit.BREAK;
+      }
+    },
+  });
+  return hasMergeKey ? undefined : document.toJS();
 }
 
 function readPackageManifest(
@@ -1187,7 +1204,9 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       (isNamedPackage(configuredRoot) ||
         (disableNestedConfig &&
           configDirectory === configuredRoot &&
-          (hasDefaultOxlintConfig(configuredRoot) || !hasDefaultOxlintConfig(sourceProject))))
+          (path.dirname(sourceProject) !== configuredRoot ||
+            hasDefaultOxlintConfig(configuredRoot) ||
+            !hasDefaultOxlintConfig(sourceProject))))
     ) {
       return configuredRoot;
     }

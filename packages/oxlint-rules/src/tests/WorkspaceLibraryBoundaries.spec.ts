@@ -1508,6 +1508,7 @@ it.each([
     policyPackage: ".",
     policyFilename: "project-policy.json",
     disabledNested: true,
+    noDefaultPolicy: true,
     nestedCwd: "apps/admin",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
@@ -1529,6 +1530,19 @@ it.each([
     files: ["package.json", "libs/payments/src/index.ts"],
     enclosingGit: true,
     enclosingPnpmWorkspace: "packages:\n  - 'libs/[a/]rchive'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a YAML merge source cannot interrupt workspace resolution",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "%YAML 1.1\n---\npackages:\n  - libs/archive\nvalue: &value literal\nsettings:\n  <<: *value\n",
     policyPackage: ".",
     nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
@@ -1689,7 +1703,11 @@ it.each([
         },
       }),
     );
-    if (fixture.ancestorPolicy || fixture.disabledNested || fixture.rootDefaultPolicy) {
+    if (
+      fixture.ancestorPolicy ||
+      fixture.rootDefaultPolicy ||
+      (fixture.disabledNested && !fixture.noDefaultPolicy)
+    ) {
       writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
     }
     const rootConfig = join(workspace, "root-policy.json");
