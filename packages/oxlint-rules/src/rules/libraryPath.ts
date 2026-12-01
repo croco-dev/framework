@@ -8,6 +8,7 @@ import {
   opendirSync,
   readSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
@@ -16,6 +17,7 @@ import picomatch from "picomatch";
 import { CST, isScalar, Lexer, parseDocument, visit, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
 import type { BigIntStats } from "node:fs";
+import type * as TypeScript from "typescript";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
   for (const [index, argument] of args.entries()) {
@@ -74,6 +76,7 @@ const MAX_LIBRARY_COLLECTION_ENTRIES = 512;
 const MAX_CACHED_LIBRARY_COLLECTIONS = 32;
 const MAX_INHERITED_POLICIES = 32;
 const MAX_POLICY_PATH_LENGTH = 4_096;
+const MAX_TYPESCRIPT_POLICY_CHARACTERS = 256 * 1024;
 const MAX_YAML_TOKENS = 65_536;
 const MAX_YAML_FIELD_SEPARATORS = 4_096;
 const MAX_YAML_ALIASES = 32;
@@ -983,19 +986,95 @@ function hasOwnPackageLock(directory: string): boolean {
   return hasRegularWorkspaceEntry(directory, ["package-lock.json", "pnpm-lock.yaml"]);
 }
 
+const loadTypeScript = createRequire(import.meta.url);
+
+function readTypeScriptPolicyParents(filename: string, contents: string): string[] {
+  if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
+    return [];
+  }
+  // Read direct imported policy objects without evaluating a configuration module.
+  const ts = loadTypeScript("typescript") as typeof TypeScript;
+  const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest);
+  const bindings = new Map<string, string>();
+  let defineConfig: string | undefined;
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      continue;
+    }
+    const imported = statement.importClause;
+    if (!imported || imported.isTypeOnly) {
+      continue;
+    }
+    const specifier = statement.moduleSpecifier.text;
+    const isLocal = specifier.startsWith(".") || path.isAbsolute(specifier);
+    if (isLocal && imported.name) {
+      bindings.set(imported.name.text, specifier);
+    }
+    if (imported.namedBindings && ts.isNamedImports(imported.namedBindings)) {
+      for (const binding of imported.namedBindings.elements) {
+        if (binding.isTypeOnly) {
+          continue;
+        }
+        if (
+          specifier === "oxlint" &&
+          (binding.propertyName ?? binding.name).text === "defineConfig"
+        ) {
+          defineConfig = binding.name.text;
+        }
+        if (isLocal) {
+          bindings.set(binding.name.text, specifier);
+        }
+      }
+    }
+  }
+  let config = source.statements.find(ts.isExportAssignment)?.expression;
+  if (
+    config &&
+    ts.isCallExpression(config) &&
+    ts.isIdentifier(config.expression) &&
+    config.expression.text === defineConfig &&
+    config.arguments.length === 1
+  ) {
+    config = config.arguments[0];
+  }
+  if (!config || !ts.isObjectLiteralExpression(config)) {
+    return [];
+  }
+  const parents = config.properties.find(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === "extends",
+  );
+  if (
+    !parents ||
+    !ts.isPropertyAssignment(parents) ||
+    !ts.isArrayLiteralExpression(parents.initializer)
+  ) {
+    return [];
+  }
+  return parents.initializer.elements.flatMap((parent) => {
+    const specifier = ts.isIdentifier(parent) ? bindings.get(parent.text) : undefined;
+    return specifier ? [specifier] : [];
+  });
+}
+
 function readPolicyExtends(filename: string): readonly string[] {
   const extension = path.extname(filename);
-  if (extension !== ".json" && extension !== ".jsonc") {
+  const isTypeScript = extension === ".ts" || extension === ".mts" || extension === ".cts";
+  if (!isTypeScript && extension !== ".json" && extension !== ".jsonc") {
     return [];
   }
   const policy = readWorkspaceMetadata(
     filename,
     (contents) => {
-      const config: unknown = JSON5.parse(contents);
-      if (config === null || typeof config !== "object" || !("extends" in config)) {
-        return undefined;
-      }
-      const parents: unknown = config.extends;
+      const config: unknown = isTypeScript
+        ? { extends: readTypeScriptPolicyParents(filename, contents) }
+        : JSON5.parse(contents);
+      const parents =
+        config !== null && typeof config === "object" && "extends" in config
+          ? config.extends
+          : undefined;
       if (!Array.isArray(parents) || parents.length > MAX_INHERITED_POLICIES) {
         return undefined;
       }
@@ -1239,8 +1318,8 @@ function resolveDeclaredWorkspace(
         const nestedArchive = getLibPathParts(directory, project)?.[1].startsWith("libs/");
         return (
           isolatedCollection ||
-          hasOwnPackageLock(project) ||
-          ((!insideLibrary || nestedArchive) && usesProjectPolicy(project))
+          ((!insideLibrary || nestedArchive) &&
+            (hasOwnPackageLock(project) || usesProjectPolicy(project)))
         );
       }
       return isolatedCollection && isSeparateSourceProject(project, filename);

@@ -1738,6 +1738,7 @@ it.each([
     files: [
       "libs/orders/package.json",
       "libs/orders/service/package.json",
+      "libs/orders/service/package-lock.json",
       "libs/payments/package.json",
       "libs/payments/datasource/src/repository.ts",
     ],
@@ -1766,6 +1767,24 @@ it.each([
     policyFilename: "archive-policy.json",
     rootDefaultPolicy: true,
     explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "the implicit TypeScript policy inherits the named Git archive policy",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    rootDefaultPolicy: true,
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
@@ -1869,7 +1888,7 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : name === "package-lock.json"
+          : name === "package-lock.json" || name.endsWith("/package-lock.json")
             ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
             : name === "pnpm-lock.yaml"
               ? "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
@@ -1919,23 +1938,29 @@ it.each([
         ? join(workspace, fixture.policyPackage, fixture.policyFilename ?? ".oxlintrc.json")
         : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
     mkdirSync(dirname(config), { recursive: true });
-    writeFileSync(
-      config,
-      JSON.stringify({
-        categories: { correctness: "off" },
-        jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
-        rules: {
-          "@croco/oxlint-rules/no-cross-domain-import": "error",
-          "@croco/oxlint-rules/no-datasource-import": "error",
-        },
-      }),
-    );
+    const policy = JSON.stringify({
+      categories: { correctness: "off" },
+      jsPlugins: [{ name: "@croco/oxlint-rules", specifier: pluginPath }],
+      rules: {
+        "@croco/oxlint-rules/no-cross-domain-import": "error",
+        "@croco/oxlint-rules/no-datasource-import": "error",
+      },
+    });
+    const usesTypeScriptPolicy = /\.m?ts$/u.test(config);
+    writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
     if (
       fixture.ancestorPolicy ||
       fixture.rootDefaultPolicy ||
       (fixture.disabledNested && !fixture.noDefaultPolicy)
     ) {
-      writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
+      if (usesTypeScriptPolicy) {
+        writeFileSync(
+          join(workspace, "oxlint.config.ts"),
+          `import inheritedPolicy from ${JSON.stringify(config)};\nexport default { extends: [inheritedPolicy] };\n`,
+        );
+      } else {
+        writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
+      }
     }
     const rootConfig = join(workspace, "root-policy.json");
     if (fixture.rootCustomPolicy) {
