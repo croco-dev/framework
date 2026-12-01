@@ -522,6 +522,23 @@ it.each([
     ruleNames: [],
   })),
   {
+    case: "a locked app export keeps ordinary source with an external policy",
+    checkout: "libs/archive",
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "package.json",
+      "package-lock.json",
+      "apps/admin/libs/orders/src/service/index.ts",
+      "apps/admin/libs/payments/src/datasource/repository.ts",
+      "otherlibs/orders/src/datasource/repository.ts",
+      "../peer/src/index.ts",
+    ],
+    enclosingGit: true,
+    nestedCwd: "../../lint",
+    ruleNames: [],
+  },
+  {
     case: "a locked app export keeps its own scope inside Git",
     checkout: ".",
     source: "apps/admin/libs/orders/src/service/index.ts",
@@ -2742,6 +2759,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a literal CommonJS preset preserves archive ownership",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.cjs",
+    commonJsPreset: true,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "a TypeScript local export alias keeps inherited archive scope",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2984,6 +3020,43 @@ it.each([
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/unloadable-policy.cjs",
     incompatibleCommonJsPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a preset honors the CommonJS mode of its containing package",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/unloadable-policy.js",
+    incompatibleCommonJsPolicy: true,
+    commonJsPackage: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "duplicate default exports cannot claim inactive ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/duplicate-default.mjs",
+    duplicateDefaultPolicy: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -3527,12 +3600,19 @@ it.each([
         "@croco/oxlint-rules/no-datasource-import": "error",
       },
     });
-    const usesTypeScriptPolicy = /\.m?ts$/u.test(config);
+    const usesTypeScriptPolicy = /\.m?ts$/u.test(config) || fixture.commonJsPreset;
     const rootDefaultConfig = join(
       workspace,
       usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
     );
-    writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
+    writeFileSync(
+      config,
+      fixture.commonJsPreset
+        ? `module.exports = ${policy};\n`
+        : usesTypeScriptPolicy
+          ? `export default ${policy};\n`
+          : policy,
+    );
     if (fixture.linkedDefaultPolicy) {
       symlinkSync(config, rootDefaultConfig, "file");
     }
@@ -3546,6 +3626,15 @@ it.each([
       const attributes = fixture.usesInvalidJsonModule ? ' with { type: "json" }' : "";
       if (fixture.incompatibleCommonJsPolicy) {
         writeFileSync(resolve(workspace, parents[0]), "export default {};\n");
+      }
+      if (fixture.commonJsPackage) {
+        writeFileSync(
+          join(workspace, "libs/orders/package.json"),
+          '{"name":"orders","type":"commonjs"}\n',
+        );
+      }
+      if (fixture.duplicateDefaultPolicy) {
+        writeFileSync(resolve(workspace, parents[0]), "export default {};\nexport default {};\n");
       }
       if (fixture.legacyJsonImport) {
         const legacyPolicy = resolve(workspace, parents[0]);

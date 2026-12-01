@@ -323,11 +323,20 @@ function parseYamlMetadata(contents: string): unknown {
   }
 }
 
+type PackageModuleType = "module" | "commonjs";
+
 function readPackageManifest(
   directory: string,
   manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
   markerOnly = false,
-): { named: boolean; patterns?: readonly string[]; workspace?: boolean } | undefined {
+):
+  | {
+      named: boolean;
+      patterns?: readonly string[];
+      workspace?: boolean;
+      moduleType?: PackageModuleType;
+    }
+  | undefined {
   for (const name of manifestNames) {
     const filename = path.join(directory, name);
     if (!existsSync(filename)) {
@@ -345,9 +354,14 @@ function readPackageManifest(
         if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
           return undefined;
         }
-        const { name: packageName, workspaces } = manifest as {
+        const {
+          name: packageName,
+          workspaces,
+          type,
+        } = manifest as {
           name?: unknown;
           workspaces?: unknown;
+          type?: unknown;
         };
         const packages =
           workspaces && typeof workspaces === "object" && "packages" in workspaces
@@ -355,9 +369,10 @@ function readPackageManifest(
             : workspaces;
         const named = typeof packageName === "string" && packageName.trim() !== "";
         const patterns = isWorkspacePatternList(packages) ? packages : undefined;
+        const moduleType = type === "module" || type === "commonjs" ? type : undefined;
         return markerOnly
           ? { named, workspace: Boolean(patterns?.length && prepareWorkspace("npm", patterns)) }
-          : { named, patterns };
+          : { named, patterns, moduleType };
       },
       filename,
       markerOnly ? peerMetadataCache : metadataCache,
@@ -1297,15 +1312,10 @@ function hasOwnPackageLock(directory: string): boolean {
   ]);
 }
 
-function hasLockedLibraryScope(
-  directory: string,
-  filename: string,
-  usesProjectPolicy: (directory: string) => boolean,
-): boolean {
+function hasLockedLibraryScope(directory: string, filename: string): boolean {
   return (
     hasOwnPackageLock(directory) &&
-    (getLibPathParts(directory, filename) !== null ||
-      (usesProjectPolicy(directory) && hasProjectLibraryCollections(directory)))
+    (getLibPathParts(directory, filename) !== null || hasProjectLibraryCollections(directory))
   );
 }
 
@@ -1378,10 +1388,40 @@ type PolicyLineage = {
   complete: boolean;
 };
 type PolicyFormat = "json-file" | "module" | "json-module";
+type PolicyModuleMode = PackageModuleType | "syntax";
+
+function readCommonJsPolicyExport(
+  ts: typeof TypeScript,
+  source: TypeScript.SourceFile,
+): TypeScript.Expression | undefined {
+  const statements = source.statements.filter(
+    (statement) =>
+      !ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression),
+  );
+  const [statement] = statements;
+  if (statements.length !== 1 || !statement || !ts.isExpressionStatement(statement)) {
+    return undefined;
+  }
+  const expression = statement.expression;
+  if (
+    !ts.isBinaryExpression(expression) ||
+    expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken
+  ) {
+    return undefined;
+  }
+  const target = expression.left;
+  return ts.isPropertyAccessExpression(target) &&
+    ts.isIdentifier(target.expression) &&
+    target.expression.text === "module" &&
+    target.name.text === "exports"
+    ? expression.right
+    : undefined;
+}
 
 function readTypeScriptPolicyParents(
   filename: string,
   contents: string,
+  mode: PolicyModuleMode,
 ): PolicyLineage | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return undefined;
@@ -1418,23 +1458,38 @@ function readTypeScriptPolicyParents(
     { name: TypeScript.Identifier; specifier: string; json: boolean }
   >();
   let defineConfig: string | undefined;
-  let exportedConfig: TypeScript.Expression | undefined;
+  let exportedConfig = mode === "module" ? undefined : readCommonJsPolicyExport(ts, source);
+  if (mode === "commonjs" && !exportedConfig) {
+    return undefined;
+  }
+  let defaultExports = exportedConfig ? 1 : 0;
   for (const statement of source.statements) {
     if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+      defaultExports += 1;
       exportedConfig = statement.expression;
     } else if (
       ts.isExportDeclaration(statement) &&
       !statement.isTypeOnly &&
-      !statement.moduleSpecifier &&
       statement.exportClause &&
       ts.isNamedExports(statement.exportClause)
     ) {
-      const entry = statement.exportClause.elements.find(
+      const entries = statement.exportClause.elements.filter(
         (entry) => !entry.isTypeOnly && entry.name.text === "default",
       );
-      if (entry?.propertyName && ts.isIdentifier(entry.propertyName)) {
+      defaultExports += entries.length;
+      const entry = entries[0];
+      if (
+        !statement.moduleSpecifier &&
+        entry?.propertyName &&
+        ts.isIdentifier(entry.propertyName)
+      ) {
         exportedConfig = entry.propertyName;
       }
+    } else if (
+      ts.canHaveModifiers(statement) &&
+      ts.getModifiers(statement)?.some(({ kind }) => kind === ts.SyntaxKind.DefaultKeyword)
+    ) {
+      defaultExports += 1;
     }
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
       continue;
@@ -1481,6 +1536,9 @@ function readTypeScriptPolicyParents(
         }
       }
     }
+  }
+  if (defaultExports !== 1) {
+    return undefined;
   }
   let config = unwrapConstant(exportedConfig);
   if (
@@ -1600,6 +1658,37 @@ function isModulePolicyFile(filename: string): boolean {
   return [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"].includes(extension);
 }
 
+function getPolicyModuleMode(
+  filename: string,
+  checkoutBoundary?: string,
+): PolicyModuleMode | undefined {
+  const extension = path.extname(filename);
+  if (extension === ".mjs" || extension === ".mts") {
+    return "module";
+  }
+  if (extension === ".cjs" || extension === ".cts") {
+    return "commonjs";
+  }
+  if (extension !== ".js" && extension !== ".ts") {
+    return undefined;
+  }
+  for (let directory = path.dirname(filename); ; directory = path.dirname(directory)) {
+    if (path.basename(directory) === "node_modules") {
+      return "syntax";
+    }
+    if (existsSync(path.join(directory, "package.json"))) {
+      if (checkoutBoundary && isOutsideWorkspace(path.relative(checkoutBoundary, directory))) {
+        return undefined;
+      }
+      const manifest = readPackageManifest(directory, NPM_PACKAGE_MANIFESTS);
+      return manifest && (manifest.moduleType ?? "syntax");
+    }
+    if (directory === path.dirname(directory)) {
+      return "syntax";
+    }
+  }
+}
+
 function isPolicyObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -1624,19 +1713,17 @@ function readPolicyLineage(
   filename: string,
   policyFile: string,
   format: PolicyFormat,
+  mode: PolicyModuleMode | undefined,
 ): PolicyLineage | undefined {
   const extension = path.extname(policyFile);
-  if (
-    (format === "module" && ![".js", ".mjs", ".ts", ".mts"].includes(extension)) ||
-    (format === "json-module" && extension !== ".json")
-  ) {
+  if ((format === "module" && !mode) || (format === "json-module" && extension !== ".json")) {
     return undefined;
   }
   return readWorkspaceMetadata(
     policyFile,
     (contents) => {
-      if (format === "module") {
-        return readTypeScriptPolicyParents(filename, contents);
+      if (mode) {
+        return readTypeScriptPolicyParents(filename, contents, mode);
       }
       const config: unknown = JSON.parse(
         format === "json-module" ? contents : stripJsonComments(contents),
@@ -1658,7 +1745,7 @@ function readPolicyLineage(
       }
       return { extends: parents, complete: true };
     },
-    `policy:${format}:${filename}`,
+    `policy:${format}:${mode ?? "none"}:${filename}`,
   );
 }
 
@@ -1732,7 +1819,9 @@ function policyDirectories(
     // An inactive ancestry link can identify the policy currently selected by Oxlint.
     const policyFile =
       checkoutBoundary && physicalFile !== activePolicyFile ? filename : physicalFile;
-    const lineage = readPolicyLineage(filename, policyFile, format);
+    const mode =
+      format === "module" ? getPolicyModuleMode(physicalFile, physicalBoundary) : undefined;
+    const lineage = readPolicyLineage(filename, policyFile, format, mode);
     if (checkoutBoundary && !lineage?.complete) {
       return false;
     }
@@ -1894,9 +1983,7 @@ function resolveGitWorkspace(
   }
   const library = getLibPathParts(checkoutRoot, sourceProject);
   if (!library) {
-    return hasLockedLibraryScope(sourceProject, filename, usesProjectPolicy)
-      ? sourceProject
-      : checkoutRoot;
+    return hasLockedLibraryScope(sourceProject, filename) ? sourceProject : checkoutRoot;
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
@@ -2166,7 +2253,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       sourceProjects.push(directory);
       const ownsProjectBoundary = projectLayout === "project";
       const ownsLockedCollection =
-        ownsProjectBoundary && hasLockedLibraryScope(directory, filename, usesProjectPolicy);
+        ownsProjectBoundary && hasLockedLibraryScope(directory, filename);
       if (
         (!inferredProject || !hasOwnPackageLock(inferredProject)) &&
         (ownsProjectBoundary ||
