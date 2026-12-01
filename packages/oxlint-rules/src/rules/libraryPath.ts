@@ -82,6 +82,7 @@ const MAX_PATTERN_EXPANSIONS = 256;
 const MAX_WORKSPACE_PATTERN_CHARACTERS = 512 * 1024;
 const MAX_WORKSPACE_PATH_COMPONENTS = 128;
 const MAX_NPM_WORKSPACE_COMPARISON_WORK = 65_536;
+const MAX_NPM_WORKSPACE_CHARACTER_COMPARISON_WORK = 16 * 1024 * 1024;
 const MAX_AMBIGUOUS_GLOB_COMPONENTS = 2;
 const METADATA_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
@@ -144,7 +145,7 @@ function metadataIdentity(stats: BigIntStats): string {
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
 }
 
-function readWorkspaceMetadata<T>(
+function readWorkspaceMetadata<T extends { patterns?: readonly string[] } | null>(
   filename: string,
   parse: (contents: string) => T | undefined,
 ): T | undefined {
@@ -182,7 +183,13 @@ function readWorkspaceMetadata<T>(
       metadataCache.delete(filename);
       cachedMetadataBytes -= cached.bytes;
     }
-    while (metadataCache.size >= 128 || cachedMetadataBytes + bytes > MAX_CACHED_METADATA_BYTES) {
+    // The cache holds only the projected workspace metadata, not the original file.
+    const retainedBytes =
+      128 + (value?.patterns?.reduce((total, pattern) => total + 32 + pattern.length * 2, 0) ?? 0);
+    while (
+      metadataCache.size >= 128 ||
+      cachedMetadataBytes + retainedBytes > MAX_CACHED_METADATA_BYTES
+    ) {
       const oldest = metadataCache.entries().next().value;
       if (!oldest) {
         break;
@@ -190,8 +197,8 @@ function readWorkspaceMetadata<T>(
       metadataCache.delete(oldest[0]);
       cachedMetadataBytes -= oldest[1].bytes;
     }
-    metadataCache.set(filename, { identity, bytes, value });
-    cachedMetadataBytes += bytes;
+    metadataCache.set(filename, { identity, bytes: retainedBytes, value });
+    cachedMetadataBytes += retainedBytes;
     return value;
   } catch (error) {
     if (isUnavailableFilesystemEvidence(error)) {
@@ -254,7 +261,7 @@ function parseYamlMetadata(contents: string): unknown {
 function readPackageManifest(
   directory: string,
   manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
-): { name?: unknown; workspaces?: unknown } | undefined {
+): { named: boolean; patterns?: readonly string[] } | undefined {
   for (const name of manifestNames) {
     const filename = path.join(directory, name);
     if (!existsSync(filename)) {
@@ -267,9 +274,21 @@ function readPackageManifest(
           : name === "package.json5"
             ? JSON5.parse(contents)
             : parseYamlMetadata(contents);
-      return manifest !== null && typeof manifest === "object" && !Array.isArray(manifest)
-        ? manifest
-        : undefined;
+      if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
+        return undefined;
+      }
+      const { name: packageName, workspaces } = manifest as {
+        name?: unknown;
+        workspaces?: unknown;
+      };
+      const packages =
+        workspaces && typeof workspaces === "object" && "packages" in workspaces
+          ? workspaces.packages
+          : workspaces;
+      return {
+        named: typeof packageName === "string" && packageName.trim() !== "",
+        patterns: isWorkspacePatternList(packages) ? packages : undefined,
+      };
     });
   }
   return undefined;
@@ -292,13 +311,14 @@ function isWorkspacePatternList(patterns: unknown): patterns is string[] {
   return (
     Array.isArray(patterns) &&
     patterns.length <= MAX_WORKSPACE_PATTERNS &&
-    patterns.every(isWorkspacePattern)
+    patterns.every(isWorkspacePattern) &&
+    patterns.reduce((total, pattern) => total + pattern.length, 0) <=
+      MAX_WORKSPACE_PATTERN_CHARACTERS
   );
 }
 
 function isNamedPackage(directory: string): boolean {
-  const name = readPackageManifest(directory)?.name;
-  return typeof name === "string" && name.trim() !== "";
+  return readPackageManifest(directory)?.named === true;
 }
 
 type NpmWorkspaceDeclaration = {
@@ -326,15 +346,8 @@ function readNpmWorkspaceDeclaration(directory: string): WorkspaceDeclaration | 
   if (cached !== undefined) {
     return cached ?? undefined;
   }
-  const { workspaces } = manifest;
-  const packages =
-    workspaces && typeof workspaces === "object" && "packages" in workspaces
-      ? workspaces.packages
-      : workspaces;
-  const declaration =
-    isWorkspacePatternList(packages) && packages.length
-      ? prepareWorkspace("npm", packages)
-      : undefined;
+  const { patterns } = manifest;
+  const declaration = patterns?.length ? prepareWorkspace("npm", patterns) : undefined;
   npmWorkspaceDeclarations.set(manifest, declaration ?? null);
   return declaration;
 }
@@ -491,15 +504,20 @@ function prepareNpmWorkspace(
   };
   let exclusionsCount = 0;
   let inclusionComparisonWork = 0;
+  let inclusionCharacterWork = 0;
   for (const pattern of patterns) {
     if ((pattern.match(/^!+/)?.[0].length ?? 0) % 2 === 1) {
       exclusionsCount += 1;
     } else {
       // Matching a globstar exclusion against an inclusion can scan growing path prefixes.
       inclusionComparisonWork += workspacePathDepth(pattern) ** 2;
+      inclusionCharacterWork += pattern.length ** 2;
     }
   }
-  if (exclusionsCount * inclusionComparisonWork > MAX_NPM_WORKSPACE_COMPARISON_WORK) {
+  if (
+    exclusionsCount * inclusionComparisonWork > MAX_NPM_WORKSPACE_COMPARISON_WORK ||
+    exclusionsCount * inclusionCharacterWork > MAX_NPM_WORKSPACE_CHARACTER_COMPARISON_WORK
+  ) {
     return undefined;
   }
   const inclusions: string[] = [];
@@ -1093,7 +1111,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (
       hasDefaultOxlintConfig(directory) &&
       (!disableNestedConfig ||
-        !isOutsideWorkspace(path.relative(directory, cwd)) ||
+        (!cliConfigPath && !isOutsideWorkspace(path.relative(directory, cwd))) ||
+        directory === configDirectory ||
         isNamedPackage(directory) ||
         hasLibraryPackage(path.join(directory, "libs")))
     ) {
@@ -1103,7 +1122,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       if (
         !discoveredRoot ||
         (isNestedLibraryConfig && !hasOwnLibraryCollection(discoveredRoot, filename)) ||
-        (!isNestedLibraryConfig && hasLibraryPackage(path.join(directory, "libs")))
+        (!isNestedLibraryConfig &&
+          (isNamedPackage(directory) || hasLibraryPackage(path.join(directory, "libs"))))
       ) {
         discoveredRoot = directory;
       }
@@ -1140,7 +1160,10 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       configuredRoot &&
       !isOutsideWorkspace(path.relative(configuredRoot, sourceProject)) &&
       !isWithinLibraryTree(configuredRoot, sourceProject) &&
-      isNamedPackage(configuredRoot)
+      (isNamedPackage(configuredRoot) ||
+        (disableNestedConfig &&
+          configDirectory === configuredRoot &&
+          !hasDefaultOxlintConfig(sourceProject)))
     ) {
       return configuredRoot;
     }
