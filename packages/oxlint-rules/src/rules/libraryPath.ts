@@ -424,7 +424,7 @@ type WorkspaceDeclaration = {
   patterns: readonly string[];
 };
 
-type WorkspaceMembership = (relativePath: string) => boolean | undefined;
+type WorkspaceMembership = (relativePath: string, root: string) => boolean | undefined;
 
 function readNpmWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
   const patterns = readPackageManifest(directory, NPM_PACKAGE_MANIFESTS)?.patterns;
@@ -786,15 +786,39 @@ function preparePnpmWorkspace(
   ) {
     return undefined;
   }
-  const includesManifest = picomatch(includePatterns, { nobrace: true, regex: false });
+  const includesByAnchor = new Map<number, string[]>();
+  for (const pattern of includePatterns) {
+    const prefixLength = pattern.match(/^(?:\.\.\/)+/u)?.[0].length ?? 0;
+    const levels = prefixLength / 3;
+    const matches = includesByAnchor.get(levels) ?? [];
+    matches.push(pattern.slice(prefixLength));
+    includesByAnchor.set(levels, matches);
+  }
+  const includeMatchers = Array.from(includesByAnchor, ([levels, globs]) => ({
+    levels,
+    matches: picomatch(globs, { nobrace: true, regex: false }),
+  }));
   const excludesManifest = picomatch(excludePatterns, {
     dot: true,
     nobrace: true,
     regex: false,
   });
-  return (relativePath) => {
+  return (relativePath, root) => {
     const manifestPath = `${relativePath}/package.json`;
-    return excludesManifest(manifestPath) ? false : includesManifest(manifestPath) || undefined;
+    if (excludesManifest(manifestPath)) {
+      return false;
+    }
+    // pnpm rebases positive parent-relative patterns, but checks negatives from the original root.
+    const rootSegments = path.relative(path.parse(root).root, root).split(path.sep).filter(Boolean);
+    for (const { levels, matches } of includeMatchers) {
+      if (levels <= rootSegments.length) {
+        const candidate = rootSegments.slice(rootSegments.length - levels).concat(manifestPath);
+        if (matches(candidate.join("/"))) {
+          return true;
+        }
+      }
+    }
+    return undefined;
   };
 }
 
@@ -821,7 +845,7 @@ function workspacePathMembership(
     return undefined;
   }
   const relative = segments.join("/");
-  return prepareWorkspace(declaration.packageManager, declaration.patterns)?.(relative);
+  return prepareWorkspace(declaration.packageManager, declaration.patterns)?.(relative, root);
 }
 
 function isWorkspaceMember(

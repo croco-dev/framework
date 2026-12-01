@@ -2184,6 +2184,29 @@ it.each([
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-cross-domain-import"],
   },
+  ...([false, true] as const).map((excludesArchive) => ({
+    case: excludesArchive
+      ? "a host-relative negation excludes the rebased member"
+      : "a parent-relative pattern can include a package in the same checkout",
+    checkout: "host",
+    source: "libs/archive/libs/orders/src/service/index.ts",
+    imported: "../../../../../payments/datasource/src/repository",
+    files: [
+      "package.json",
+      "libs/archive/package.json",
+      "libs/archive/pnpm-lock.yaml",
+      "libs/archive/libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    projectGit: true,
+    localWorkspace: `packages:\n  - ../host/libs/*\n${excludesArchive ? "  - '!libs/archive'\n" : ""}`,
+    nestedWorkspaceRoot: "libs/archive",
+    nestedWorkspace: "packages:\n  - libs/*\n",
+    policyPackage: "libs/archive",
+    nestedCwd: "libs/archive/libs/orders/src/service",
+    ruleNames: excludesArchive ? [] : ["no-cross-domain-import", "no-datasource-import"],
+  })),
   {
     case: "an excluded src directory keeps the host member inside a locked archive",
     checkout: "libs/archive",
