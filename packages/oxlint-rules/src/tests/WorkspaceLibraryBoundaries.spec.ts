@@ -193,8 +193,8 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  {
-    case: "equivalent custom policies for a Git archive with nested library collections",
+  ...["json", "mts"].map((extension) => ({
+    case: `equivalent custom ${extension} policies for a Git archive with nested library collections`,
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -206,11 +206,11 @@ it.each([
     ],
     enclosingGit: true,
     policyPackage: "libs/archive",
-    policyFilename: "archive-policy.json",
+    policyFilename: `archive-policy.${extension}`,
     rootCustomPolicy: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
-  },
+  })),
   {
     case: "test code in a single library package",
     checkout: "libs/project",
@@ -1280,13 +1280,23 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
-    case: "a configured collection whose libraries use different custom source paths",
-    checkout: "libs/project",
+    case: "different custom source paths with a checkout policy",
+    checkout: "libs/worktrees/project",
     source: "libs/orders/features/handlers/service/index.ts",
     imported: "../../../../payments/adapters/datasource/repository",
     files: ["libs/payments/adapters/datasource/repository.ts"],
     policyPackage: ".",
     nestedCwd: "libs/orders/features",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "different custom source paths with a shared policy",
+    checkout: "libs/worktrees/project",
+    source: "libs/orders/features/handlers/service/index.ts",
+    imported: "../../../../payments/adapters/datasource/repository",
+    files: ["libs/payments/adapters/datasource/repository.ts"],
+    ancestorPolicy: true,
+    nestedCwd: "../..",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
@@ -2101,9 +2111,17 @@ it.each([
         );
       }
     }
-    const rootConfig = join(workspace, "root-policy.json");
+    const rootConfig = join(
+      workspace,
+      usesTypeScriptPolicy ? "root-policy.mts" : "root-policy.json",
+    );
     if (fixture.rootCustomPolicy) {
-      writeFileSync(rootConfig, JSON.stringify({ extends: [config] }));
+      writeFileSync(
+        rootConfig,
+        usesTypeScriptPolicy
+          ? `import inherited from ${JSON.stringify(config)};\nconst policy = { extends: [inherited] };\nexport default policy;\n`
+          : JSON.stringify({ extends: [config] }),
+      );
     }
 
     const expected = fixture.ruleNames.map((ruleName) => [
@@ -2481,6 +2499,16 @@ it.each<BoundaryCase>([
   ],
   [
     "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-otherlibs",
+  ],
+  [
+    "libs/worktrees/src",
     "outside",
     "shared-lint-policy.json",
     "-c=",

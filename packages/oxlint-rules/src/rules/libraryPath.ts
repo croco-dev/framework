@@ -81,6 +81,7 @@ const MAX_YAML_TOKENS = 65_536;
 const MAX_YAML_FIELD_SEPARATORS = 4_096;
 const MAX_YAML_ALIASES = 32;
 const MAX_WORKSPACE_PATTERN_LENGTH = 65_536 - "/package.{json,yaml,json5}".length;
+const MAX_BRACED_PATTERN_LENGTH = 4_096;
 const MAX_WORKSPACE_PATTERNS = 4_096;
 const MAX_WORKSPACE_EXPANSIONS = 4_096;
 const MAX_PATTERN_EXPANSIONS = 256;
@@ -484,6 +485,10 @@ function createWorkspacePatternBudget() {
   let remainingExpansions = MAX_WORKSPACE_EXPANSIONS;
   let remainingCharacters = MAX_WORKSPACE_PATTERN_CHARACTERS;
   return (pattern: string) => {
+    // Counting the results bounds expansion output, while the brace parser also scans its input.
+    if (pattern.length > MAX_BRACED_PATTERN_LENGTH && pattern.includes("{")) {
+      return undefined;
+    }
     const allowance = Math.min(
       MAX_PATTERN_EXPANSIONS,
       remainingExpansions,
@@ -872,6 +877,15 @@ function resolveUnmarkedWorkspace(
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    if (
+      !libraryDirectory &&
+      sourceLayer === "src" &&
+      nestedLayer === "otherlibs" &&
+      !hasNamedManifest() &&
+      hasPeer() === false
+    ) {
+      continue;
+    }
     let ownsDomain: boolean | undefined;
     const hasDomainEvidence = () =>
       (ownsDomain ??=
@@ -902,10 +916,11 @@ function resolveUnmarkedWorkspace(
         hasPeerLayer() ||
         hasPeer());
     const entrypoint = sourcePath !== "" && !sourcePath.includes("/");
-    const hasConfiguredLayer =
-      isConfiguredCollection &&
+    const hasLayerInCollection =
       !sourceSegments.includes("src") &&
-      sourceSegments.slice(0, -1).some((segment) => DIRECT_LIBRARY_LAYERS.includes(segment));
+      sourceSegments.slice(0, -1).some((segment) => DIRECT_LIBRARY_LAYERS.includes(segment)) &&
+      (isConfiguredCollection ||
+        hasLibraryPackage(ancestor, { excludedDomain: sourceDomain, includeUnmarked: true }));
     const nestedLayerEvidence =
       DIRECT_LIBRARY_LAYERS.includes(nestedLayer) &&
       (isConfiguredCollection ||
@@ -916,7 +931,7 @@ function resolveUnmarkedWorkspace(
     if (
       ancestor !== directory &&
       !isConfiguredSourceCollection &&
-      !hasConfiguredLayer &&
+      !hasLayerInCollection &&
       !nestedLayerEvidence &&
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
@@ -1013,6 +1028,34 @@ function hasOwnPackageLock(directory: string): boolean {
 
 const loadTypeScript = createRequire(import.meta.url);
 
+function readUnaliasedPolicyConstant(
+  ts: typeof TypeScript,
+  source: TypeScript.SourceFile,
+  binding: TypeScript.Identifier,
+): TypeScript.Expression | undefined {
+  const declaration = source.statements
+    .filter(ts.isVariableStatement)
+    .filter((statement) => statement.declarationList.flags & ts.NodeFlags.Const)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === binding.text);
+  if (!declaration?.initializer) {
+    return undefined;
+  }
+
+  // An object bound by const can still be changed through another use of its binding.
+  let references = 0;
+  const pending: TypeScript.Node[] = [source];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (ts.isIdentifier(node) && node.text === binding.text && ++references > 2) {
+      return undefined;
+    }
+    ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+  return declaration.initializer;
+}
+
 function readTypeScriptPolicyParents(filename: string, contents: string): string[] {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return [];
@@ -1067,6 +1110,9 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     }
   }
   let config = unwrap(source.statements.find(ts.isExportAssignment)?.expression);
+  if (config && ts.isIdentifier(config)) {
+    config = unwrap(readUnaliasedPolicyConstant(ts, source, config));
+  }
   if (
     config &&
     ts.isCallExpression(config) &&
