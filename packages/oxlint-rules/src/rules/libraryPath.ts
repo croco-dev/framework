@@ -889,7 +889,9 @@ function hasLibraryLayoutDirectory(directory: string, name: string): boolean {
     hasDirectory(candidate) &&
     (name === "src"
       ? !hasWorkspaceMarker(candidate)
-      : !existsSync(path.join(candidate, ".git")) && !hasOwnPackageLock(candidate))
+      : !existsSync(path.join(candidate, ".git")) &&
+        (!hasOwnPackageLock(candidate) ||
+          (isNamedPackage(candidate) && !readWorkspaceDeclaration(candidate))))
   );
 }
 
@@ -1739,8 +1741,7 @@ function readTypeScriptPolicyParents(
       (statement) =>
         statement === declaration ||
         ts.isEmptyStatement(statement) ||
-        ts.isTypeAliasDeclaration(statement) ||
-        ts.isInterfaceDeclaration(statement) ||
+        isErasedPolicyDeclaration(ts, statement) ||
         (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
         (ts.isExportDeclaration(statement) && statement.isTypeOnly),
     );
@@ -2655,7 +2656,6 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (
       configuredRoot &&
       hasOwnPackageLock(sourceProject) &&
-      !hasLockedLibraryScope(sourceProject, filename) &&
       isInsideEstablishedLibrary(configuredRoot, sourceProject)
     ) {
       return configuredRoot;

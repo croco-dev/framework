@@ -380,7 +380,7 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
-    case: "a locked conventional layer keeps the configured export scope",
+    case: "a locked conventional layer with helpers keeps the configured export scope",
     checkout: "project",
     source: "libs/orders/service/src/index.ts",
     imported: "../../../payments/datasource/src/repository",
@@ -389,6 +389,7 @@ it.each([
       "libs/orders/package.json",
       "libs/orders/service/package.json",
       "libs/orders/service/package-lock.json",
+      "libs/orders/service/libs/helpers/src/index.ts",
       "libs/payments/package.json",
       "libs/payments/datasource/src/repository.ts",
     ],
@@ -2415,6 +2416,23 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "a Git library retains separately locked named sibling layers",
+    checkout: ".",
+    source: "libs/orders/service/src/index.ts",
+    imported: "../../datasource/src/repository",
+    files: [
+      "libs/orders/service/package.json",
+      "libs/orders/service/package-lock.json",
+      "libs/orders/datasource/package.json",
+      "libs/orders/datasource/package-lock.json",
+      "libs/orders/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "a shared checkout policy for sibling collections without manifests",
     checkout: "project",
     source: "apps/admin/libs/orders/src/service/index.ts",
@@ -3222,7 +3240,7 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
-    case: "a direct static default re-export preserves archive ownership",
+    case: "an ambient declaration preserves a static default re-export",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -4339,7 +4357,7 @@ it.each([
         writeFileSync(
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
-            ? `export { default } from ${specifier};\n`
+            ? `declare const policyIdentity: string;\nexport { default } from ${specifier};\n`
             : `import inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {
