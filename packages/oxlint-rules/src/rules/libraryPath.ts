@@ -1787,8 +1787,33 @@ function readTypeScriptPolicyParents(
   const parentBindings: TypeScript.Identifier[] = [];
   let remainingElements = MAX_INHERITED_POLICIES * 4;
   let complete = true;
-  const readParents = (expression: TypeScript.Expression, depth: number): void => {
+  let shadowsUndefined: boolean | undefined;
+  const isAbsentExtends = (expression: TypeScript.Expression | undefined) => {
+    if (!expression || !ts.isIdentifier(expression) || expression.text !== "undefined") {
+      return false;
+    }
+    if (shadowsUndefined === undefined) {
+      shadowsUndefined = false;
+      for (const node of policyNodes(ts, source, true)) {
+        if (
+          ts.isIdentifier(node) &&
+          node.text === "undefined" &&
+          "name" in node.parent &&
+          node.parent.name === node &&
+          !isPolicyPropertyName(ts, node)
+        ) {
+          shadowsUndefined = true;
+          break;
+        }
+      }
+    }
+    return !shadowsUndefined;
+  };
+  const readParents = (expression: TypeScript.Expression, depth: number, optional = true): void => {
     const list = unwrapConstant(expression);
+    if (optional && isAbsentExtends(list)) {
+      return;
+    }
     if (!list || !ts.isArrayLiteralExpression(list) || depth >= MAX_INHERITED_POLICIES) {
       complete = false;
       return;
@@ -1798,9 +1823,9 @@ function readTypeScriptPolicyParents(
         complete = false;
         return;
       }
-      const parent = unwrap(element);
+      const parent = unwrapConstant(element);
       if (parent && ts.isSpreadElement(parent)) {
-        readParents(parent.expression, depth + 1);
+        readParents(parent.expression, depth + 1, false);
       } else if (parent && ts.isIdentifier(parent) && bindings.has(parent.text)) {
         parentBindings.push(parent);
       } else if (parent && ts.isObjectLiteralExpression(parent)) {
