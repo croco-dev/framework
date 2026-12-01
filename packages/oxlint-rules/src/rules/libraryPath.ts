@@ -1117,14 +1117,23 @@ function resolveUnmarkedWorkspace(
   if (commonWorkspace) {
     return commonWorkspace;
   }
+  const relativeRoot = path.relative(directory, inferredRoot);
   if (
     !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
-    isOutsideWorkspace(path.relative(directory, inferredRoot))
+    isOutsideWorkspace(relativeRoot)
   ) {
     return inferredRoot;
   }
-  return directory;
+  const [area] = relativeRoot.split(path.sep, 1);
+  // A shared policy can apply to several separate exports under an ordinary directory.
+  return area === "apps" ||
+    area === "templates" ||
+    area === "src" ||
+    isNamedPackage(directory) ||
+    hasLibraryPackage(path.join(directory, "libs"))
+    ? directory
+    : inferredRoot;
 }
 
 function hasDefaultOxlintConfig(directory: string): boolean {
@@ -1499,9 +1508,14 @@ function resolveGitWorkspace(
   usesProjectPolicy: (directory: string) => boolean,
   explicitPolicy: string | undefined,
 ): string {
-  const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
-  if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
+  if (!sourceProject || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
+  }
+  const library = getLibPathParts(checkoutRoot, sourceProject);
+  if (!library) {
+    return hasOwnPackageLock(sourceProject) && usesProjectPolicy(sourceProject)
+      ? sourceProject
+      : checkoutRoot;
   }
   let ownsAppScope = false;
   if (hasAppLibraryCollection(sourceProject)) {
