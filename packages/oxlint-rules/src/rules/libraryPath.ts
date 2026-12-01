@@ -110,14 +110,6 @@ function isWithinLibraryTree(workspaceRoot: string, directory: string): boolean 
   return !isOutsideWorkspace(relativePath) && relativePath.split(path.sep).includes("libs");
 }
 
-function constrainWorkspaceRoot(boundary: string, candidate: string | undefined): string {
-  return candidate &&
-    !isOutsideWorkspace(path.relative(boundary, candidate)) &&
-    !isWithinLibraryTree(boundary, candidate)
-    ? candidate
-    : boundary;
-}
-
 function isLibrarySourcePath(relativePath: string | undefined): boolean {
   return relativePath?.split("/", 2).includes("src") === true;
 }
@@ -504,7 +496,20 @@ function hasBoundedGlobMatching(glob: string): boolean {
       return false;
     }
   }
-  return true;
+  if (!glob.includes("[")) {
+    return true;
+  }
+  // Inspect Picomatch's lowered classes, including ranges that contain `/` implicitly.
+  const options = { nobrace: true, regex: false, maxLength: glob.length };
+  return !picomatch
+    .parse(glob, options)
+    .tokens.some(
+      ({ type, value }) =>
+        type === "bracket" &&
+        value.startsWith("[") &&
+        value.endsWith("]") &&
+        picomatch.toRegex(`^(?:${value})$`).test("/"),
+    );
 }
 
 function createWorkspacePatternBudget() {
@@ -1370,22 +1375,46 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return undefined;
   }
-  const mayWriteExtends = (property: TypeScript.ObjectLiteralElementLike): boolean =>
-    ts.isSpreadAssignment(property) ||
-    ts.isComputedPropertyName(property.name) ||
-    ((ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === "extends");
-  // Keep earlier extends when a later literal spread only writes unrelated keys.
-  const parents = config.properties.findLast((property) => {
-    if (!ts.isSpreadAssignment(property)) {
-      return mayWriteExtends(property);
+  let remainingProperties = MAX_INHERITED_POLICIES * 4;
+  // An unknown write may replace extends; an absent write leaves the previous value intact.
+  const findExtends = (
+    object: TypeScript.ObjectLiteralExpression,
+    depth: number,
+  ): TypeScript.Expression | false | undefined => {
+    if (depth >= MAX_INHERITED_POLICIES) {
+      return false;
     }
-    const spread = unwrap(property.expression);
-    return (
-      !spread || !ts.isObjectLiteralExpression(spread) || spread.properties.some(mayWriteExtends)
-    );
-  });
-  if (!parents || !ts.isPropertyAssignment(parents) || ts.isComputedPropertyName(parents.name)) {
+    for (const property of object.properties.toReversed()) {
+      if (--remainingProperties < 0) {
+        return false;
+      }
+      if (ts.isSpreadAssignment(property)) {
+        const spread = unwrap(property.expression);
+        if (!spread || !ts.isObjectLiteralExpression(spread)) {
+          return false;
+        }
+        const inherited = findExtends(spread, depth + 1);
+        if (inherited !== undefined) {
+          return inherited;
+        }
+        continue;
+      }
+      const computed = ts.isComputedPropertyName(property.name);
+      const name = computed ? unwrap(property.name.expression) : property.name;
+      if (!name || (computed && !ts.isStringLiteralLike(name) && !ts.isNumericLiteral(name))) {
+        return false;
+      }
+      if ((ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === "extends") {
+        if (ts.isPropertyAssignment(property)) {
+          return property.initializer;
+        }
+        return ts.isShorthandPropertyAssignment(property) ? property.name : false;
+      }
+    }
+    return undefined;
+  };
+  const parents = findExtends(config, 0);
+  if (!parents) {
     return [];
   }
   const parentBindings: TypeScript.Identifier[] = [];
@@ -1407,7 +1436,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       }
     }
   };
-  readParents(parents.initializer, 0);
+  readParents(parents, 0);
   if (remainingElements < 0 || parentBindings.length === 0) {
     return [];
   }
@@ -1907,16 +1936,13 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   if (declaredRoot) {
     return declaredRoot;
   }
-  const prefersExplicitPolicy =
+  // A selected policy inside a library may override its rules without redefining its scope.
+  const policyInsideLibrary =
+    discoveredRoot &&
     configDirectory &&
-    (nestedConfigsDisabled ||
-      (discoveredRoot &&
-        hasOwnLibraryCollection(configDirectory, filename) &&
-        !hasOwnLibraryCollection(discoveredRoot, filename)));
-  const configuredRoot =
-    !discoveredRoot || prefersExplicitPolicy
-      ? configDirectory
-      : constrainWorkspaceRoot(discoveredRoot, configDirectory);
+    getLibPathParts(discoveredRoot, configDirectory)?.[1] &&
+    !getLibPathParts(configDirectory, filename);
+  const configuredRoot = policyInsideLibrary ? discoveredRoot : (configDirectory ?? discoveredRoot);
   const sourceProject = configuredRoot
     ? inferredProject
     : (sourceProjects.findLast(

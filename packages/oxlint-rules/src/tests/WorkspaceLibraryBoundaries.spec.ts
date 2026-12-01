@@ -2176,6 +2176,19 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "an explicit policy inside a custom library layer retains the library boundary",
+    checkout: "project",
+    source: "libs/orders/features/handlers/service/entry.ts",
+    imported: "../../../datasource/repository",
+    files: ["libs/orders/datasource/repository.ts"],
+    policyPackage: "libs/orders/features",
+    policyFilename: "nested-policy.json",
+    rootDefaultPolicy: true,
+    rootOwnPolicy: true,
+    nestedCwd: "libs/orders/features",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "a pnpm workspace glob cannot hide separators in a character class",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2183,6 +2196,18 @@ it.each([
     files: ["package.json", "libs/payments/src/index.ts"],
     enclosingGit: true,
     enclosingPnpmWorkspace: "packages:\n  - 'libs/[a/]rchive'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a pnpm character range cannot match a path separator",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - 'libs[.-0]archive'\n",
     policyPackage: ".",
     nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
@@ -2501,6 +2526,25 @@ it.each([
     policyFilename: "archive-policy.mts",
     rootDefaultPolicy: true,
     spreadsInheritedPolicies: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a TypeScript literal spread declares inherited archive ownership",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    rootDefaultPolicy: true,
+    spreadsInheritedPolicies: "literal",
     disabledNested: true,
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
@@ -3105,9 +3149,11 @@ it.each([
       } else if (usesTypeScriptPolicy) {
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
-          : fixture.spreadsInheritedPolicies
-            ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
-            : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+          : fixture.spreadsInheritedPolicies === "literal"
+            ? 'export default { ...{ ["extends"]: [inheritedPolicy] } };\n'
+            : fixture.spreadsInheritedPolicies
+              ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
+              : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
           `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,
@@ -3788,16 +3834,20 @@ it.each<BoundaryCase>([
       expect(result.error).toBeUndefined();
       expect(result.stderr).toBe("");
       const output = JSON.parse(result.stdout) as {
-        diagnostics: { code: string; filename: string }[];
+        diagnostics: { code: string; filename: string; labels: { span: { line: number } }[] }[];
       };
       const expected = isNonLibrary
         ? []
         : [
-            ["@croco/oxlint-rules(no-cross-domain-import)", join(workspace, ui)],
-            ["@croco/oxlint-rules(no-datasource-import)", join(workspace, service)],
+            ["@croco/oxlint-rules(no-cross-domain-import)", join(workspace, ui), 1],
+            ["@croco/oxlint-rules(no-datasource-import)", join(workspace, service), 1],
           ];
       expect(
-        output.diagnostics.map(({ code, filename }) => [code, resolve(cwd, filename)]),
+        output.diagnostics.map(({ code, filename, labels }) => [
+          code,
+          resolve(cwd, filename),
+          labels[0]?.span.line,
+        ]),
       ).toEqual(expect.arrayContaining(expected));
       expect(output.diagnostics).toHaveLength(expected.length);
       expect(result.status).toBe(isNonLibrary ? 0 : 1);
