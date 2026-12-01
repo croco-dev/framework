@@ -100,6 +100,26 @@ it.each([
   ],
   ["libs/tool", "outside", ".oxlintrc.json", "-c=", "shared", false, false],
   ["libs", "root", ".oxlintrc.json", undefined, undefined, false, false, "root-named-libs"],
+  [
+    "project",
+    "inside",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "layer-first-inner",
+  ],
+  ["libs/tool", "outside", ".oxlintrc.json", "-c=", "shared", false, false, "parent-default"],
+  [
+    "libs/archives/src/domain/project",
+    "inside",
+    "templates/addon/libs/.oxlintrc.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -116,19 +136,23 @@ it.each([
     const workspace = join(directory, checkout);
     const config = join(workspace, configName);
     const orders = "templates/addon/libs/orders";
-    const hasInnerLibs = additionalConfig || layout === "inner-libs";
+    const hasInnerLibs =
+      additionalConfig || layout === "inner-libs" || layout === "layer-first-inner";
     const isNonLibrary = layout === "non-library" || layout === "root-named-libs";
-    const isLayerFirst = layout === "layer-first";
+    const isLayerFirst = layout === "layer-first" || layout === "layer-first-inner";
     const appSource = layout === "root-named-libs" ? "apps/api/src" : "apps";
     const source = isNonLibrary ? appSource : hasInnerLibs ? `${orders}/src/libs` : `${orders}/src`;
     const parent = hasInnerLibs ? "../" : "";
-    const ui = isLayerFirst ? `${orders}/ui/src/entry.ts` : `${source}/ui/entry.ts`;
-    const service = isLayerFirst ? `${orders}/service/src/entry.ts` : `${source}/service/entry.ts`;
+    const layerSource = hasInnerLibs ? "src/libs" : "src";
+    const ui = isLayerFirst ? `${orders}/ui/${layerSource}/entry.ts` : `${source}/ui/entry.ts`;
+    const service = isLayerFirst
+      ? `${orders}/service/${layerSource}/entry.ts`
+      : `${source}/service/entry.ts`;
     const datasourceImport =
       layout === "root-named-libs"
         ? "../../../../libs/orders/src/datasource/repository"
         : isLayerFirst
-          ? "../../datasource/src/repository"
+          ? `${parent}../../datasource/src/repository`
           : `${parent}../datasource/repository`;
     try {
       mkdirSync(dirname(join(workspace, ui)), { recursive: true });
@@ -163,7 +187,10 @@ it.each([
 
       const selectedConfig =
         additionalConfig === "shared"
-          ? join(directory, "shared-lint-policy.json")
+          ? join(
+              directory,
+              layout === "parent-default" ? ".oxlintrc.json" : "shared-lint-policy.json",
+            )
           : join(workspace, additionalConfig ?? configName);
       if (additionalConfig) {
         writeFileSync(selectedConfig, JSON.stringify({ extends: [config] }));

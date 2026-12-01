@@ -52,7 +52,21 @@ function isLibrarySourcePath(relativePath: string | undefined): boolean {
   return relativePath?.split("/", 2).includes("src") === true;
 }
 
+function hasOwnLibraryCollection(directory: string, filename: string): boolean {
+  if (path.basename(directory) === "src") {
+    return false;
+  }
+  const relativeSource = path.relative(directory, filename).replace(/\\/g, "/");
+  return (
+    existsSync(path.join(directory, "libs")) ||
+    (!isLibrarySourcePath(relativeSource) && getLibPathParts(directory, filename) !== null)
+  );
+}
+
 function resolveUnmarkedWorkspace(directory: string, filename: string): string {
+  if (hasOwnLibraryCollection(directory, filename)) {
+    return directory;
+  }
   let inferredRoot: string | undefined;
   // Recover the conventional libs/<domain>/src layout when only a nested policy is present.
   for (
@@ -68,17 +82,13 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     if (!isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
       continue;
     }
-    if (isLibrarySourcePath(getLibPathParts(parent, directory)?.[1])) {
+    if (ancestor === directory || isLibrarySourcePath(getLibPathParts(parent, directory)?.[1])) {
       return parent;
     }
     inferredRoot ??= parent;
   }
 
-  const relativeSource = path.relative(directory, filename);
-  const ownsLibraryCollection =
-    existsSync(path.join(directory, "libs")) ||
-    (!relativeSource.startsWith(`src${path.sep}`) && getLibPathParts(directory, filename));
-  return ownsLibraryCollection ? directory : (inferredRoot ?? directory);
+  return inferredRoot ?? directory;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -97,7 +107,11 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       existsSync(path.join(directory, ".oxlintrc.jsonc"))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
-      if (!discoveredRoot || isWithinLibraryTree(directory, discoveredRoot)) {
+      if (
+        !discoveredRoot ||
+        (isWithinLibraryTree(directory, discoveredRoot) &&
+          !hasOwnLibraryCollection(discoveredRoot, filename))
+      ) {
         discoveredRoot = directory;
       }
     }
