@@ -78,7 +78,8 @@ const MAX_WORKSPACE_PATTERNS = 4_096;
 const MAX_WORKSPACE_EXPANSIONS = 4_096;
 const MAX_PATTERN_EXPANSIONS = 256;
 const MAX_WORKSPACE_PATTERN_CHARACTERS = 512 * 1024;
-const MAX_NPM_WORKSPACE_PATTERN_PAIRS = 65_536;
+const MAX_WORKSPACE_PATH_COMPONENTS = 128;
+const MAX_NPM_WORKSPACE_COMPARISON_WORK = 65_536;
 const MAX_AMBIGUOUS_GLOB_COMPONENTS = 2;
 const METADATA_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
@@ -272,11 +273,16 @@ function readPackageManifest(
   return undefined;
 }
 
+function workspacePathDepth(value: string): number {
+  return value.split(/[\\/]/u, MAX_WORKSPACE_PATH_COMPONENTS + 1).length;
+}
+
 function isWorkspacePattern(pattern: unknown): pattern is string {
   return (
     typeof pattern === "string" &&
     pattern.trim() !== "" &&
-    pattern.length <= MAX_WORKSPACE_PATTERN_LENGTH
+    pattern.length <= MAX_WORKSPACE_PATTERN_LENGTH &&
+    workspacePathDepth(pattern) <= MAX_WORKSPACE_PATH_COMPONENTS
   );
 }
 
@@ -331,6 +337,9 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
 const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
 
 function hasBoundedGlobMatching(glob: string): boolean {
+  if (workspacePathDepth(glob) > MAX_WORKSPACE_PATH_COMPONENTS) {
+    return false;
+  }
   let ambiguousComponents = 0;
   let hasGroup = false;
   for (const component of glob.split("/")) {
@@ -451,10 +460,17 @@ function prepareNpmWorkspace(
       checked && new Minimatch(pattern, { ...options, braceExpandMax: checked.braceExpandMax })
     );
   };
-  const exclusionsCount = patterns.filter(
-    (pattern) => (pattern.match(/^!+/)?.[0].length ?? 0) % 2 === 1,
-  ).length;
-  if (exclusionsCount * (patterns.length - exclusionsCount) > MAX_NPM_WORKSPACE_PATTERN_PAIRS) {
+  let exclusionsCount = 0;
+  let inclusionComparisonWork = 0;
+  for (const pattern of patterns) {
+    if ((pattern.match(/^!+/)?.[0].length ?? 0) % 2 === 1) {
+      exclusionsCount += 1;
+    } else {
+      // Matching a globstar exclusion against an inclusion can scan growing path prefixes.
+      inclusionComparisonWork += workspacePathDepth(pattern) ** 2;
+    }
+  }
+  if (exclusionsCount * inclusionComparisonWork > MAX_NPM_WORKSPACE_COMPARISON_WORK) {
     return undefined;
   }
   const inclusions: string[] = [];
@@ -568,6 +584,9 @@ function workspacePathMembership(
   declaration: WorkspaceDeclaration,
 ): boolean | undefined {
   const relative = path.relative(root, directory).replace(/\\/g, "/");
+  if (workspacePathDepth(relative) > MAX_WORKSPACE_PATH_COMPONENTS) {
+    return undefined;
+  }
   return declaration.membership(relative);
 }
 
@@ -992,9 +1011,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       sourceProjects.push(directory);
       if (
         !inferredProject &&
-        (projectLayout === "direct" ||
-          ((directory === configDirectory || hasDefaultOxlintConfig(directory)) &&
-            hasOwnLibraryCollection(directory, filename))) &&
+        (projectLayout === "direct" || hasOwnLibraryCollection(directory, filename)) &&
         isSeparateSourceProject(directory, filename)
       ) {
         inferredProject = directory;
@@ -1008,10 +1025,12 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         hasLibraryPackage(path.join(directory, "libs")))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
+      const isNestedLibraryConfig =
+        discoveredRoot && isWithinLibraryTree(directory, discoveredRoot);
       if (
         !discoveredRoot ||
-        (isWithinLibraryTree(directory, discoveredRoot) &&
-          !hasOwnLibraryCollection(discoveredRoot, filename))
+        (isNestedLibraryConfig && !hasOwnLibraryCollection(discoveredRoot, filename)) ||
+        (!isNestedLibraryConfig && hasLibraryPackage(path.join(directory, "libs")))
       ) {
         discoveredRoot = directory;
       }
@@ -1031,7 +1050,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     configDirectory &&
     discoveredRoot &&
     hasOwnLibraryCollection(configDirectory, filename) &&
-    !hasOwnLibraryCollection(discoveredRoot, filename);
+    (!hasOwnLibraryCollection(discoveredRoot, filename) ||
+      (disableNestedConfig && hasLibraryPackage(path.join(configDirectory, "libs"))));
   const configuredRoot =
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
