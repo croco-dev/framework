@@ -16,8 +16,10 @@ it.each([
   ["libs/worktrees/service/project", "inside", ".oxlintrc.json"],
   ["libs/worktrees/service/project", "outside", ".oxlintrc.json"],
   ["project", "inside", "custom-lint-policy.json"],
-  ["libs/worktrees/service/project", "inside", "custom-lint-policy.json"],
-] as const)("checks %s from %s the workspace with %s", (checkout, invocation, configName) => {
+  ["project", "inside", "custom-lint-policy.json", "-c"],
+  ["libs/worktrees/service/project", "inside", "custom-lint-policy.json", "-c="],
+  ["libs/worktrees/service/project", "outside", "custom-lint-policy.json", "--config="],
+] as const)("checks %s from %s with %s", (checkout, invocation, configName, inlineConfig) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
   const workspace = join(directory, checkout);
   const config = join(workspace, configName);
@@ -49,10 +51,11 @@ it.each([
         : invocation === "inside"
           ? dirname(join(workspace, ui))
           : directory;
+    const configArgs = inlineConfig ? [`${inlineConfig}${config}`] : ["-c", config];
     const args =
       invocation === "root"
         ? [ui, service]
-        : ["-c", config, join(workspace, ui), join(workspace, service)];
+        : [...configArgs, "-A=correctness", join(workspace, ui), join(workspace, service)];
     const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", ...args], {
       cwd,
       encoding: "utf8",

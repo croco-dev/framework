@@ -1,15 +1,30 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { parseArgs } from "node:util";
+
+function readOxlintConfigPath(args: readonly string[]): string | undefined {
+  for (const [index, argument] of args.entries()) {
+    if (argument === "--") {
+      break;
+    }
+    if (argument === "--config") {
+      return args[index + 1];
+    }
+    if (argument.startsWith("--config=")) {
+      return argument.slice("--config=".length);
+    }
+
+    const shortConfig = /^-c=?(.*)$/u.exec(argument);
+    if (shortConfig) {
+      return shortConfig[1] || args[index + 1];
+    }
+  }
+  return undefined;
+}
 
 // Rule contexts expose the invocation directory, but not the explicitly selected config.
 const cliConfigPath =
   path.basename(process.argv[1] ?? "") === "oxlint"
-    ? parseArgs({
-        options: { config: { type: "string", short: "c" } },
-        strict: false,
-        allowPositionals: true,
-      }).values.config
+    ? readOxlintConfigPath(process.argv.slice(2))
     : undefined;
 
 function isOutsideWorkspace(relativePath: string): boolean {
