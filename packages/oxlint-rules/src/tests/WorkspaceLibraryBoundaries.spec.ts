@@ -1790,6 +1790,26 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a replaced TypeScript extends does not claim a private Git library",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "private-policy.mts",
+    rootDefaultPolicy: true,
+    explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    overridesInheritedPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1947,6 +1967,10 @@ it.each([
       },
     });
     const usesTypeScriptPolicy = /\.m?ts$/u.test(config);
+    const rootDefaultConfig = join(
+      workspace,
+      usesTypeScriptPolicy ? "oxlint.config.ts" : ".oxlintrc.json",
+    );
     writeFileSync(config, usesTypeScriptPolicy ? `export default ${policy};\n` : policy);
     if (
       fixture.ancestorPolicy ||
@@ -1954,12 +1978,15 @@ it.each([
       (fixture.disabledNested && !fixture.noDefaultPolicy)
     ) {
       if (usesTypeScriptPolicy) {
+        const rootPolicy = fixture.overridesInheritedPolicy
+          ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
+          : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
-          join(workspace, "oxlint.config.ts"),
-          `import inheritedPolicy from ${JSON.stringify(config)};\nexport default { extends: [inheritedPolicy] };\n`,
+          rootDefaultConfig,
+          `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,
         );
       } else {
-        writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
+        writeFileSync(rootDefaultConfig, JSON.stringify({ extends: [config] }));
       }
     }
     const rootConfig = join(workspace, "root-policy.json");
@@ -1977,7 +2004,7 @@ it.each([
         (fixture.defaultPolicy && cwd === dirname(config)) ||
         (fixture.rootDefaultPolicy && index === 0);
       const selectedConfig = fixture.explicitRootDefaultPolicy
-        ? join(workspace, ".oxlintrc.json")
+        ? rootDefaultConfig
         : fixture.rootCustomPolicy && index === 0
           ? rootConfig
           : config;

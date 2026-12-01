@@ -994,6 +994,19 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   }
   // Read direct imported policy objects without evaluating a configuration module.
   const ts = loadTypeScript("typescript") as typeof TypeScript;
+  const unwrap = (expression: TypeScript.Expression | undefined) => {
+    while (
+      expression &&
+      (ts.isParenthesizedExpression(expression) ||
+        ts.isAsExpression(expression) ||
+        ts.isSatisfiesExpression(expression) ||
+        ts.isTypeAssertionExpression(expression) ||
+        ts.isNonNullExpression(expression))
+    ) {
+      expression = expression.expression;
+    }
+    return expression;
+  };
   const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest);
   const bindings = new Map<string, string>();
   let defineConfig: string | undefined;
@@ -1027,7 +1040,7 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
       }
     }
   }
-  let config = source.statements.find(ts.isExportAssignment)?.expression;
+  let config = unwrap(source.statements.find(ts.isExportAssignment)?.expression);
   if (
     config &&
     ts.isCallExpression(config) &&
@@ -1035,26 +1048,31 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
     config.expression.text === defineConfig &&
     config.arguments.length === 1
   ) {
-    config = config.arguments[0];
+    config = unwrap(config.arguments[0]);
   }
   if (!config || !ts.isObjectLiteralExpression(config)) {
     return [];
   }
-  const parents = config.properties.find(
-    (property) =>
-      ts.isPropertyAssignment(property) &&
+  // A spread or computed write may replace an earlier literal extends property.
+  const parents = config.properties.findLast((property) => {
+    if (ts.isSpreadAssignment(property) || ts.isComputedPropertyName(property.name)) {
+      return true;
+    }
+    return (
       (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === "extends",
-  );
-  if (
-    !parents ||
-    !ts.isPropertyAssignment(parents) ||
-    !ts.isArrayLiteralExpression(parents.initializer)
-  ) {
+      property.name.text === "extends"
+    );
+  });
+  if (!parents || !ts.isPropertyAssignment(parents) || ts.isComputedPropertyName(parents.name)) {
     return [];
   }
-  return parents.initializer.elements.flatMap((parent) => {
-    const specifier = ts.isIdentifier(parent) ? bindings.get(parent.text) : undefined;
+  const list = unwrap(parents.initializer);
+  if (!list || !ts.isArrayLiteralExpression(list)) {
+    return [];
+  }
+  return list.elements.flatMap((parent) => {
+    const binding = unwrap(parent);
+    const specifier = binding && ts.isIdentifier(binding) ? bindings.get(binding.text) : undefined;
     return specifier ? [specifier] : [];
   });
 }
