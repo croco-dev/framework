@@ -68,13 +68,10 @@ function hasOwnLibraryCollection(directory: string, filename: string): boolean {
 }
 
 function resolveUnmarkedWorkspace(directory: string, filename: string): string {
-  if (hasOwnLibraryCollection(directory, filename)) {
-    return directory;
-  }
   let libraryDirectory: string | undefined;
-  // Recover the conventional libs/<domain>/src layout when only a nested policy is present.
+  // A shared config can sit above the source tree and a nested config can sit inside it.
   for (
-    let ancestor = directory;
+    let ancestor = path.dirname(filename);
     ancestor !== path.dirname(ancestor);
     ancestor = path.dirname(ancestor)
   ) {
@@ -102,7 +99,19 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
   }
 
-  return libraryDirectory ? path.dirname(libraryDirectory) : directory;
+  if (!libraryDirectory) {
+    return directory;
+  }
+
+  const inferredRoot = path.dirname(libraryDirectory);
+  if (
+    isWithinLibraryTree(directory, inferredRoot) ||
+    (isOutsideWorkspace(path.relative(directory, inferredRoot)) &&
+      !hasOwnLibraryCollection(directory, filename))
+  ) {
+    return inferredRoot;
+  }
+  return directory;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {

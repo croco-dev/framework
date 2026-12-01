@@ -230,6 +230,26 @@ it.each([
     true,
     "nested-app",
   ],
+  [
+    "project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-only-policy",
+  ],
+  [
+    "libs/worktrees/project",
+    "outside",
+    "shared-lint-policy.json",
+    "-c=",
+    undefined,
+    false,
+    false,
+    "external-only-policy",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (
@@ -244,7 +264,7 @@ it.each([
   ) => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "croco-library-boundaries-"));
     const workspace = join(directory, checkout);
-    const config = join(workspace, configName);
+    const config = join(layout === "external-only-policy" ? directory : workspace, configName);
     const isNestedApp = layout === "nested-app" || layout === "nested-app-explicit";
     const isPrivatePolicy = layout === "private-policy" || layout === "private-deep-policy";
     const isDirectLayer = layout === "direct-layer" || layout === "direct-layer-policy";
@@ -326,7 +346,9 @@ it.each([
               directory,
               layout === "parent-default" ? ".oxlintrc.json" : "shared-lint-policy.json",
             )
-          : join(workspace, additionalConfig ?? configName);
+          : additionalConfig
+            ? join(workspace, additionalConfig)
+            : config;
       if (additionalConfig) {
         writeFileSync(extraConfig, JSON.stringify({ extends: [config] }));
       }
