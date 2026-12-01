@@ -1020,14 +1020,19 @@ function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: stri
     ) {
       return true;
     }
-    if (!explicitPolicy) {
-      return false;
-    }
     if (!policyDirectories) {
-      const policyFiles = new Set([explicitPolicy]);
+      const defaults = explicitPolicy
+        ? []
+        : CONFIG_FILENAMES.filter((name) => hasRegularWorkspaceEntry(cwd, [name]));
+      const selectedPolicy =
+        explicitPolicy ?? (defaults.length === 1 ? path.join(cwd, defaults[0]) : undefined);
+      const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
       policyDirectories = new Set<string>();
       for (const filename of policyFiles) {
         const parent = path.dirname(filename);
+        if (!hasRegularWorkspaceEntry(parent, [path.basename(filename)])) {
+          continue;
+        }
         policyDirectories.add(parent);
         for (const extended of readPolicyExtends(filename)) {
           if (policyFiles.size >= MAX_INHERITED_POLICIES) {
@@ -1225,12 +1230,18 @@ function resolveDeclaredWorkspace(
       ) {
         return false;
       }
+      const insideLibrary = isInsideEstablishedLibrary(directory, project);
       const isolatedCollection =
         getLibPathParts(project, filename) !== null &&
-        !isInsideEstablishedLibrary(directory, project) &&
+        !insideLibrary &&
         !existsSync(path.join(project, "src"));
       if (workspacePathMembership(directory, project, declaration) === false) {
-        return isolatedCollection || hasOwnPackageLock(project) || usesProjectPolicy(project);
+        const nestedArchive = getLibPathParts(directory, project)?.[1].startsWith("libs/");
+        return (
+          isolatedCollection ||
+          hasOwnPackageLock(project) ||
+          ((!insideLibrary || nestedArchive) && usesProjectPolicy(project))
+        );
       }
       return isolatedCollection && isSeparateSourceProject(project, filename);
     }) ?? directory

@@ -1731,6 +1731,46 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "an explicitly scoped layer policy retains the included library",
+    checkout: ".",
+    source: "libs/orders/service/libs/format/src/index.ts",
+    imported: "../../../../../payments/datasource/src/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/service/package.json",
+      "libs/payments/package.json",
+      "libs/payments/datasource/src/repository.ts",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!**/service/**'\n",
+    policyPackage: "libs/orders/service",
+    policyFilename: "layer-policy.json",
+    disabledNested: true,
+    noDefaultPolicy: true,
+    rootCustomPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "the implicit default Git policy inherits the named archive's policy",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.json",
+    rootDefaultPolicy: true,
+    explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1911,7 +1951,11 @@ it.each([
       const useDefaultPolicy =
         (fixture.defaultPolicy && cwd === dirname(config)) ||
         (fixture.rootDefaultPolicy && index === 0);
-      const selectedConfig = fixture.rootCustomPolicy && index === 0 ? rootConfig : config;
+      const selectedConfig = fixture.explicitRootDefaultPolicy
+        ? join(workspace, ".oxlintrc.json")
+        : fixture.rootCustomPolicy && index === 0
+          ? rootConfig
+          : config;
       const configArgs = useDefaultPolicy ? [] : ["-c", selectedConfig];
       if (fixture.ancestorPolicy || fixture.disabledNested) {
         configArgs.push("--disable-nested-config");
