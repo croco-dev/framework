@@ -1433,11 +1433,13 @@ function isErasedPolicyDeclaration(ts: typeof TypeScript, node: TypeScript.Node)
   return (
     ts.isInterfaceDeclaration(node) ||
     ts.isTypeAliasDeclaration(node) ||
+    (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true) ||
     (ts.isExportDeclaration(node) &&
-      !node.moduleSpecifier &&
-      node.exportClause !== undefined &&
-      ts.isNamedExports(node.exportClause) &&
-      node.exportClause.elements.every((entry) => entry.isTypeOnly)) ||
+      (node.isTypeOnly ||
+        (!node.moduleSpecifier &&
+          node.exportClause !== undefined &&
+          ts.isNamedExports(node.exportClause) &&
+          node.exportClause.elements.every((entry) => entry.isTypeOnly)))) ||
     (ts.canHaveModifiers(node) &&
       Boolean(ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)))
   );
@@ -1453,6 +1455,7 @@ function* policyNodes(
     if (
       runtimeOnly &&
       ((ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) ||
+        ((ts.isImportSpecifier(node) || ts.isExportSpecifier(node)) && node.isTypeOnly) ||
         isErasedPolicyDeclaration(ts, node))
     ) {
       continue;
@@ -1582,10 +1585,16 @@ function readCommonJsPolicyExport(
 ): TypeScript.Expression | undefined {
   const statements = source.statements.filter(
     (statement) =>
-      !ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression),
+      !isErasedPolicyDeclaration(ts, statement) &&
+      !ts.isEmptyStatement(statement) &&
+      (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)),
   );
-  const [statement] = statements;
-  if (statements.length !== 1 || !statement || !ts.isExpressionStatement(statement)) {
+  const statement = statements.pop();
+  if (
+    !statement ||
+    !ts.isExpressionStatement(statement) ||
+    statements.length > MAX_INHERITED_POLICIES
+  ) {
     return undefined;
   }
   const expression = statement.expression;
@@ -1596,12 +1605,36 @@ function readCommonJsPolicyExport(
     return undefined;
   }
   const target = expression.left;
-  return ts.isPropertyAccessExpression(target) &&
-    ts.isIdentifier(target.expression) &&
-    target.expression.text === "module" &&
-    target.name.text === "exports"
-    ? expression.right
-    : undefined;
+  if (
+    !ts.isPropertyAccessExpression(target) ||
+    !ts.isIdentifier(target.expression) ||
+    target.expression.text !== "module" ||
+    target.name.text !== "exports"
+  ) {
+    return undefined;
+  }
+  // Only the exported constant and the constants it directly aliases may precede the assignment.
+  let value = expression.right;
+  for (const binding of statements.toReversed()) {
+    if (
+      !ts.isIdentifier(value) ||
+      !ts.isVariableStatement(binding) ||
+      !(binding.declarationList.flags & ts.NodeFlags.Const) ||
+      binding.declarationList.declarations.length !== 1
+    ) {
+      return undefined;
+    }
+    const [declaration] = binding.declarationList.declarations;
+    if (
+      !declaration.initializer ||
+      !ts.isIdentifier(declaration.name) ||
+      declaration.name.text !== value.text
+    ) {
+      return undefined;
+    }
+    value = declaration.initializer;
+  }
+  return expression.right;
 }
 
 function requiresPolicyTransform(ts: typeof TypeScript, node: TypeScript.Node): boolean {
@@ -1811,9 +1844,7 @@ function readTypeScriptPolicyParents(
       (statement) =>
         statement === declaration ||
         ts.isEmptyStatement(statement) ||
-        isErasedPolicyDeclaration(ts, statement) ||
-        (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
-        (ts.isExportDeclaration(statement) && statement.isTypeOnly),
+        isErasedPolicyDeclaration(ts, statement),
     );
     return policyImportLineage(complete ? [policy] : [], complete);
   }

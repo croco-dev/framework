@@ -3353,7 +3353,7 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   })),
   {
-    case: "a literal CommonJS preset preserves archive ownership",
+    case: "a CommonJS const export preserves archive ownership",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -3390,27 +3390,27 @@ it.each([
     nestedCwd: ".",
     ruleNames: ["no-cross-domain-import"],
   },
-  ...(["assignment", "alias", "typed assignment", "chained assignment"] as const).map(
-    (importedDefaultPolicy) => ({
-      case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
-      checkout: ".",
-      source: "libs/archive/apps/admin/libs/orders/src/index.ts",
-      imported: "../../../../backoffice/libs/payments/src/index",
-      files: [
-        "libs/archive/package.json",
-        "libs/archive/src/index.ts",
-        "libs/archive/apps/backoffice/libs/payments/src/index.ts",
-      ],
-      enclosingGit: true,
-      policyPackage: "libs/archive",
-      policyFilename: "archive-policy.mts",
-      importedDefaultPolicy,
-      rootDefaultPolicy: true,
-      disabledNested: true,
-      nestedCwd: ".",
-      ruleNames: ["no-cross-domain-import"],
-    }),
-  ),
+  ...(
+    ["assignment", "alias", "typed assignment", "chained assignment", "type re-export"] as const
+  ).map((importedDefaultPolicy) => ({
+    case: `${importedDefaultPolicy} of an imported default keeps archive ownership`,
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    importedDefaultPolicy,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  })),
   {
     case: "a TypeScript local export alias keeps inherited archive scope",
     checkout: ".",
@@ -4337,7 +4337,7 @@ it.each([
     writeFileSync(
       config,
       fixture.commonJsPreset
-        ? `module.exports = ${policy};\n`
+        ? `const policy = ${policy};\nmodule.exports = policy;\n`
         : usesTypeScriptPolicy
           ? `export default ${policy};\n`
           : policy,
@@ -4493,9 +4493,11 @@ it.each([
                             ? "export { inheritedPolicy as default };\n"
                             : fixture.importedDefaultPolicy === "typed assignment"
                               ? "export default inheritedPolicy satisfies typeof inheritedPolicy;\n"
-                              : fixture.importedDefaultPolicy === "chained assignment"
-                                ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
-                                : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+                              : fixture.importedDefaultPolicy === "type re-export"
+                                ? "export type { inheritedPolicy };\nexport default inheritedPolicy;\n"
+                                : fixture.importedDefaultPolicy === "chained assignment"
+                                  ? "const policy = { extends: [inheritedPolicy] };\nconst exported = policy;\nexport default exported;\n"
+                                  : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         const specifier = JSON.stringify(
           fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
         );
