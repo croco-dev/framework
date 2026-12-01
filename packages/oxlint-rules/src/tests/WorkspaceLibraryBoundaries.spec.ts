@@ -73,7 +73,7 @@ it.each([
       "libs/orders/src/service/internal/libs/format/src/datasource/repo.ts",
       "libs/orders/src/service/internal/libs/theme/src/index.ts",
     ],
-    nestedCwd: "libs/orders/src",
+    nestedCwd: "libs/orders/src/service/internal",
     ruleNames: ["no-datasource-import"],
   },
   {
@@ -136,6 +136,34 @@ it.each([
       "tools/libs/standalone/src/index.ts",
     ],
     nestedCwd: "tools",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "library package with a private libs directory beside src",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/libs/helpers.ts",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    nestedCwd: "libs/orders",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "default lint policy in a sibling directory",
+    checkout: "libs/project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    nestedCwd: "../../lint",
+    defaultPolicy: true,
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
@@ -214,7 +242,7 @@ it.each([
 
     const config = fixture.policyPackage
       ? join(workspace, fixture.policyPackage, ".oxlintrc.json")
-      : join(directory, "lint", "policy.json");
+      : join(directory, "lint", fixture.defaultPolicy ? ".oxlintrc.json" : "policy.json");
     mkdirSync(dirname(config), { recursive: true });
     writeFileSync(
       config,
@@ -233,10 +261,12 @@ it.each([
       source,
     ]);
     for (const cwd of [workspace, join(workspace, fixture.nestedCwd)]) {
-      const result = spawnSync(process.execPath, [oxlintPath, "-f", "json", "-c", config, source], {
-        cwd,
-        encoding: "utf8",
-      });
+      const configArgs = fixture.defaultPolicy && cwd === dirname(config) ? [] : ["-c", config];
+      const result = spawnSync(
+        process.execPath,
+        [oxlintPath, "-f", "json", ...configArgs, source],
+        { cwd, encoding: "utf8" },
+      );
       expect(result.error).toBeUndefined();
       expect(result.stderr).toBe("");
       const { diagnostics } = JSON.parse(result.stdout) as {

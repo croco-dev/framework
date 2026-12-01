@@ -138,12 +138,12 @@ function isNamedPackage(directory: string): boolean {
   return typeof name === "string" && name.trim() !== "";
 }
 
-function hasPeerLibrary(collection: string, domain: string): boolean {
+function hasLibraryPackage(collection: string, excludedDomain?: string): boolean {
   try {
     return readdirSync(collection, { withFileTypes: true }).some(
       (entry) =>
         entry.isDirectory() &&
-        entry.name !== domain &&
+        entry.name !== excludedDomain &&
         LIBRARY_LAYOUT_MARKERS.some((source) =>
           existsSync(path.join(collection, entry.name, source)),
         ),
@@ -175,16 +175,21 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
     const [sourceDomain, sourcePath] = source;
     const domainDirectory = path.join(ancestor, sourceDomain);
-    // A checkout can sit under libs while keeping its own top-level source outside its libraries.
-    if (existsSync(path.join(domainDirectory, "libs"))) {
-      continue;
-    }
+    const nestedLibraryDirectory = path.join(domainDirectory, "libs");
     const sourceLayer = sourcePath.split("/", 1)[0];
     const policyPath = getLibPathParts(parent, directory)?.[1];
     let peerLibrary: boolean | undefined;
-    const hasPeer = () => (peerLibrary ??= hasPeerLibrary(ancestor, sourceDomain));
+    const hasPeer = () => (peerLibrary ??= hasLibraryPackage(ancestor, sourceDomain));
     let manifestNamesDomain: boolean | undefined;
     const hasNamedManifest = () => (manifestNamesDomain ??= isNamedPackage(domainDirectory));
+    // A checkout's own collection distinguishes it from a domain under its outer libs path.
+    if (
+      existsSync(nestedLibraryDirectory) &&
+      hasLibraryPackage(nestedLibraryDirectory) &&
+      !(hasNamedManifest() && hasPeer())
+    ) {
+      continue;
+    }
     const namedLayer = DIRECT_LIBRARY_LAYERS.includes(sourceLayer);
     const hasPeerLayer = () =>
       DIRECT_LIBRARY_LAYERS.some(
@@ -245,16 +250,22 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
   if (!libraryDirectory) {
     return path.dirname(filename);
   }
+  if (libraryDirectory === directory && hasOwnLibraryCollection(directory, filename)) {
+    return directory;
+  }
 
   const inferredRoot = path.dirname(libraryDirectory);
   if (
     isWithinLibraryTree(directory, inferredRoot) ||
-    (isOutsideWorkspace(path.relative(directory, inferredRoot)) &&
-      !hasOwnLibraryCollection(directory, filename))
+    isOutsideWorkspace(path.relative(directory, inferredRoot))
   ) {
     return inferredRoot;
   }
   return directory;
+}
+
+function hasDefaultOxlintConfig(directory: string): boolean {
+  return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -277,7 +288,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     if (
       (!disableNestedConfig || !isOutsideWorkspace(path.relative(directory, cwd))) &&
-      CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)))
+      hasDefaultOxlintConfig(directory)
     ) {
       // A config inside a library can change its policy without changing the library boundary.
       if (
@@ -299,7 +310,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
-  const inferenceRoot = configuredRoot ?? (cliConfigPath ? cwd : undefined);
+  const inferenceRoot =
+    configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
   return inferenceRoot ? resolveUnmarkedWorkspace(inferenceRoot, filename) : cwd;
 }
 
