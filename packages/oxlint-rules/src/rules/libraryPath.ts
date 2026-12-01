@@ -708,8 +708,20 @@ function prepareNpmWorkspace(
   // npm's final Glob walk treats leading hash and bang characters as part of the pattern.
   const globOptions = { nocomment: true, nonegate: true, windowsPathsNoEscape: true };
   const includedPaths = inclusions
-    .filter((glob) => !exclusions.some(({ matcher }) => matcher.match(glob)))
-    .map((glob) => compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), globOptions));
+    .filter((pattern) => !exclusions.some(({ matcher }) => matcher.match(pattern)))
+    .map((pattern) => {
+      const glob = compile(pattern.replace(/\\/g, "/").replace(/\/?$/, "/"), globOptions);
+      if (!glob) {
+        return undefined;
+      }
+      // npm orders the discovered directories with its original patterns, including comment handling.
+      const workspaceMatch = new Minimatch(pattern, {
+        partial: true,
+        windowsPathsNoEscape: true,
+        braceExpandMax: glob.options.braceExpandMax,
+      });
+      return { glob, workspaceMatch };
+    });
   const excludedPaths = exclusions.map(({ glob }) => compile(glob, { ...globOptions, dot: true }));
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
@@ -724,7 +736,11 @@ function prepareNpmWorkspace(
     ) {
       return false;
     }
-    return includedPaths.some((matcher) => matcher.match(directoryPath)) || undefined;
+    return (
+      (includedPaths.some(({ glob }) => glob.match(directoryPath)) &&
+        includedPaths.some(({ workspaceMatch }) => workspaceMatch.match(relativePath))) ||
+      undefined
+    );
   };
 }
 
@@ -2340,6 +2356,20 @@ function resolveDeclaredWorkspace(
     }
     return undefined;
   };
+  const hasHostMember = (directory: string, excludedBy: DeclaredWorkspace | undefined): boolean =>
+    applicableWorkspaces.some((host) => {
+      if (
+        host.directory.length >= directory.length ||
+        (excludedBy && host.directory.length > excludedBy.directory.length)
+      ) {
+        return false;
+      }
+      // An exact root exclusion does not exclude actual packages beneath that root.
+      return (
+        isWorkspaceMember(host.directory, sourceDirectory, host.declaration, directory) ||
+        (!excludedBy && isWorkspaceMember(host.directory, directory, host.declaration))
+      );
+    });
   // Resolve host membership first. An independently locked workspace starts a new inner scope.
   const declaredRoots = new Set(declarations.map(({ directory }) => directory));
   let lockedDeclaration: DeclaredWorkspace | undefined;
@@ -2347,21 +2377,7 @@ function resolveDeclaredWorkspace(
     if (!hasOwnPackageLock(workspace.directory)) {
       continue;
     }
-    const excludedBy = findExcludingWorkspace(workspace.directory);
-    const hasHostMember = applicableWorkspaces.some((host) => {
-      if (
-        host.directory.length >= workspace.directory.length ||
-        (excludedBy && host.directory.length > excludedBy.directory.length)
-      ) {
-        return false;
-      }
-      // An exact root exclusion does not exclude actual packages beneath that root.
-      return (
-        isWorkspaceMember(host.directory, sourceDirectory, host.declaration, workspace.directory) ||
-        (!excludedBy && isWorkspaceMember(host.directory, workspace.directory, host.declaration))
-      );
-    });
-    if (hasHostMember) {
+    if (hasHostMember(workspace.directory, findExcludingWorkspace(workspace.directory))) {
       continue;
     }
     lockedDeclaration = workspace;
@@ -2374,11 +2390,14 @@ function resolveDeclaredWorkspace(
         // An installed host still defers to the membership of an unmatched or excluded project.
         return directory !== workspaceChain[0].directory;
       }
+      if (declaredRoots.has(directory) || !hasOwnPackageLock(directory)) {
+        return false;
+      }
+      const excludedBy = findExcludingWorkspace(directory);
       // A lock in a conventional layer does not split an included library.
       return (
-        !declaredRoots.has(directory) &&
-        hasOwnPackageLock(directory) &&
-        findExcludingWorkspace(directory) !== undefined &&
+        excludedBy !== undefined &&
+        !hasHostMember(directory, excludedBy) &&
         !applicableWorkspaces.some(
           (workspace) =>
             workspace.directory.length < directory.length &&
