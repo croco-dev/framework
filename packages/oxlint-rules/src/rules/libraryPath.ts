@@ -1389,6 +1389,36 @@ type PolicyLineage = {
 };
 type PolicyFormat = "json-file" | "module" | "json-module";
 type PolicyModuleMode = PackageModuleType | "syntax";
+type PolicyImport = { specifier: string; json: boolean };
+
+function readStaticPolicyImport(
+  ts: typeof TypeScript,
+  specifier: string,
+  attributes: TypeScript.ImportAttributes | undefined,
+): PolicyImport | undefined {
+  if (
+    !isPolicyPath(specifier) ||
+    !(
+      specifier.startsWith("./") ||
+      specifier.startsWith("../") ||
+      specifier.startsWith("file:") ||
+      path.isAbsolute(specifier)
+    )
+  ) {
+    return undefined;
+  }
+  if (!attributes) {
+    return { specifier, json: false };
+  }
+  const [attribute] = attributes.elements;
+  return attributes.token === ts.SyntaxKind.WithKeyword &&
+    attributes.elements.length === 1 &&
+    attribute?.name.text === "type" &&
+    ts.isStringLiteral(attribute.value) &&
+    attribute.value.text === "json"
+    ? { specifier, json: true }
+    : undefined;
+}
 
 function readCommonJsPolicyExport(
   ts: typeof TypeScript,
@@ -1422,12 +1452,23 @@ function readTypeScriptPolicyParents(
   filename: string,
   contents: string,
   mode: PolicyModuleMode,
+  checkJavaScriptSyntax: boolean,
 ): PolicyLineage | undefined {
   if (contents.length > MAX_TYPESCRIPT_POLICY_CHARACTERS) {
     return undefined;
   }
   // Read direct imported policy objects without evaluating a configuration module.
   const ts = loadTypeScript("typescript") as typeof TypeScript;
+  if (checkJavaScriptSyntax) {
+    const { diagnostics } = ts.transpileModule(contents, {
+      fileName: filename,
+      compilerOptions: { module: ts.ModuleKind.NodeNext, allowJs: true },
+      reportDiagnostics: true,
+    });
+    if (diagnostics?.some(({ category }) => category === ts.DiagnosticCategory.Error)) {
+      return undefined;
+    }
+  }
   const unwrap = (expression: TypeScript.Expression | undefined) => {
     while (
       expression &&
@@ -1453,11 +1494,9 @@ function readTypeScriptPolicyParents(
       ? unwrap(readUnaliasedPolicyConstant(ts, source, value))
       : value;
   };
-  const bindings = new Map<
-    string,
-    { name: TypeScript.Identifier; specifier: string; json: boolean }
-  >();
+  const bindings = new Map<string, PolicyImport & { name: TypeScript.Identifier }>();
   let defineConfig: string | undefined;
+  let delegatedPolicy: PolicyImport | undefined;
   let exportedConfig = mode === "module" ? undefined : readCommonJsPolicyExport(ts, source);
   if (mode === "commonjs" && !exportedConfig) {
     return undefined;
@@ -1478,12 +1517,21 @@ function readTypeScriptPolicyParents(
       );
       defaultExports += entries.length;
       const entry = entries[0];
-      if (
-        !statement.moduleSpecifier &&
-        entry?.propertyName &&
-        ts.isIdentifier(entry.propertyName)
-      ) {
-        exportedConfig = entry.propertyName;
+      if (entry) {
+        const name = entry.propertyName ?? entry.name;
+        if (!statement.moduleSpecifier && ts.isIdentifier(name)) {
+          exportedConfig = name;
+        } else if (
+          name.text === "default" &&
+          statement.moduleSpecifier &&
+          ts.isStringLiteral(statement.moduleSpecifier)
+        ) {
+          delegatedPolicy = readStaticPolicyImport(
+            ts,
+            statement.moduleSpecifier.text,
+            statement.attributes,
+          );
+        }
       }
     } else if (
       ts.canHaveModifiers(statement) &&
@@ -1502,22 +1550,9 @@ function readTypeScriptPolicyParents(
     if (!isPolicyPath(specifier)) {
       return undefined;
     }
-    const isLocal =
-      specifier.startsWith("./") ||
-      specifier.startsWith("../") ||
-      specifier.startsWith("file:") ||
-      path.isAbsolute(specifier);
-    const attributes = statement.attributes?.elements;
-    const jsonAttribute = attributes?.[0];
-    const isJsonImport =
-      statement.attributes?.token === ts.SyntaxKind.WithKeyword &&
-      attributes?.length === 1 &&
-      jsonAttribute?.name.text === "type" &&
-      ts.isStringLiteral(jsonAttribute.value) &&
-      jsonAttribute.value.text === "json";
-    const isPolicyImport = isLocal && (!statement.attributes || isJsonImport);
-    if (isPolicyImport && imported.name) {
-      bindings.set(imported.name.text, { name: imported.name, specifier, json: isJsonImport });
+    const policyImport = readStaticPolicyImport(ts, specifier, statement.attributes);
+    if (policyImport && imported.name) {
+      bindings.set(imported.name.text, { name: imported.name, ...policyImport });
     }
     if (imported.namedBindings && ts.isNamedImports(imported.namedBindings)) {
       for (const binding of imported.namedBindings.elements) {
@@ -1531,14 +1566,19 @@ function readTypeScriptPolicyParents(
           defineConfig = binding.name.text;
         }
         // The lineage reader inspects only the imported module's default export.
-        if (isPolicyImport && (binding.propertyName ?? binding.name).text === "default") {
-          bindings.set(binding.name.text, { name: binding.name, specifier, json: isJsonImport });
+        if (policyImport && (binding.propertyName ?? binding.name).text === "default") {
+          bindings.set(binding.name.text, { name: binding.name, ...policyImport });
         }
       }
     }
   }
   if (defaultExports !== 1) {
     return undefined;
+  }
+  if (delegatedPolicy) {
+    return delegatedPolicy.json
+      ? { extends: [], jsonImports: [delegatedPolicy.specifier], complete: true }
+      : { extends: [delegatedPolicy.specifier], complete: true };
   }
   let config = unwrapConstant(exportedConfig);
   if (
@@ -1714,6 +1754,7 @@ function readPolicyLineage(
   policyFile: string,
   format: PolicyFormat,
   mode: PolicyModuleMode | undefined,
+  checkJavaScriptSyntax: boolean,
 ): PolicyLineage | undefined {
   const extension = path.extname(policyFile);
   if ((format === "module" && !mode) || (format === "json-module" && extension !== ".json")) {
@@ -1723,7 +1764,7 @@ function readPolicyLineage(
     policyFile,
     (contents) => {
       if (mode) {
-        return readTypeScriptPolicyParents(filename, contents, mode);
+        return readTypeScriptPolicyParents(filename, contents, mode, checkJavaScriptSyntax);
       }
       const config: unknown = JSON.parse(
         format === "json-module" ? contents : stripJsonComments(contents),
@@ -1745,7 +1786,7 @@ function readPolicyLineage(
       }
       return { extends: parents, complete: true };
     },
-    `policy:${format}:${mode ?? "none"}:${filename}`,
+    `policy:${format}:${mode ?? "none"}:${checkJavaScriptSyntax}:${filename}`,
   );
 }
 
@@ -1821,7 +1862,17 @@ function policyDirectories(
       checkoutBoundary && physicalFile !== activePolicyFile ? filename : physicalFile;
     const mode =
       format === "module" ? getPolicyModuleMode(physicalFile, physicalBoundary) : undefined;
-    const lineage = readPolicyLineage(filename, policyFile, format, mode);
+    const parseFilename = format === "module" ? physicalFile : filename;
+    const checkJavaScriptSyntax = Boolean(
+      checkoutBoundary && format === "module" && /\.[cm]?js$/u.test(physicalFile),
+    );
+    const lineage = readPolicyLineage(
+      parseFilename,
+      policyFile,
+      format,
+      mode,
+      checkJavaScriptSyntax,
+    );
     if (checkoutBoundary && !lineage?.complete) {
       return false;
     }

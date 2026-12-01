@@ -2778,6 +2778,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a direct static default re-export preserves archive ownership",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    reexportsDefaultPolicy: true,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "a TypeScript local export alias keeps inherited archive scope",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -3020,6 +3039,24 @@ it.each([
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/unloadable-policy.cjs",
     incompatibleCommonJsPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "TypeScript-only syntax in a JavaScript preset cannot claim ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/invalid-syntax.cjs",
+    invalidJavaScriptSyntax: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -3627,6 +3664,9 @@ it.each([
       if (fixture.incompatibleCommonJsPolicy) {
         writeFileSync(resolve(workspace, parents[0]), "export default {};\n");
       }
+      if (fixture.invalidJavaScriptSyntax) {
+        writeFileSync(resolve(workspace, parents[0]), "module.exports = {} as object;\n");
+      }
       if (fixture.commonJsPackage) {
         writeFileSync(
           join(workspace, "libs/orders/package.json"),
@@ -3707,9 +3747,14 @@ it.each([
               : fixture.namedDefaultPolicy
                 ? "const config = { extends: [inheritedPolicy] };\nexport { config as default };\n"
                 : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+        const specifier = JSON.stringify(
+          fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport,
+        );
         writeFileSync(
           rootDefaultConfig,
-          `import inheritedPolicy from ${JSON.stringify(fixture.encodedPolicyImport ? encodeURI(policyImport) : policyImport)};\n${rootPolicy}`,
+          fixture.reexportsDefaultPolicy
+            ? `export { default } from ${specifier};\n`
+            : `import inheritedPolicy from ${specifier};\n${rootPolicy}`,
         );
       } else {
         const linkedRoot =
