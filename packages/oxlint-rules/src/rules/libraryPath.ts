@@ -331,7 +331,7 @@ function hasBoundedGlobMatching(glob: string): boolean {
   let ambiguousComponents = 0;
   for (const component of glob.split("/")) {
     // Escaped characters and character classes consume at most one character.
-    const operators = component.replace(/\\.|\[(?:\\.|[^\[\\\]])*\]/gu, "");
+    const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "");
     if (/[+*]\(/u.test(operators)) {
       return false;
     }
