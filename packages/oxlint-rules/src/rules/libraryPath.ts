@@ -960,30 +960,39 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
+function hasOwnPackageLock(directory: string): boolean {
+  return ["package-lock.json", "pnpm-lock.yaml"].some((name) => {
+    try {
+      return lstatSync(path.join(directory, name), { throwIfNoEntry: false })?.isFile() === true;
+    } catch (error) {
+      if (isUnavailableFilesystemEvidence(error)) {
+        return false;
+      }
+      throw error;
+    }
+  });
+}
+
 function getSourceProjectLayout(
   directory: string,
   filename: string,
-): "direct" | "nested" | "application" | undefined {
-  const libraries = path.join(directory, "libs");
-  const hasCollection = existsSync(libraries);
-  const hasApps = existsSync(path.join(directory, "apps"));
-  const inLibraryPath = getLibPathParts(directory, filename) !== null;
-  if ((!hasCollection && !hasApps && !inLibraryPath) || !isNamedPackage(directory)) {
+): "direct" | "nested" | "project" | undefined {
+  if (!isNamedPackage(directory)) {
     return undefined;
   }
-  if (hasApps && hasAppLibraryCollection(directory)) {
-    return "application";
+  if (hasOwnPackageLock(directory) || hasAppLibraryCollection(directory)) {
+    return "project";
   }
-  if (hasCollection && hasLibraryPackage(libraries)) {
+  if (hasLibraryPackage(path.join(directory, "libs"))) {
     return "direct";
   }
-  return inLibraryPath ? "nested" : undefined;
+  return getLibPathParts(directory, filename) ? "nested" : undefined;
 }
 
 function isSeparateSourceProject(
   directory: string,
   filename: string,
-  ownsAppLibraries = false,
+  ownsProjectBoundary = false,
 ): boolean {
   const parent = path.dirname(directory);
   if (path.basename(parent) !== "libs") {
@@ -1004,7 +1013,7 @@ function isSeparateSourceProject(
     return false;
   }
   return (
-    ownsAppLibraries || getLibPathParts(directory, filename) !== null || !enclosingProjectIsNamed
+    ownsProjectBoundary || getLibPathParts(directory, filename) !== null || !enclosingProjectIsNamed
   );
 }
 
@@ -1033,12 +1042,18 @@ function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
   filename: string,
+  configDirectory: string | undefined,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
   }
-  if (library[1] || hasAppLibraryCollection(sourceProject)) {
+  const ownsAppScope =
+    hasAppLibraryCollection(sourceProject) &&
+    (configDirectory === sourceProject ||
+      hasDefaultOxlintConfig(sourceProject) ||
+      (!hasDefaultOxlintConfig(checkoutRoot) && getLibPathParts(sourceProject, filename) !== null));
+  if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
     return sourceProject;
   }
   // An ordinary library can keep its own source beside a private collection.
@@ -1161,18 +1176,18 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (existsSync(path.join(directory, ".git"))) {
       return (
         resolveDeclaredWorkspace(declarations, sourceProjects, filename, directory) ??
-        resolveGitWorkspace(directory, inferredProject, filename)
+        resolveGitWorkspace(directory, inferredProject, filename, configDirectory)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
     if (projectLayout) {
       sourceProjects.push(directory);
-      const ownsAppLibraries = projectLayout === "application";
+      const ownsProjectBoundary = projectLayout === "project";
       if (
-        (ownsAppLibraries ||
+        (ownsProjectBoundary ||
           (!inferredProject &&
             (projectLayout === "direct" || hasOwnLibraryCollection(directory, filename)))) &&
-        isSeparateSourceProject(directory, filename, ownsAppLibraries)
+        isSeparateSourceProject(directory, filename, ownsProjectBoundary)
       ) {
         inferredProject = directory;
       }
@@ -1230,7 +1245,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       !isOutsideWorkspace(path.relative(configuredRoot, sourceProject)) &&
       !isWithinLibraryTree(configuredRoot, sourceProject) &&
       (isNamedPackage(configuredRoot) ||
-        (hasDefaultOxlintConfig(configuredRoot) && !hasDefaultOxlintConfig(sourceProject)) ||
+        ((configuredRoot === configDirectory || hasDefaultOxlintConfig(configuredRoot)) &&
+          !hasDefaultOxlintConfig(sourceProject)) ||
         (disableNestedConfig &&
           configDirectory === configuredRoot &&
           (path.dirname(sourceProject) !== configuredRoot ||

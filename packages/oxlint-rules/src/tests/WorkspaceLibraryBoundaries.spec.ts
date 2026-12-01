@@ -1587,6 +1587,42 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a named app inherits an explicitly selected custom root policy",
+    checkout: "project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../billing/libs/payments/src/datasource/repository",
+    files: ["apps/admin/package.json", "apps/billing/libs/payments/src/datasource/repository.ts"],
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    nestedCwd: "apps/admin",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  ...["project", "libs/project"].map((checkout) => ({
+    case: `otherlibs in a standalone npm archive at ${checkout}`,
+    checkout,
+    source: "otherlibs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: ["package.json", "package-lock.json", "otherlibs/orders/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "otherlibs/orders/src",
+    ruleNames: [],
+  })),
+  {
+    case: "ordinary source in a Git library with a private app collection",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/datasource/repository.ts",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1685,13 +1721,15 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : name === "package.yaml" || name.endsWith("/package.yaml")
-            ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
-            : name === "package.json5"
-              ? "{ name: 'project', }\n"
-              : name.endsWith("/.oxlintrc.json")
-                ? "{}\n"
-                : "export {};\n";
+          : name === "package-lock.json"
+            ? '{"name":"project","lockfileVersion":3,"packages":{"":{"name":"project"}}}\n'
+            : name === "package.yaml" || name.endsWith("/package.yaml")
+              ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
+              : name === "package.json5"
+                ? "{ name: 'project', }\n"
+                : name.endsWith("/.oxlintrc.json")
+                  ? "{}\n"
+                  : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.projectGit) {
