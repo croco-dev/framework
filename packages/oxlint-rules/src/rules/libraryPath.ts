@@ -361,7 +361,7 @@ function hasBoundedGlobMatching(glob: string): boolean {
 function createWorkspacePatternCompiler() {
   let remainingExpansions = MAX_WORKSPACE_EXPANSIONS;
   let remainingCharacters = MAX_WORKSPACE_PATTERN_CHARACTERS;
-  return (pattern: string, options?: MinimatchOptions): Minimatch | undefined => {
+  return (pattern: string, options?: MinimatchOptions) => {
     const allowance = Math.min(
       MAX_PATTERN_EXPANSIONS,
       remainingExpansions,
@@ -371,17 +371,19 @@ function createWorkspacePatternCompiler() {
       return undefined;
     }
     const matcher = new Minimatch(pattern, { ...options, braceExpandMax: allowance + 1 });
-    const characters = matcher.globSet.reduce((total, glob) => total + glob.length, 0);
+    const expansions = matcher.braceExpand();
+    const characters = expansions.reduce((total, glob) => total + glob.length, 0);
     if (
-      matcher.globSet.length > allowance ||
+      expansions.length === 0 ||
+      expansions.length > allowance ||
       characters > remainingCharacters ||
-      !matcher.globSet.every(hasBoundedGlobMatching)
+      !expansions.every(hasBoundedGlobMatching)
     ) {
       return undefined;
     }
-    remainingExpansions -= matcher.globSet.length;
+    remainingExpansions -= expansions.length;
     remainingCharacters -= characters;
-    return matcher;
+    return { matcher, expansions };
   };
 }
 
@@ -439,7 +441,7 @@ function prepareNpmWorkspace(
     const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
     const glob = pattern.slice(prefix).replace(/^\.?\/+/, "");
     if (prefix % 2 === 1) {
-      const matcher = compile(glob);
+      const matcher = compile(glob)?.matcher;
       if (!matcher) {
         return undefined;
       }
@@ -456,11 +458,13 @@ function prepareNpmWorkspace(
   }
   const includedPaths = inclusions
     .filter((glob) => !exclusions.some(({ matcher }) => matcher.match(glob)))
-    .map((glob) =>
-      compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), { windowsPathsNoEscape: true }),
+    .map(
+      (glob) =>
+        compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), { windowsPathsNoEscape: true })
+          ?.matcher,
     );
-  const excludedPaths = exclusions.map(({ glob }) =>
-    compile(glob, { dot: true, windowsPathsNoEscape: true }),
+  const excludedPaths = exclusions.map(
+    ({ glob }) => compile(glob, { dot: true, windowsPathsNoEscape: true })?.matcher,
   );
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
@@ -497,16 +501,27 @@ function preparePnpmWorkspace(
     }
     (negated ? excluded : included).push(path.posix.normalize(body));
   }
-  const includes = normalizePatterns(included);
-  const excludes = normalizePatterns(excluded);
+  const expandGlobs = (globs: string[]) =>
+    normalizePatterns(globs).map((pattern) =>
+      compile(pattern, { nocomment: true, nonegate: true }),
+    );
+  const includes = expandGlobs(included);
+  const excludes = expandGlobs(excluded);
   if (
-    !includes.every((pattern) => compile(pattern)) ||
-    !excludes.every((pattern) => compile(pattern))
+    !includes.every((entry) => entry !== undefined) ||
+    !excludes.every((entry) => entry !== undefined)
   ) {
     return undefined;
   }
-  const includesManifest = picomatch(includes, { regex: false });
-  const excludesManifest = picomatch(excludes, { dot: true, regex: false });
+  // Pass only the alternatives whose matching work was checked.
+  const includesManifest = picomatch(
+    includes.flatMap(({ expansions }) => expansions),
+    { nobrace: true, regex: false },
+  );
+  const excludesManifest = picomatch(
+    excludes.flatMap(({ expansions }) => expansions),
+    { dot: true, nobrace: true, regex: false },
+  );
   return {
     packageManager: "pnpm",
     patterns,
@@ -748,10 +763,7 @@ function resolveUnmarkedWorkspace(
   if (
     !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
-    isOutsideWorkspace(path.relative(directory, inferredRoot)) ||
-    (directory !== inferredRoot &&
-      !isNamedPackage(directory) &&
-      !hasLibraryPackage(path.join(directory, "libs")))
+    isOutsideWorkspace(path.relative(directory, inferredRoot))
   ) {
     return inferredRoot;
   }
@@ -811,7 +823,7 @@ function isInsideEstablishedLibrary(workspaceRoot: string, directory: string): b
     (DIRECT_LIBRARY_LAYERS.includes(layer) &&
       isNamedPackage(path.join(enclosingDomain, layer)) &&
       DIRECT_LIBRARY_LAYERS.some(
-        (peer) => peer !== layer && isNamedPackage(path.join(enclosingDomain, peer)),
+        (peer) => peer !== layer && hasLibraryLayout(path.join(enclosingDomain, peer)),
       ))
   );
 }
@@ -862,8 +874,15 @@ function resolveDeclaredWorkspace(
   const sourceDirectory = path.dirname(filename);
   // The enclosing workspace's actual member takes precedence over private declarations.
   const owner = declarations.findLast(
-    ({ directory, declaration }) =>
-      canClaimSource(directory, filename, enclosingRoot) &&
+    ({ directory, declaration }, index) =>
+      (canClaimSource(directory, filename, enclosingRoot) ||
+        (isNamedPackage(directory) &&
+          declarations
+            .slice(index + 1)
+            .some(
+              ({ directory: outer, declaration: enclosing }) =>
+                workspacePathMembership(outer, directory, enclosing) === false,
+            ))) &&
       isWorkspaceMember(directory, sourceDirectory, declaration),
   );
   if (owner) {
