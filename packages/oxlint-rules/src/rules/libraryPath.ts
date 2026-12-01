@@ -11,7 +11,7 @@ import {
 import path from "node:path";
 import { normalizePatterns } from "@pnpm/workspace.package-patterns";
 import JSON5 from "json5";
-import { Minimatch } from "minimatch";
+import { braceExpand, Minimatch } from "minimatch";
 import picomatch from "picomatch";
 import { CST, Lexer, parseDocument, YAMLParseError } from "yaml";
 import type { MinimatchOptions } from "minimatch";
@@ -338,9 +338,24 @@ function hasBoundedGlobMatching(glob: string): boolean {
     const operators = component.replace(/\\.|\[(?:\\.|[^[\\\]])*\]/gu, "");
     const group = operators.match(/[()]/gu)?.join("");
     if (group) {
-      // A finite glob group stays in one component and cannot repeat.
-      if (hasGroup || group !== "()" || !/[!@?]\(/u.test(operators) || /\)[+?]/u.test(operators)) {
+      if (
+        hasGroup ||
+        group !== "()" ||
+        !/[!@?+*]\(/u.test(operators) ||
+        /\)[+?]/u.test(operators)
+      ) {
         return false;
+      }
+      if (/[+*]\(/u.test(operators)) {
+        // Repetition is unambiguous when each choice starts with a different literal.
+        const repeated = /^[+*]\(([\w.-]+(?:\|[\w.-]+)*)\)$/u.exec(component);
+        if (!repeated) {
+          return false;
+        }
+        const choices = repeated[1].split("|");
+        if (new Set(choices.map((choice) => choice[0])).size !== choices.length) {
+          return false;
+        }
       }
       hasGroup = true;
     }
@@ -358,10 +373,10 @@ function hasBoundedGlobMatching(glob: string): boolean {
   return true;
 }
 
-function createWorkspacePatternCompiler() {
+function createWorkspacePatternBudget() {
   let remainingExpansions = MAX_WORKSPACE_EXPANSIONS;
   let remainingCharacters = MAX_WORKSPACE_PATTERN_CHARACTERS;
-  return (pattern: string, options?: MinimatchOptions) => {
+  return (pattern: string) => {
     const allowance = Math.min(
       MAX_PATTERN_EXPANSIONS,
       remainingExpansions,
@@ -370,8 +385,8 @@ function createWorkspacePatternCompiler() {
     if (allowance === 0) {
       return undefined;
     }
-    const matcher = new Minimatch(pattern, { ...options, braceExpandMax: allowance + 1 });
-    const expansions = matcher.braceExpand();
+    const braceExpandMax = allowance + 1;
+    const expansions = braceExpand(pattern, { braceExpandMax });
     const characters = expansions.reduce((total, glob) => total + glob.length, 0);
     if (
       expansions.length === 0 ||
@@ -383,11 +398,11 @@ function createWorkspacePatternCompiler() {
     }
     remainingExpansions -= expansions.length;
     remainingCharacters -= characters;
-    return { matcher, expansions };
+    return { expansions, braceExpandMax };
   };
 }
 
-type CompileWorkspacePattern = ReturnType<typeof createWorkspacePatternCompiler>;
+type ExpandWorkspacePattern = ReturnType<typeof createWorkspacePatternBudget>;
 
 function prepareWorkspace(
   packageManager: "npm" | "pnpm",
@@ -405,13 +420,13 @@ function prepareWorkspace(
   if (cached !== undefined) {
     return cached ?? undefined;
   }
-  const compile = createWorkspacePatternCompiler();
+  const expand = createWorkspacePatternBudget();
   let declaration: WorkspaceDeclaration | undefined;
   try {
     declaration =
       packageManager === "npm"
-        ? prepareNpmWorkspace(patterns, compile)
-        : preparePnpmWorkspace(patterns, compile);
+        ? prepareNpmWorkspace(patterns, expand)
+        : preparePnpmWorkspace(patterns, expand);
   } catch (error) {
     if (!isInvalidMetadata(error)) {
       throw error;
@@ -427,8 +442,15 @@ function prepareWorkspace(
 
 function prepareNpmWorkspace(
   patterns: readonly string[],
-  compile: CompileWorkspacePattern,
+  expand: ExpandWorkspacePattern,
 ): NpmWorkspaceDeclaration | undefined {
+  const compile = (pattern: string, options?: MinimatchOptions) => {
+    const normalized = options?.windowsPathsNoEscape ? pattern.replace(/\\/g, "/") : pattern;
+    const checked = expand(normalized);
+    return (
+      checked && new Minimatch(pattern, { ...options, braceExpandMax: checked.braceExpandMax })
+    );
+  };
   const exclusionsCount = patterns.filter(
     (pattern) => (pattern.match(/^!+/)?.[0].length ?? 0) % 2 === 1,
   ).length;
@@ -441,7 +463,7 @@ function prepareNpmWorkspace(
     const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
     const glob = pattern.slice(prefix).replace(/^\.?\/+/, "");
     if (prefix % 2 === 1) {
-      const matcher = compile(glob)?.matcher;
+      const matcher = compile(glob);
       if (!matcher) {
         return undefined;
       }
@@ -458,13 +480,11 @@ function prepareNpmWorkspace(
   }
   const includedPaths = inclusions
     .filter((glob) => !exclusions.some(({ matcher }) => matcher.match(glob)))
-    .map(
-      (glob) =>
-        compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), { windowsPathsNoEscape: true })
-          ?.matcher,
+    .map((glob) =>
+      compile(glob.replace(/\\/g, "/").replace(/\/?$/, "/"), { windowsPathsNoEscape: true }),
     );
-  const excludedPaths = exclusions.map(
-    ({ glob }) => compile(glob, { dot: true, windowsPathsNoEscape: true })?.matcher,
+  const excludedPaths = exclusions.map(({ glob }) =>
+    compile(glob, { dot: true, windowsPathsNoEscape: true }),
   );
   if (
     !includedPaths.every((matcher) => matcher !== undefined) ||
@@ -489,7 +509,7 @@ function prepareNpmWorkspace(
 
 function preparePnpmWorkspace(
   patterns: readonly string[],
-  compile: CompileWorkspacePattern,
+  expand: ExpandWorkspacePattern,
 ): WorkspaceDeclaration | undefined {
   const included: string[] = [];
   const excluded: string[] = [];
@@ -503,7 +523,7 @@ function preparePnpmWorkspace(
   }
   const expandGlobs = (globs: string[]) =>
     normalizePatterns(globs).map((pattern) => {
-      const expansions = compile(pattern, { nocomment: true, nonegate: true })?.expansions;
+      const expansions = expand(pattern)?.expansions;
       if (pattern.startsWith("!")) {
         return expansions;
       }
@@ -656,6 +676,7 @@ function resolveUnmarkedWorkspace(
     const [sourceLayer, nestedLayer] = sourcePath.split("/", 2);
     const policyPath = getLibPathParts(parent, directory)?.[1];
     const isConfiguredCollection = hasSourcePolicy && parent === directory;
+    const isConfiguredSourceCollection = hasSourcePolicy && parent === path.join(directory, "src");
     let peerLibrary: boolean | undefined;
     const hasPeer = () =>
       (peerLibrary ??= hasLibraryPackage(ancestor, { excludedDomain: sourceDomain }));
@@ -700,6 +721,7 @@ function resolveUnmarkedWorkspace(
         ));
     if (
       ancestor !== directory &&
+      !isConfiguredSourceCollection &&
       !nestedLayerEvidence &&
       !isLibrarySourcePath(sourcePath) &&
       !directLayer &&
