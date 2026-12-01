@@ -59,8 +59,10 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       }
     }
     if (existsSync(path.join(directory, ".git"))) {
-      // A shared config can live outside the checkout without widening its library paths.
-      return workspaceRoot && !isOutsideWorkspace(path.relative(directory, workspaceRoot))
+      // A config outside the checkout or inside one of its libraries does not set the boundary.
+      return workspaceRoot &&
+        !isOutsideWorkspace(path.relative(directory, workspaceRoot)) &&
+        !isWithinLibraryTree(directory, workspaceRoot)
         ? workspaceRoot
         : directory;
     }

@@ -37,6 +37,7 @@ it.each([
   ],
   ["project", "root", ".oxlintrc.json", undefined, "templates/addon/libs/.oxlintrc.json"],
   ["libs/worktrees/service/project", "inside", ".oxlintrc.json", "-c=", "shared"],
+  ["project", "inside", "templates/addon/libs/.oxlintrc.json", "-c="],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (checkout, invocation, configName, inlineConfig, additionalConfig, disableNestedConfig) => {
