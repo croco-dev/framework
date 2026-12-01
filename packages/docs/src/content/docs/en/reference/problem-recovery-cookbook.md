@@ -11796,7 +11796,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1648:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1651:13` (problem-factory)
 
 <a id="framework-context-container-reset-failed"></a>
 
@@ -12012,7 +12012,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1566:15` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1569:15` (problem-factory)
 
 <a id="framework-context-generated-di-token-identity-conflict"></a>
 
@@ -12030,7 +12030,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:1714:13` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:1717:13` (problem-factory)
 
 <a id="framework-context-on-shutdown-decorator-invalid"></a>
 
@@ -12192,7 +12192,7 @@ Sources:
 
 Sources:
 
-- `packages/framework-context/src/libs/Container.ts:2804:12` (problem-factory)
+- `packages/framework-context/src/libs/Container.ts:2807:12` (problem-factory)
 
 <a id="framework-context-runtime-inspector-invalid-configuration"></a>
 

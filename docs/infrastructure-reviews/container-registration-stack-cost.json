@@ -6,7 +6,7 @@
       "classification": "internal-pure-refactor",
       "reason": "Implicit Container registration retains its original Error and cwd until source diagnostics are requested, then replaces that evidence with the parsed location or removes an unusable entry. Existing source precedence, token identity, scope cleanup and rollback contracts remain unchanged; no public API or runtime support claim changes.",
       "files": {
-        "packages/framework-context/src/libs/Container.ts": "2f90de66e069297a4bca452367d67e025b135323b36af55472b4d0832daf1446"
+        "packages/framework-context/src/libs/Container.ts": "9a016cd20cc9967a32fd8a7a08ff54ac9bbd0568a2e9ace72dbb783242431d49"
       },
       "catalogRuntimes": [],
       "profiles": {

@@ -72,7 +72,7 @@ const logger: ILogger = {
 
 ##### context?
 
-`Record`\<`string`, `unknown`\> \| `Error`
+`Error` \| `Record`\<`string`, `unknown`\>
 
 #### Returns
 
@@ -92,7 +92,7 @@ const logger: ILogger = {
 
 ##### context?
 
-`Record`\<`string`, `unknown`\> \| `Error`
+`Error` \| `Record`\<`string`, `unknown`\>
 
 #### Returns
 

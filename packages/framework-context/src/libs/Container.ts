@@ -1354,9 +1354,12 @@ export class Container {
     error: Error,
     cwd: string,
   ): DependencySourceLocation | undefined {
-    const stack = error.stack?.split("\n").slice(2) ?? [];
+    const stack = error.stack;
+    if (typeof stack !== "string") {
+      return undefined;
+    }
 
-    for (const line of stack) {
+    for (const line of stack.split("\n").slice(2)) {
       const sourceLocation = Container.parseStackSourceLocation(line, cwd);
       if (!sourceLocation) {
         continue;

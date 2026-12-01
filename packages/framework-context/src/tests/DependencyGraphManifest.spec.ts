@@ -485,6 +485,27 @@ describe("Dependency graph manifest", () => {
     }
   });
 
+  it("omits a non-string stack when the formatter changes after registration", () => {
+    class DegradedService {}
+    Container.register(DegradedService, "singleton");
+    const formatter = vi.spyOn(Error, "prepareStackTrace").mockReturnValue([] as unknown as string);
+
+    try {
+      const manifest = Container.createDependencyGraphManifest({ roots: [DegradedService] });
+      expect(getProvider(manifest, "DegradedService")).toMatchObject({
+        tokenId: "constructor:DegradedService",
+      });
+      expect(getProvider(manifest, "DegradedService")).not.toHaveProperty("sourceLocation");
+      expect(formatter).toHaveBeenCalledTimes(1);
+      expect(Container.createDependencyGraphManifest({ roots: [DegradedService] })).toEqual(
+        manifest,
+      );
+      expect(formatter).toHaveBeenCalledTimes(1);
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
   it("restores unread registration evidence on rollback without mixing active scopes", async () => {
     class ScopedService {}
     const firstScope = Container.createScope();
