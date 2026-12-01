@@ -389,11 +389,47 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "an excluded archive with only nested collections",
+    checkout: "libs/archive",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: [
+      "package.json",
+      "apps/backoffice/libs/payments/src/datasource/repository.ts",
+      "../main/package.json",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: true,
+    policyPackage: ".",
+    nestedCwd: "apps/admin",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "adjacent source archives in a directory named libs",
+    checkout: "libs/project",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/payments/src/index.ts",
+      "../other/package.json",
+      "../other/.oxlintrc.json",
+      "../other/libs/example/src/index.ts",
+    ],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "multiple nested collections in a named project without top-level libs",
     checkout: "libs/project",
     source: "apps/admin/libs/orders/src/service/index.ts",
     imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
-    files: ["package.json", "apps/backoffice/libs/payments/src/datasource/repository.ts"],
+    files: [
+      "package.json",
+      "apps/admin/package.json",
+      "apps/backoffice/libs/payments/src/datasource/repository.ts",
+    ],
     policyPackage: ".",
     nestedCwd: "apps/admin",
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
@@ -505,7 +541,9 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : "export {};\n";
+          : name.endsWith("/.oxlintrc.json")
+            ? "{}\n"
+            : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
     }
     if (fixture.workspacePatterns) {

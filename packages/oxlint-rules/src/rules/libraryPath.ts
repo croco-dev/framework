@@ -372,9 +372,18 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
-function hasSourceProjectLayout(directory: string): boolean {
+function hasSourceProjectLayout(
+  directory: string,
+  filename: string,
+  explicitConfigDirectory: string | undefined,
+): boolean {
   const libraries = path.join(directory, "libs");
-  return existsSync(libraries) && isNamedPackage(directory) && hasLibraryPackage(libraries);
+  return (
+    ((existsSync(libraries) && hasLibraryPackage(libraries)) ||
+      ((directory === explicitConfigDirectory || hasDefaultOxlintConfig(directory)) &&
+        hasOwnLibraryCollection(directory, filename))) &&
+    isNamedPackage(directory)
+  );
 }
 
 function isSeparateSourceProject(
@@ -385,16 +394,18 @@ function isSeparateSourceProject(
   if (path.basename(parent) !== "libs") {
     return true;
   }
+  const enclosingProject = path.dirname(parent);
+  const enclosingProjectIsNamed =
+    hasDefaultOxlintConfig(enclosingProject) || isNamedPackage(enclosingProject);
+  const localPolicy = directory === explicitConfigDirectory || hasDefaultOxlintConfig(directory);
+  if (!enclosingProjectIsNamed && localPolicy) {
+    return true;
+  }
   // A named member of an existing collection can have private libraries of its own.
   if (hasLibraryPackage(parent, path.basename(directory))) {
     return false;
   }
-  const enclosingProject = path.dirname(parent);
-  return (
-    directory === explicitConfigDirectory ||
-    hasDefaultOxlintConfig(directory) ||
-    (!hasDefaultOxlintConfig(enclosingProject) && !isNamedPackage(enclosingProject))
-  );
+  return localPolicy || !enclosingProjectIsNamed;
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -423,7 +434,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         ? inferredProject
         : directory;
     }
-    if (hasSourceProjectLayout(directory)) {
+    if (hasSourceProjectLayout(directory, filename, configDirectory)) {
       sourceProjects.push(directory);
       if (!inferredProject && isSeparateSourceProject(directory, configDirectory)) {
         inferredProject = directory;
@@ -433,6 +444,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       hasDefaultOxlintConfig(directory) &&
       (!disableNestedConfig ||
         !isOutsideWorkspace(path.relative(directory, cwd)) ||
+        isNamedPackage(directory) ||
         hasLibraryPackage(path.join(directory, "libs")))
     ) {
       // A config inside a library can change its policy without changing the library boundary.
@@ -446,9 +458,6 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  if (inferredProject) {
-    return inferredProject;
-  }
   const explicitOwnsLibraries =
     configDirectory &&
     discoveredRoot &&
@@ -458,6 +467,17 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
+  if (inferredProject) {
+    if (
+      configuredRoot &&
+      !isOutsideWorkspace(path.relative(configuredRoot, inferredProject)) &&
+      !isWithinLibraryTree(configuredRoot, inferredProject) &&
+      isNamedPackage(configuredRoot)
+    ) {
+      return configuredRoot;
+    }
+    return inferredProject;
+  }
   const inferenceRoot =
     configuredRoot ?? (cliConfigPath || hasDefaultOxlintConfig(cwd) ? cwd : undefined);
   return inferenceRoot
