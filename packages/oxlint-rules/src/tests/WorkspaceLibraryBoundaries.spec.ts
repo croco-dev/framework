@@ -180,6 +180,19 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "equivalent custom policies for a source archive inside Git",
+    checkout: ".",
+    source: "libs/archive/libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["libs/archive/package.json", "libs/archive/libs/payments/src/index.ts"],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.json",
+    rootCustomPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "test code in a single library package",
     checkout: "libs/project",
     source: "libs/orders/test/service/index.ts",
@@ -539,6 +552,36 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a Git workspace's only declared package pattern is outside the library collection",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/libs/helper/src/index.ts",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+    ],
+    projectGit: true,
+    localWorkspace: "packages:\n  - packages/*\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an independent app workspace in a Git checkout below an outer libs",
+    checkout: "libs/project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../../libs/payments/src/datasource/repository",
+    files: ["apps/admin/libs/orders/package.json", "libs/payments/src/datasource/repository.ts"],
+    projectGit: true,
+    nestedWorkspace: "packages:\n  - libs/*\n",
+    nestedWorkspaceRoot: "apps/admin",
+    policyPackage: ".",
+    nestedCwd: "apps/admin",
+    ruleNames: [],
+  },
+  {
     case: "ordinary source in an unnamed declared source export",
     checkout: "libs/archive",
     source: "src/service/index.ts",
@@ -863,6 +906,9 @@ it.each([
                 ? "{}\n"
                 : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
+    }
+    if (fixture.projectGit) {
+      mkdirSync(join(workspace, ".git"));
     }
     if (fixture.nestedWorkspace) {
       const nestedRoot = fixture.nestedWorkspaceRoot

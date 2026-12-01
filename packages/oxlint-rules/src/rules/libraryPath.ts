@@ -267,6 +267,24 @@ function npmWorkspacePathMembership(
   return included;
 }
 
+function workspacePathMembership(
+  root: string,
+  directory: string,
+  declaration: WorkspaceDeclaration,
+): boolean | undefined {
+  const relative = path.relative(root, directory).replace(/\\/g, "/");
+  if (declaration.packageManager === "npm") {
+    return npmWorkspacePathMembership(declaration.patterns, relative);
+  }
+  if (declaration.excludesManifest(`${relative}/package.json`)) {
+    return false;
+  }
+  return (
+    isWorkspaceProjectDir({ workspaceDir: root, dir: directory, patterns: declaration.patterns }) ||
+    undefined
+  );
+}
+
 function isWorkspaceMember(
   root: string,
   project: string,
@@ -278,28 +296,9 @@ function isWorkspaceMember(
     if (!readPackageManifest(directory, manifestNames)) {
       continue;
     }
-    const relative = path.relative(root, directory).replace(/\\/g, "/");
-    if (declaration.packageManager === "pnpm") {
-      if (declaration.excludesManifest(`${relative}/package.json`)) {
-        return false;
-      }
-      if (
-        isWorkspaceProjectDir({
-          workspaceDir: root,
-          dir: directory,
-          patterns: declaration.patterns,
-        })
-      ) {
-        return true;
-      }
-      continue;
-    }
-    const included = npmWorkspacePathMembership(declaration.patterns, relative);
-    if (included === false) {
-      return false;
-    }
-    if (included) {
-      return true;
+    const included = workspacePathMembership(root, directory, declaration);
+    if (included !== undefined) {
+      return included;
     }
   }
   return false;
@@ -518,7 +517,6 @@ function isSeparateSourceProject(
 function resolveGitWorkspace(
   checkoutRoot: string,
   sourceProject: string | undefined,
-  explicitConfigDirectory: string | undefined,
   filename: string,
 ): string {
   const library = sourceProject && getLibPathParts(checkoutRoot, sourceProject);
@@ -530,12 +528,55 @@ function resolveGitWorkspace(
     const enclosingDomain = path.resolve(sourceProject, ...nestedPath.split("/").map(() => ".."));
     return isNamedPackage(enclosingDomain) ? checkoutRoot : sourceProject;
   }
-  return checkoutRoot === explicitConfigDirectory ||
-    hasDefaultOxlintConfig(checkoutRoot) ||
+  return hasDefaultOxlintConfig(checkoutRoot) ||
     isNamedPackage(checkoutRoot) ||
     getLibPathParts(sourceProject, filename) === null
     ? checkoutRoot
     : sourceProject;
+}
+
+type DeclaredWorkspace = { directory: string; declaration: WorkspaceDeclaration };
+
+function resolveDeclaredWorkspace(
+  declarations: readonly DeclaredWorkspace[],
+  sourceProjects: readonly string[],
+  filename: string,
+  explicitConfigDirectory: string | undefined,
+  gitRoot?: string,
+): string | undefined {
+  const enclosing = declarations.at(-1);
+  if (!enclosing) {
+    return undefined;
+  }
+  const sourceDirectory = path.dirname(filename);
+  // The enclosing workspace's actual member takes precedence over private declarations.
+  const owner = declarations.findLast(({ directory, declaration }) =>
+    isWorkspaceMember(directory, sourceDirectory, declaration),
+  );
+  if (owner) {
+    return owner.directory;
+  }
+
+  const { directory, declaration } = enclosing;
+  const hasMemberPatterns = declaration.patterns.some(
+    (pattern) =>
+      !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
+  );
+  if (gitRoot && gitRoot !== directory && !hasMemberPatterns) {
+    return undefined;
+  }
+
+  return (
+    sourceProjects.findLast(
+      (project) =>
+        project !== directory &&
+        !isOutsideWorkspace(path.relative(directory, project)) &&
+        getLibPathParts(project, filename) !== null &&
+        !isWorkspaceMember(directory, project, declaration) &&
+        (workspacePathMembership(directory, project, declaration) === false ||
+          isSeparateSourceProject(project, explicitConfigDirectory)),
+    ) ?? directory
+  );
 }
 
 export function findWorkspaceRoot(filename: string, cwd: string): string {
@@ -546,9 +587,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       : undefined;
   let discoveredRoot: string | undefined;
   let inferredProject: string | undefined;
-  let deferredWorkspace:
-    | { directory: string; ownsSource: boolean; hasMemberPatterns: boolean }
-    | undefined;
+  const declarations: DeclaredWorkspace[] = [];
   const sourceProjects: string[] = [];
 
   const sourceDirectory = path.dirname(filename);
@@ -557,50 +596,17 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     // A declared workspace retains ownership of its libraries and their private collections.
     const declaration = readWorkspaceDeclaration(directory);
     if (declaration) {
-      if (!isWithinLibraryTree(path.parse(directory).root, directory)) {
-        if (
-          (sourceProjects.length === 0 && !deferredWorkspace) ||
-          isWorkspaceMember(directory, sourceDirectory, declaration)
-        ) {
-          return directory;
-        }
-        return (
-          deferredWorkspace?.directory ??
-          sourceProjects.findLast(
-            (project) => !isWorkspaceMember(directory, project, declaration),
-          ) ??
-          directory
-        );
-      }
-      // Inside an outer libs path, compare declared membership before choosing a root.
-      const ownsSource = isWorkspaceMember(directory, sourceDirectory, declaration);
-      const hasMemberPatterns = declaration.patterns.some(
-        (pattern) =>
-          !pattern.startsWith("!") && path.posix.normalize(pattern.replace(/\/+$/, "")) !== ".",
-      );
-      if (
-        (ownsSource || !deferredWorkspace?.ownsSource) &&
-        (ownsSource ||
-          hasMemberPatterns ||
-          getLibPathParts(directory, filename) ||
-          readPackageManifest(directory))
-      ) {
-        deferredWorkspace = { directory, ownsSource, hasMemberPatterns };
-      }
+      declarations.push({ directory, declaration });
     }
     if (existsSync(path.join(directory, ".git"))) {
-      if (
-        deferredWorkspace &&
-        (deferredWorkspace.ownsSource || deferredWorkspace.hasMemberPatterns) &&
-        getLibPathParts(directory, deferredWorkspace.directory)?.[1] === ""
-      ) {
-        return deferredWorkspace.directory;
-      }
-      return resolveGitWorkspace(
-        directory,
-        deferredWorkspace?.directory ?? inferredProject,
-        configDirectory,
-        filename,
+      return (
+        resolveDeclaredWorkspace(
+          declarations,
+          sourceProjects,
+          filename,
+          configDirectory,
+          directory,
+        ) ?? resolveGitWorkspace(directory, inferredProject, filename)
       );
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
@@ -634,8 +640,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  if (deferredWorkspace) {
-    return deferredWorkspace.directory;
+  const declaredRoot = resolveDeclaredWorkspace(
+    declarations,
+    sourceProjects,
+    filename,
+    configDirectory,
+  );
+  if (declaredRoot) {
+    return declaredRoot;
   }
   const explicitOwnsLibraries =
     configDirectory &&
