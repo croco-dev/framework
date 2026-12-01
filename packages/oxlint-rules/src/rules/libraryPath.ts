@@ -157,6 +157,7 @@ function readWorkspaceMetadata<
     patterns?: readonly string[];
     extends?: readonly string[];
     jsonImports?: readonly string[];
+    localSideEffects?: readonly string[];
     workspace?: boolean;
   } | null,
 >(
@@ -204,14 +205,14 @@ function readWorkspaceMetadata<
       cache.bytes -= cached.bytes;
     }
     // A projected string token can share the decoded file's backing storage.
-    const entries = value?.jsonImports?.length
-      ? [...(value.extends ?? []), ...value.jsonImports]
-      : (value?.patterns ?? value?.extends);
-    const retainedBytes =
-      128 +
-      (entries?.length
-        ? bytes * 2 + entries.reduce((total, entry) => total + 32 + entry.length * 2, 0)
-        : 0);
+    const entries = [value?.patterns, value?.extends, value?.jsonImports, value?.localSideEffects];
+    let projectedBytes = 0;
+    for (const strings of entries) {
+      for (const entry of strings ?? []) {
+        projectedBytes += 32 + entry.length * 2;
+      }
+    }
+    const retainedBytes = 128 + (projectedBytes === 0 ? 0 : bytes * 2 + projectedBytes);
     if (retainedBytes > MAX_CACHED_METADATA_BYTES) {
       return value;
     }
