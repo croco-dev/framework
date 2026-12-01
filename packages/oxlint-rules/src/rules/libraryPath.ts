@@ -282,19 +282,18 @@ function workspacePathDepth(value: string): number {
 function isWorkspacePattern(pattern: unknown): pattern is string {
   return (
     typeof pattern === "string" &&
-    pattern.trim() !== "" &&
     pattern.length <= MAX_WORKSPACE_PATTERN_LENGTH &&
+    pattern.trim() !== "" &&
     workspacePathDepth(pattern) <= MAX_WORKSPACE_PATH_COMPONENTS
   );
 }
 
-function readPackageWorkspacePatterns(directory: string): readonly string[] | undefined {
-  const workspaces = readPackageManifest(directory)?.workspaces;
-  const packages =
-    workspaces && typeof workspaces === "object" && "packages" in workspaces
-      ? workspaces.packages
-      : workspaces;
-  return Array.isArray(packages) && packages.every(isWorkspacePattern) ? packages : undefined;
+function isWorkspacePatternList(patterns: unknown): patterns is string[] {
+  return (
+    Array.isArray(patterns) &&
+    patterns.length <= MAX_WORKSPACE_PATTERNS &&
+    patterns.every(isWorkspacePattern)
+  );
 }
 
 function isNamedPackage(directory: string): boolean {
@@ -316,24 +315,52 @@ type WorkspaceDeclaration =
       membership: (relativePath: string) => boolean | undefined;
     };
 
-function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
-  const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
-  const config = existsSync(pnpmManifest)
-    ? readWorkspaceMetadata(pnpmManifest, parseYamlMetadata)
-    : undefined;
+const npmWorkspaceDeclarations = new WeakMap<object, WorkspaceDeclaration | null>();
+
+function readNpmWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
+  const manifest = readPackageManifest(directory);
+  if (!manifest) {
+    return undefined;
+  }
+  const cached = npmWorkspaceDeclarations.get(manifest);
+  if (cached !== undefined) {
+    return cached ?? undefined;
+  }
+  const { workspaces } = manifest;
+  const packages =
+    workspaces && typeof workspaces === "object" && "packages" in workspaces
+      ? workspaces.packages
+      : workspaces;
+  const declaration =
+    isWorkspacePatternList(packages) && packages.length
+      ? prepareWorkspace("npm", packages)
+      : undefined;
+  npmWorkspaceDeclarations.set(manifest, declaration ?? null);
+  return declaration;
+}
+
+function parsePnpmWorkspaceDeclaration(contents: string): WorkspaceDeclaration | null | undefined {
+  const config = parseYamlMetadata(contents);
   if (config === undefined) {
-    const patterns = readPackageWorkspacePatterns(directory);
-    return patterns?.length ? prepareWorkspace("npm", patterns) : undefined;
+    return undefined;
   }
   if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
-    return undefined;
+    return null;
   }
   const packages = (config as { packages?: unknown } | null)?.packages;
   // pnpm's config defaults to the root package when packages is omitted.
   const patterns = packages === undefined ? [] : packages;
-  return Array.isArray(patterns) && patterns.every(isWorkspacePattern)
-    ? prepareWorkspace("pnpm", patterns)
+  return isWorkspacePatternList(patterns) ? (prepareWorkspace("pnpm", patterns) ?? null) : null;
+}
+
+function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
+  const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
+  const pnpmDeclaration = existsSync(pnpmManifest)
+    ? readWorkspaceMetadata(pnpmManifest, parsePnpmWorkspaceDeclaration)
     : undefined;
+  return pnpmDeclaration === undefined
+    ? readNpmWorkspaceDeclaration(directory)
+    : (pnpmDeclaration ?? undefined);
 }
 
 const workspaceCache = new Map<string, WorkspaceDeclaration | null>();
@@ -1092,13 +1119,14 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   if (declaredRoot) {
     return declaredRoot;
   }
-  const explicitOwnsLibraries =
+  const prefersExplicitPolicy =
     configDirectory &&
-    discoveredRoot &&
-    hasOwnLibraryCollection(configDirectory, filename) &&
-    (disableNestedConfig || !hasOwnLibraryCollection(discoveredRoot, filename));
+    (disableNestedConfig ||
+      (discoveredRoot &&
+        hasOwnLibraryCollection(configDirectory, filename) &&
+        !hasOwnLibraryCollection(discoveredRoot, filename)));
   const configuredRoot =
-    !discoveredRoot || explicitOwnsLibraries
+    !discoveredRoot || prefersExplicitPolicy
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
   const sourceProject = configuredRoot

@@ -1443,6 +1443,21 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "an inactive policy under src cannot override the explicit checkout policy",
+    checkout: "project",
+    source: "src/feature/module/libs/orders/src/service/index.ts",
+    imported: "../../../../../../../apps/billing/libs/payments/src/datasource/repository",
+    files: [
+      "src/feature/.oxlintrc.json",
+      "apps/billing/libs/payments/src/datasource/repository.ts",
+    ],
+    policyPackage: ".",
+    policyFilename: "project-policy.json",
+    disabledNested: true,
+    nestedCwd: "src/feature",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
