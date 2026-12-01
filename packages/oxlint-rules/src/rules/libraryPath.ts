@@ -1182,8 +1182,17 @@ function resolveUnmarkedWorkspace(
   if (!libraryDirectory) {
     return path.dirname(filename);
   }
-  if (libraryDirectory === directory && getLibPathParts(directory, filename)) {
-    return directory;
+  if (libraryDirectory === directory) {
+    const [sourceDomain] = path.relative(directory, filename).split(path.sep, 1);
+    // A checkout named libs can have its own collection beside ordinary source folders.
+    if (
+      getLibPathParts(directory, filename) ||
+      (hasSourcePolicy &&
+        !isNamedPackage(path.join(directory, sourceDomain)) &&
+        hasOwnLibraryCollection(directory, filename))
+    ) {
+      return directory;
+    }
   }
 
   const inferredRoot = path.dirname(libraryDirectory);
