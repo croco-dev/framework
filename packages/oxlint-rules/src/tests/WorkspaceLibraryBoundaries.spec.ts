@@ -33,6 +33,22 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "a peer named libs does not change a configured collection's scope",
+    checkout: "project",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/datasource/repository.ts",
+      "libs/libs/package.json",
+      "libs/libs/src/index.ts",
+    ],
+    policyPackage: "libs",
+    nestedCwd: "libs",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "library root entrypoint",
     checkout: "libs/project",
     source: "libs/orders/index.ts",
@@ -2592,6 +2608,25 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a TypeScript local export alias keeps inherited archive scope",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.mts",
+    namedDefaultPolicy: true,
+    rootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "TypeScript policy imports resolve encoded filenames",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
@@ -2759,6 +2794,25 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/invalid-policy.mts\0",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a TypeScript JSON module cannot inherit path strings",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/.oxlintrc.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/json-preset.json",
+    usesInvalidJsonModule: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -3287,10 +3341,17 @@ it.each([
       const parents = [fixture.inactivePolicyExtends].flat();
       const parent = JSON.stringify(parents[0]);
       const extraParents = fixture.invalidInheritedPolicyEntries ? ", null" : "";
+      const attributes = fixture.usesInvalidJsonModule ? ' with { type: "json" }' : "";
+      if (fixture.usesInvalidJsonModule) {
+        writeFileSync(
+          resolve(workspace, parents[0]),
+          JSON.stringify({ extends: ["./.oxlintrc.json"] }),
+        );
+      }
       writeFileSync(
         rootDefaultConfig,
         usesTypeScriptPolicy
-          ? `import inheritedPolicy from ${parent};\nexport default { extends: [inheritedPolicy${extraParents}] };\n`
+          ? `import inheritedPolicy from ${parent}${attributes};\nexport default { extends: [inheritedPolicy${extraParents}] };\n`
           : fixture.json5Policy
             ? `{ extends: [${parent}] }`
             : JSON.stringify({
@@ -3335,7 +3396,9 @@ it.each([
             ? 'export default { ...{ ["extends"]: [inheritedPolicy] } };\n'
             : fixture.spreadsInheritedPolicies
               ? "const parents = [inheritedPolicy];\nexport default { extends: [...parents], ...{ settings: { inheritedPolicy: true } } };\n"
-              : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
+              : fixture.namedDefaultPolicy
+                ? "const config = { extends: [inheritedPolicy] };\nexport { config as default };\n"
+                : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
         writeFileSync(
           rootDefaultConfig,
           `import inheritedPolicy from ${JSON.stringify(fixture.encodedPolicyImport ? encodeURI(config) : config)};\n${rootPolicy}`,
