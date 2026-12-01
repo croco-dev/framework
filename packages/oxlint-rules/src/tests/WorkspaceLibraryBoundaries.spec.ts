@@ -128,6 +128,23 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "an explicitly selected library policy in a configured Git checkout",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/libs/format/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "custom-policy.json",
+    rootDefaultPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "test code in a single library package",
     checkout: "libs/project",
     source: "libs/orders/test/service/index.ts",
@@ -404,6 +421,16 @@ it.each([
     ruleNames: ["no-cross-domain-import", "no-datasource-import"],
   },
   {
+    case: "an excluded archive named src with nested collections",
+    checkout: "libs/src",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: ["package.json", "apps/backoffice/libs/payments/src/datasource/repository.ts"],
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!libs/src'\n",
+    nestedCwd: "apps/admin",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "source archive under a pnpm workspace with no member patterns",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -594,7 +621,7 @@ it.each([
         },
       }),
     );
-    if (fixture.ancestorPolicy || fixture.disabledNested) {
+    if (fixture.ancestorPolicy || fixture.disabledNested || fixture.rootDefaultPolicy) {
       writeFileSync(join(workspace, ".oxlintrc.json"), JSON.stringify({ extends: [config] }));
     }
 
@@ -602,8 +629,12 @@ it.each([
       `@croco/oxlint-rules(${ruleName})`,
       source,
     ]);
-    for (const cwd of [workspace, join(workspace, fixture.nestedCwd)]) {
-      const configArgs = fixture.defaultPolicy && cwd === dirname(config) ? [] : ["-c", config];
+    const workingDirectories = [workspace, join(workspace, fixture.nestedCwd)];
+    for (const [index, cwd] of workingDirectories.entries()) {
+      const useDefaultPolicy =
+        (fixture.defaultPolicy && cwd === dirname(config)) ||
+        (fixture.rootDefaultPolicy && index === 0);
+      const configArgs = useDefaultPolicy ? [] : ["-c", config];
       if (fixture.ancestorPolicy || fixture.disabledNested) {
         configArgs.push("--disable-nested-config");
       }

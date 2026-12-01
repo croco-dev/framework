@@ -390,11 +390,7 @@ function getSourceProjectLayout(
   if (existsSync(libraries) && hasLibraryPackage(libraries) && isNamedPackage(directory)) {
     return "direct";
   }
-  return getLibPathParts(directory, filename) &&
-    hasOwnLibraryCollection(directory, filename) &&
-    isNamedPackage(directory)
-    ? "nested"
-    : undefined;
+  return getLibPathParts(directory, filename) && isNamedPackage(directory) ? "nested" : undefined;
 }
 
 function isSeparateSourceProject(
@@ -441,9 +437,16 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         : directory;
     }
     if (existsSync(path.join(directory, ".git"))) {
-      return inferredProject && isWithinLibraryTree(directory, inferredProject)
-        ? inferredProject
-        : directory;
+      if (
+        inferredProject &&
+        isWithinLibraryTree(directory, inferredProject) &&
+        directory !== configDirectory &&
+        !hasDefaultOxlintConfig(directory) &&
+        !isNamedPackage(directory)
+      ) {
+        return inferredProject;
+      }
+      return directory;
     }
     const projectLayout = getSourceProjectLayout(directory, filename);
     if (projectLayout) {
@@ -451,8 +454,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       if (
         !inferredProject &&
         (projectLayout === "direct" ||
-          directory === configDirectory ||
-          hasDefaultOxlintConfig(directory)) &&
+          ((directory === configDirectory || hasDefaultOxlintConfig(directory)) &&
+            hasOwnLibraryCollection(directory, filename))) &&
         isSeparateSourceProject(directory, configDirectory)
       ) {
         inferredProject = directory;
