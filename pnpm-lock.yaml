@@ -5485,6 +5485,9 @@ importers:
       '@pnpm/workspace.package-patterns':
         specifier: 1100.0.1
         version: 1100.0.1
+      json5:
+        specifier: 2.2.3
+        version: 2.2.3
       yaml:
         specifier: 2.9.0
         version: 2.9.0

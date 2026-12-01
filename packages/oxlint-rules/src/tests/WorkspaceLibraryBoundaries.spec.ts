@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -444,11 +444,68 @@ it.each([
     checkout: "libs/.archive",
     source: "libs/orders/src/index.ts",
     imported: "../../payments/src/index",
-    files: ["package.json", "libs/payments/src/index.ts"],
+    files: ["package.yaml", "libs/payments/src/index.ts"],
     enclosingPnpmWorkspace: "packages:\n  - libs/.archive\n  - '!libs/**'\n",
     policyPackage: ".",
     nestedCwd: "libs/orders/src",
     noIgnore: true,
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "an excluded source export with a JSON5 manifest",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json5", "libs/payments/src/index.ts"],
+    enclosingPnpmWorkspace: "packages:\n  - libs/*\n  - '!libs/archive'\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "malformed workspace metadata beside a source file",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    enclosingGit: true,
+    nestedWorkspace: "packages: [",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "a workspace marker inside a library without its own collection",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../../../payments/src/datasource/repository",
+    files: ["libs/payments/src/datasource/repository.ts"],
+    enclosingGit: true,
+    nestedWorkspace: "packages: []\n",
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
+    case: "an enclosing workspace marker symlinked outside the source export",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmLink: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "an enclosing workspace declaration with an oversized pattern",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: `packages:\n  - libs/archive\n  - ${"x".repeat(65_536)}\n`,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
     ruleNames: ["no-cross-domain-import"],
   },
   {
@@ -672,6 +729,12 @@ it.each([
     if (fixture.enclosingPnpmWorkspace) {
       writeFileSync(join(directory, "pnpm-workspace.yaml"), fixture.enclosingPnpmWorkspace);
     }
+    if (fixture.enclosingPnpmLink) {
+      const metadata = join(directory, "metadata", "workspace.yaml");
+      mkdirSync(dirname(metadata), { recursive: true });
+      writeFileSync(metadata, "packages:\n  - libs/archive\n");
+      symlinkSync(metadata, join(directory, "pnpm-workspace.yaml"));
+    }
     if (fixture.siblingCheckout) {
       mkdirSync(join(workspace, fixture.siblingCheckout, ".git"), { recursive: true });
     }
@@ -688,12 +751,17 @@ it.each([
               name: name === "package.json" ? "project" : dirname(name).split("/").at(-1),
               private: true,
             })
-          : name.endsWith("/package.yaml")
-            ? `name: ${dirname(name).split("/").at(-1)}\n`
-            : name.endsWith("/.oxlintrc.json")
-              ? "{}\n"
-              : "export {};\n";
+          : name === "package.yaml" || name.endsWith("/package.yaml")
+            ? `name: ${name === "package.yaml" ? "project" : dirname(name).split("/").at(-1)}\n`
+            : name === "package.json5"
+              ? "{ name: 'project', }\n"
+              : name.endsWith("/.oxlintrc.json")
+                ? "{}\n"
+                : "export {};\n";
       writeFileSync(file, name === fixture.source ? imports : contents);
+    }
+    if (fixture.nestedWorkspace) {
+      writeFileSync(join(dirname(source), "pnpm-workspace.yaml"), fixture.nestedWorkspace);
     }
     if (fixture.workspacePatterns) {
       writeFileSync(

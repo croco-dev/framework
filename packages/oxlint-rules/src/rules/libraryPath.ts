@@ -1,9 +1,19 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+} from "node:fs";
 import path from "node:path";
 import {
   createManifestExclusionMatcher,
   isWorkspaceProjectDir,
 } from "@pnpm/workspace.package-patterns";
+import JSON5 from "json5";
 import { parse as parseYaml, YAMLParseError } from "yaml";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
@@ -55,6 +65,11 @@ const LIBRARY_LAYOUT_MARKERS = [
   "index.mjs",
   "index.cjs",
 ];
+const PNPM_PACKAGE_MANIFESTS = ["package.json", "package.json5", "package.yaml"] as const;
+type PackageManifestName = (typeof PNPM_PACKAGE_MANIFESTS)[number];
+const MAX_METADATA_BYTES = 8 * 1024 * 1024;
+const MAX_WORKSPACE_PATTERN_LENGTH = 65_536 - "/package.{json,yaml,json5}".length;
+const METADATA_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 function isOutsideWorkspace(relativePath: string): boolean {
   return (
@@ -100,30 +115,84 @@ function isUnavailableFilesystemEvidence(error: unknown): boolean {
     code === "EPERM" ||
     code === "ENOENT" ||
     code === "ENOTDIR" ||
-    code === "EISDIR"
+    code === "EISDIR" ||
+    code === "ELOOP"
+  );
+}
+
+function readWorkspaceMetadata(filename: string): string | undefined {
+  if (!existsSync(filename)) {
+    return undefined;
+  }
+  let descriptor: number | undefined;
+  try {
+    if (!lstatSync(filename).isFile()) {
+      return undefined;
+    }
+    descriptor = openSync(filename, METADATA_OPEN_FLAGS);
+    const stats = fstatSync(descriptor);
+    if (!stats.isFile() || stats.size > MAX_METADATA_BYTES) {
+      return undefined;
+    }
+    const buffer = Buffer.alloc(stats.size + 1);
+    const length = readSync(descriptor, buffer, 0, buffer.length, 0);
+    return length === stats.size ? buffer.toString("utf8", 0, length) : undefined;
+  } catch (error) {
+    if (isUnavailableFilesystemEvidence(error)) {
+      return undefined;
+    }
+    throw error;
+  } finally {
+    if (descriptor !== undefined) {
+      closeSync(descriptor);
+    }
+  }
+}
+
+function isInvalidMetadata(error: unknown): boolean {
+  return (
+    error instanceof SyntaxError ||
+    error instanceof YAMLParseError ||
+    error instanceof ReferenceError ||
+    error instanceof RangeError
   );
 }
 
 function readPackageManifest(
   directory: string,
+  manifestNames: readonly PackageManifestName[] = PNPM_PACKAGE_MANIFESTS,
 ): { name?: unknown; workspaces?: unknown } | undefined {
-  const manifestPath = path.join(directory, "package.json");
-  if (!existsSync(manifestPath)) {
-    return undefined;
-  }
-  try {
-    return (
-      (JSON.parse(readFileSync(manifestPath, "utf8")) as {
-        name?: unknown;
-        workspaces?: unknown;
-      } | null) ?? undefined
-    );
-  } catch (error) {
-    if (error instanceof SyntaxError || isUnavailableFilesystemEvidence(error)) {
-      return undefined;
+  for (const name of manifestNames) {
+    const contents = readWorkspaceMetadata(path.join(directory, name));
+    if (contents === undefined) {
+      continue;
     }
-    throw error;
+    try {
+      const manifest: unknown =
+        name === "package.json"
+          ? JSON.parse(contents)
+          : name === "package.json5"
+            ? JSON5.parse(contents)
+            : parseYaml(contents, { logLevel: "silent" });
+      return manifest !== null && typeof manifest === "object" && !Array.isArray(manifest)
+        ? manifest
+        : undefined;
+    } catch (error) {
+      if (isInvalidMetadata(error)) {
+        return undefined;
+      }
+      throw error;
+    }
   }
+  return undefined;
+}
+
+function isWorkspacePattern(pattern: unknown): pattern is string {
+  return (
+    typeof pattern === "string" &&
+    pattern.trim() !== "" &&
+    pattern.length <= MAX_WORKSPACE_PATTERN_LENGTH
+  );
 }
 
 function readPackageWorkspacePatterns(directory: string): readonly string[] | undefined {
@@ -132,24 +201,12 @@ function readPackageWorkspacePatterns(directory: string): readonly string[] | un
     workspaces && typeof workspaces === "object" && "packages" in workspaces
       ? workspaces.packages
       : workspaces;
-  return Array.isArray(packages)
-    ? packages.filter(
-        (pattern: unknown): pattern is string =>
-          typeof pattern === "string" && pattern.trim() !== "",
-      )
-    : undefined;
+  return Array.isArray(packages) && packages.every(isWorkspacePattern) ? packages : undefined;
 }
 
 function isNamedPackage(directory: string): boolean {
   const name = readPackageManifest(directory)?.name;
   return typeof name === "string" && name.trim() !== "";
-}
-
-function hasWorkspaceDeclaration(directory: string): boolean {
-  return (
-    existsSync(path.join(directory, "pnpm-workspace.yaml")) ||
-    Boolean(readPackageWorkspacePatterns(directory)?.length)
-  );
 }
 
 type WorkspaceDeclaration =
@@ -158,20 +215,18 @@ type WorkspaceDeclaration =
 
 function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
   const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
-  if (!existsSync(pnpmManifest)) {
+  const contents = readWorkspaceMetadata(pnpmManifest);
+  if (contents === undefined) {
     const patterns = readPackageWorkspacePatterns(directory);
-    return patterns ? { packageManager: "npm", patterns } : undefined;
+    return patterns?.length ? { packageManager: "npm", patterns } : undefined;
   }
   try {
-    const config = parseYaml(readFileSync(pnpmManifest, "utf8")) as { packages?: unknown } | null;
+    const config = parseYaml(contents, { logLevel: "silent" }) as { packages?: unknown } | null;
     if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
       return undefined;
     }
     const patterns = config?.packages === undefined ? [] : config.packages;
-    if (
-      !Array.isArray(patterns) ||
-      !patterns.every((pattern: unknown) => typeof pattern === "string")
-    ) {
+    if (!Array.isArray(patterns) || !patterns.every(isWorkspacePattern)) {
       return undefined;
     }
     return {
@@ -180,11 +235,7 @@ function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | und
       excludesManifest: createManifestExclusionMatcher(patterns),
     };
   } catch (error) {
-    if (
-      error instanceof YAMLParseError ||
-      error instanceof ReferenceError ||
-      isUnavailableFilesystemEvidence(error)
-    ) {
+    if (isInvalidMetadata(error)) {
       return undefined;
     }
     throw error;
@@ -216,12 +267,10 @@ function isWorkspaceMember(
   project: string,
   declaration: WorkspaceDeclaration,
 ): boolean {
-  const manifestNames =
-    declaration.packageManager === "pnpm"
-      ? ["package.json", "package.json5", "package.yaml"]
-      : ["package.json"];
+  const manifestNames: readonly PackageManifestName[] =
+    declaration.packageManager === "pnpm" ? PNPM_PACKAGE_MANIFESTS : ["package.json"];
   for (let directory = project; directory !== root; directory = path.dirname(directory)) {
-    if (!manifestNames.some((name) => existsSync(path.join(directory, name)))) {
+    if (!readPackageManifest(directory, manifestNames)) {
       continue;
     }
     const relative = path.relative(root, directory).replace(/\\/g, "/");
@@ -252,7 +301,9 @@ function isWorkspaceMember(
 }
 
 function hasWorkspaceMarker(directory: string): boolean {
-  return existsSync(path.join(directory, ".git")) || hasWorkspaceDeclaration(directory);
+  return (
+    existsSync(path.join(directory, ".git")) || readWorkspaceDeclaration(directory) !== undefined
+  );
 }
 
 function hasLibraryLayout(directory: string): boolean {
@@ -490,9 +541,17 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     // A declared workspace retains ownership of its libraries and their private collections.
-    if (hasWorkspaceDeclaration(directory)) {
-      const declaration = sourceProjects.length ? readWorkspaceDeclaration(directory) : undefined;
-      if (!declaration || isWorkspaceMember(directory, path.dirname(filename), declaration)) {
+    const declaration = readWorkspaceDeclaration(directory);
+    if (
+      declaration &&
+      (!isWithinLibraryTree(path.parse(directory).root, directory) ||
+        getLibPathParts(directory, filename) !== null ||
+        hasLibraryPackage(path.join(directory, "libs")))
+    ) {
+      if (
+        sourceProjects.length === 0 ||
+        isWorkspaceMember(directory, path.dirname(filename), declaration)
+      ) {
         return directory;
       }
       return (
