@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { parse as parseYaml, YAMLParseError } from "yaml";
 
 function readOxlintConfigPath(args: readonly string[]): string | undefined {
   for (const [index, argument] of args.entries()) {
@@ -121,16 +122,18 @@ function readPackageManifest(
   }
 }
 
-function declaresPackageWorkspaces(directory: string): boolean {
+function readPackageWorkspacePatterns(directory: string): readonly string[] | undefined {
   const workspaces = readPackageManifest(directory)?.workspaces;
   const packages =
     workspaces && typeof workspaces === "object" && "packages" in workspaces
       ? workspaces.packages
       : workspaces;
-  return (
-    Array.isArray(packages) &&
-    packages.some((pattern: unknown) => typeof pattern === "string" && pattern.trim() !== "")
-  );
+  return Array.isArray(packages)
+    ? packages.filter(
+        (pattern: unknown): pattern is string =>
+          typeof pattern === "string" && pattern.trim() !== "",
+      )
+    : undefined;
 }
 
 function isNamedPackage(directory: string): boolean {
@@ -140,8 +143,75 @@ function isNamedPackage(directory: string): boolean {
 
 function hasWorkspaceDeclaration(directory: string): boolean {
   return (
-    existsSync(path.join(directory, "pnpm-workspace.yaml")) || declaresPackageWorkspaces(directory)
+    existsSync(path.join(directory, "pnpm-workspace.yaml")) ||
+    Boolean(readPackageWorkspacePatterns(directory)?.length)
   );
+}
+
+type WorkspaceDeclaration = {
+  packageManager: "npm" | "pnpm";
+  patterns: readonly string[];
+};
+
+function readWorkspaceDeclaration(directory: string): WorkspaceDeclaration | undefined {
+  const pnpmManifest = path.join(directory, "pnpm-workspace.yaml");
+  if (!existsSync(pnpmManifest)) {
+    const patterns = readPackageWorkspacePatterns(directory);
+    return patterns ? { packageManager: "npm", patterns } : undefined;
+  }
+  try {
+    const config = parseYaml(readFileSync(pnpmManifest, "utf8")) as { packages?: unknown } | null;
+    return Array.isArray(config?.packages) &&
+      config.packages.every((pattern: unknown) => typeof pattern === "string")
+      ? { packageManager: "pnpm", patterns: config.packages }
+      : undefined;
+  } catch (error) {
+    if (
+      error instanceof YAMLParseError ||
+      error instanceof ReferenceError ||
+      isUnavailableFilesystemEvidence(error)
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function workspaceIncludesPath(declaration: WorkspaceDeclaration, relativePath: string): boolean {
+  let included = false;
+  for (const pattern of declaration.patterns) {
+    const prefix = pattern.match(/^!+/)?.[0].length ?? 0;
+    const glob = path.posix.normalize(
+      pattern
+        .slice(prefix)
+        .replace(/\\/g, "/")
+        .replace(/^\.?\/+|\/+$/g, ""),
+    );
+    if (path.posix.matchesGlob(relativePath, glob)) {
+      included = prefix % 2 === 0;
+      if (!included && declaration.packageManager === "pnpm") {
+        return false;
+      }
+    }
+  }
+  return included;
+}
+
+function isWorkspaceMember(
+  root: string,
+  project: string,
+  declaration: WorkspaceDeclaration,
+): boolean {
+  for (let directory = project; directory !== root; directory = path.dirname(directory)) {
+    const relative = path.relative(root, directory).replace(/\\/g, "/");
+    if (
+      workspaceIncludesPath(declaration, relative) &&
+      existsSync(path.join(directory, "package.json"))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function hasWorkspaceMarker(directory: string): boolean {
@@ -289,7 +359,9 @@ function resolveUnmarkedWorkspace(
     !hasSourcePolicy ||
     isWithinLibraryTree(directory, inferredRoot) ||
     isOutsideWorkspace(path.relative(directory, inferredRoot)) ||
-    (directory !== inferredRoot && !hasLibraryPackage(path.join(directory, "libs")))
+    (directory !== inferredRoot &&
+      !isNamedPackage(directory) &&
+      !hasLibraryPackage(path.join(directory, "libs")))
   ) {
     return inferredRoot;
   }
@@ -300,14 +372,15 @@ function hasDefaultOxlintConfig(directory: string): boolean {
   return CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)));
 }
 
+function hasSourceProjectLayout(directory: string): boolean {
+  const libraries = path.join(directory, "libs");
+  return existsSync(libraries) && isNamedPackage(directory) && hasLibraryPackage(libraries);
+}
+
 function isSeparateSourceProject(
   directory: string,
   explicitConfigDirectory: string | undefined,
 ): boolean {
-  const libraries = path.join(directory, "libs");
-  if (!existsSync(libraries) || !isNamedPackage(directory) || !hasLibraryPackage(libraries)) {
-    return false;
-  }
   const parent = path.dirname(directory);
   if (path.basename(parent) !== "libs") {
     return true;
@@ -331,21 +404,30 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       ? explicitConfigDirectory
       : undefined;
   let discoveredRoot: string | undefined;
-  let sourceProject: string | undefined;
+  let inferredProject: string | undefined;
+  const sourceProjects: string[] = [];
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
     // A declared workspace retains ownership of its libraries and their private collections.
     if (hasWorkspaceDeclaration(directory)) {
-      return directory;
-    }
-    if (existsSync(path.join(directory, ".git"))) {
-      return sourceProject && isWithinLibraryTree(directory, sourceProject)
-        ? sourceProject
+      const declaration = sourceProjects.length ? readWorkspaceDeclaration(directory) : undefined;
+      return declaration
+        ? (sourceProjects.findLast(
+            (project) => !isWorkspaceMember(directory, project, declaration),
+          ) ?? directory)
         : directory;
     }
-    if (!sourceProject && isSeparateSourceProject(directory, configDirectory)) {
-      sourceProject = directory;
+    if (existsSync(path.join(directory, ".git"))) {
+      return inferredProject && isWithinLibraryTree(directory, inferredProject)
+        ? inferredProject
+        : directory;
+    }
+    if (hasSourceProjectLayout(directory)) {
+      sourceProjects.push(directory);
+      if (!inferredProject && isSeparateSourceProject(directory, configDirectory)) {
+        inferredProject = directory;
+      }
     }
     if (
       hasDefaultOxlintConfig(directory) &&
@@ -364,8 +446,8 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     }
     directory = path.dirname(directory);
   }
-  if (sourceProject) {
-    return sourceProject;
+  if (inferredProject) {
+    return inferredProject;
   }
   const explicitOwnsLibraries =
     configDirectory &&

@@ -353,6 +353,52 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
+    case: "a source archive outside the enclosing npm workspace membership",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+      "../../packages/main/package.json",
+    ],
+    enclosingGit: true,
+    enclosingWorkspaces: ["packages/*"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a source archive explicitly excluded from an enclosing pnpm workspace",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: [
+      "package.json",
+      "libs/orders/package.json",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+      "../main/package.json",
+    ],
+    enclosingGit: true,
+    enclosingPnpmWorkspace: true,
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "multiple nested collections in a named project without top-level libs",
+    checkout: "libs/project",
+    source: "apps/admin/libs/orders/src/service/index.ts",
+    imported: "../../../../../backoffice/libs/payments/src/datasource/repository",
+    files: ["package.json", "apps/backoffice/libs/payments/src/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "apps/admin",
+    ruleNames: ["no-cross-domain-import", "no-datasource-import"],
+  },
+  {
     case: "ordinary app source below an outer src and domain directory",
     checkout: "libs/archives/src/domain/project",
     source: "apps/api/src/service/index.ts",
@@ -430,6 +476,18 @@ it.each([
     const source = join(workspace, fixture.source);
     if (fixture.enclosingGit) {
       mkdirSync(join(directory, ".git"));
+    }
+    if (fixture.enclosingWorkspaces) {
+      writeFileSync(
+        join(directory, "package.json"),
+        JSON.stringify({ private: true, workspaces: fixture.enclosingWorkspaces }),
+      );
+    }
+    if (fixture.enclosingPnpmWorkspace) {
+      writeFileSync(
+        join(directory, "pnpm-workspace.yaml"),
+        "packages:\n  - '!libs/archive'\n  - libs/*\n",
+      );
     }
     if (fixture.siblingCheckout) {
       mkdirSync(join(workspace, fixture.siblingCheckout, ".git"), { recursive: true });
