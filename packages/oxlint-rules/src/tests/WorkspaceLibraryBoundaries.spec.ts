@@ -200,6 +200,26 @@ it.each([
     false,
     "private-deep-policy",
   ],
+  [
+    "project",
+    "root",
+    "templates/addon/libs/orders/.oxlintrc.json",
+    undefined,
+    undefined,
+    false,
+    false,
+    "direct-layer",
+  ],
+  [
+    "project",
+    "root",
+    ".oxlintrc.json",
+    undefined,
+    "apps/admin/.oxlintrc.json",
+    false,
+    true,
+    "nested-app",
+  ],
 ] as const)(
   "checks %s from %s with %s (case %#)",
   (

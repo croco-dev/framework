@@ -83,7 +83,11 @@ function resolveUnmarkedWorkspace(directory: string, filename: string): string {
     }
 
     const parent = path.dirname(ancestor);
-    if (ancestor !== directory && !isLibrarySourcePath(getLibPathParts(parent, filename)?.[1])) {
+    const sourcePath = getLibPathParts(parent, filename)?.[1];
+    const directLayer =
+      path.dirname(directory) === ancestor &&
+      /^(?:domain|service|application|datasource|ui)\//.test(sourcePath ?? "");
+    if (ancestor !== directory && !isLibrarySourcePath(sourcePath) && !directLayer) {
       continue;
     }
     const nestedCollection = libraryDirectory && getLibPathParts(parent, libraryDirectory)?.[1];
@@ -105,10 +109,16 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
       ? explicitConfigDirectory
       : undefined;
   let discoveredRoot: string | undefined;
-  let projectRoot: string | undefined;
 
   let directory = path.dirname(filename);
   while (directory !== path.dirname(directory)) {
+    // A checkout or workspace marker defines ownership independently of the active lint policy.
+    if (
+      existsSync(path.join(directory, ".git")) ||
+      existsSync(path.join(directory, "pnpm-workspace.yaml"))
+    ) {
+      return directory;
+    }
     if (
       (!disableNestedConfig || !isOutsideWorkspace(path.relative(directory, cwd))) &&
       CONFIG_FILENAMES.some((name) => existsSync(path.join(directory, name)))
@@ -122,22 +132,7 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
         discoveredRoot = directory;
       }
     }
-    if (
-      existsSync(path.join(directory, ".git")) ||
-      existsSync(path.join(directory, "pnpm-workspace.yaml"))
-    ) {
-      projectRoot = directory;
-      break;
-    }
     directory = path.dirname(directory);
-  }
-  // An explicit config inside the checkout disables automatic nested config discovery.
-  if (
-    projectRoot &&
-    configDirectory &&
-    !isOutsideWorkspace(path.relative(projectRoot, configDirectory))
-  ) {
-    return constrainWorkspaceRoot(projectRoot, configDirectory);
   }
   const explicitOwnsLibraries =
     configDirectory &&
@@ -148,9 +143,6 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     !discoveredRoot || explicitOwnsLibraries
       ? configDirectory
       : constrainWorkspaceRoot(discoveredRoot, configDirectory);
-  if (projectRoot) {
-    return constrainWorkspaceRoot(projectRoot, configuredRoot);
-  }
   return configuredRoot ? resolveUnmarkedWorkspace(configuredRoot, filename) : cwd;
 }
 
