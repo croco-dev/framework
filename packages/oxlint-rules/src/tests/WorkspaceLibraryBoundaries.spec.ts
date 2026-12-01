@@ -2199,6 +2199,17 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "local otherlibs under a configured service layer retains datasource restrictions",
+    checkout: "project",
+    source: "libs/orders/src/service/otherlibs/index.ts",
+    imported: "./datasource/repository",
+    files: ["libs/orders/src/service/otherlibs/datasource/repository.ts"],
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src/service/otherlibs",
+    diagnosticLine: 1,
+    ruleNames: ["no-datasource-import"],
+  },
+  {
     case: "a pnpm workspace glob cannot hide separators in a character class",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -2501,6 +2512,26 @@ it.each([
     explicitRootDefaultPolicy: true,
     disabledNested: true,
     nestedCwd: ".",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
+    case: "a linked default Git policy inherits the named archive policy",
+    checkout: ".",
+    source: "libs/archive/apps/admin/libs/orders/src/index.ts",
+    imported: "../../../../backoffice/libs/payments/src/index",
+    files: [
+      "libs/archive/package.json",
+      "libs/archive/src/index.ts",
+      "libs/archive/apps/backoffice/libs/payments/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/archive",
+    policyFilename: "archive-policy.json",
+    rootDefaultPolicy: "linked",
+    explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    nestedCwd: ".",
+    diagnosticLine: 1,
     ruleNames: ["no-cross-domain-import"],
   },
   {
@@ -3194,12 +3225,19 @@ it.each([
           `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,
         );
       } else {
+        const linkedRoot =
+          fixture.rootDefaultPolicy === "linked"
+            ? join(workspace, "inherited-root-policy.json")
+            : undefined;
         writeFileSync(
-          rootDefaultConfig,
+          linkedRoot ?? rootDefaultConfig,
           fixture.rootOwnPolicy
             ? policy
             : `// Inherit the source policy.\n${JSON.stringify({ extends: [config] })}`,
         );
+        if (linkedRoot) {
+          symlinkSync(linkedRoot, rootDefaultConfig, "file");
+        }
       }
     }
     const rootConfig = join(

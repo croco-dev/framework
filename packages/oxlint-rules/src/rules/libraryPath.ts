@@ -1056,10 +1056,11 @@ function resolveUnmarkedWorkspace(
       const inLibraryLayer =
         otherLibsIndex > layerIndex &&
         DIRECT_LIBRARY_LAYERS.includes(layer) &&
-        hasSiblingLibraryLayer(
-          path.join(domainDirectory, ...sourceSegments.slice(0, layerIndex)),
-          layer,
-        );
+        (isConfiguredCollection ||
+          hasSiblingLibraryLayer(
+            path.join(domainDirectory, ...sourceSegments.slice(0, layerIndex)),
+            layer,
+          ));
       if (
         !inLibraryLayer &&
         (hasPeer() === false ||
@@ -1467,14 +1468,19 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
   });
 }
 
-function readPolicyExtends(filename: string): readonly string[] | undefined {
+function isTypeScriptPolicyFile(filename: string): boolean {
   const extension = path.extname(filename);
-  const isTypeScript = extension === ".ts" || extension === ".mts" || extension === ".cts";
+  return extension === ".ts" || extension === ".mts" || extension === ".cts";
+}
+
+function readPolicyExtends(filename: string, policyFile: string): readonly string[] | undefined {
+  const isTypeScript = isTypeScriptPolicyFile(filename);
+  const extension = path.extname(filename);
   if (!isTypeScript && extension !== ".json" && extension !== ".jsonc") {
     return undefined;
   }
   const policy = readWorkspaceMetadata(
-    filename,
+    policyFile,
     (contents) => {
       if (isTypeScript) {
         const parents = readTypeScriptPolicyParents(filename, contents);
@@ -1499,8 +1505,11 @@ function readPolicyExtends(filename: string): readonly string[] | undefined {
   return policy?.extends;
 }
 
-function defaultPolicyFile(directory: string): string | undefined {
-  const configs = CONFIG_FILENAMES.filter((name) => hasRegularWorkspaceEntry(directory, [name]));
+function defaultPolicyFile(directory: string, selected = false): string | undefined {
+  const readStats = selected ? statSync : lstatSync;
+  const configs = CONFIG_FILENAMES.filter((name) =>
+    hasRegularWorkspaceEntry(directory, [name], readStats),
+  );
   return configs.length === 1 ? path.join(directory, configs[0]) : undefined;
 }
 
@@ -1533,21 +1542,30 @@ function policyDirectories(
       }
     }
     const parent = path.dirname(filename);
-    const extendedPolicies = readPolicyExtends(filename);
+    // Resolve links only on the selected policy's lineage. Inactive metadata keeps no-follow reads.
+    const policyFile =
+      checkoutBoundary || hasRegularWorkspaceEntry(parent, [path.basename(filename)])
+        ? filename
+        : resolvePhysicalPath(filename);
+    if (!policyFile) {
+      continue;
+    }
+    const extendedPolicies = readPolicyExtends(filename, policyFile);
     if (
       !extendedPolicies &&
       (checkoutBoundary ||
         filename !== selectedPolicy ||
-        !hasRegularWorkspaceEntry(parent, [path.basename(filename)]))
+        !hasRegularWorkspaceEntry(path.dirname(policyFile), [path.basename(policyFile)]))
     ) {
       continue;
     }
     directories.add(parent);
+    const extendsDirectory = isTypeScriptPolicyFile(filename) ? path.dirname(policyFile) : parent;
     for (const extended of extendedPolicies ?? []) {
       if (policyFiles.size >= MAX_INHERITED_POLICIES) {
         break;
       }
-      const inherited = path.resolve(parent, extended);
+      const inherited = path.resolve(extendsDirectory, extended);
       if (!checkoutBoundary || !isOutsideWorkspace(path.relative(checkoutBoundary, inherited))) {
         policyFiles.add(inherited);
       }
@@ -1570,7 +1588,8 @@ function createProjectPolicyLookup(
       return true;
     }
     inheritedDirectories ??= policyDirectories(
-      explicitPolicy ?? (invocationPolicyDirectory && defaultPolicyFile(invocationPolicyDirectory)),
+      explicitPolicy ??
+        (invocationPolicyDirectory && defaultPolicyFile(invocationPolicyDirectory, true)),
     );
     return inheritedDirectories.has(directory);
   };
@@ -1674,7 +1693,9 @@ function resolveGitWorkspace(
       selectedDirectory &&
       (explicitPolicy || disableNestedConfig) &&
       !isWithinLibraryTree(checkoutRoot, selectedDirectory);
-    const checkoutPolicy = usesPolicyOutsideLibrary ? undefined : defaultPolicyFile(checkoutRoot);
+    const checkoutPolicy = usesPolicyOutsideLibrary
+      ? undefined
+      : defaultPolicyFile(checkoutRoot, selectedDirectory === checkoutRoot);
     ownsAppScope = checkoutPolicy
       ? policyDirectories(
           checkoutPolicy,
