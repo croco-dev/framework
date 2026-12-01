@@ -1429,19 +1429,46 @@ function hasLockedLibraryScope(directory: string, filename: string): boolean {
 
 const loadTypeScript = createRequire(import.meta.url);
 
+function isTypeOnlyPolicyNamespace(
+  ts: typeof TypeScript,
+  node: TypeScript.ModuleDeclaration,
+  depth = 0,
+): boolean {
+  const { body } = node;
+  return Boolean(
+    body &&
+    depth < MAX_INHERITED_POLICIES &&
+    (ts.isModuleBlock(body)
+      ? body.statements.every(
+          (statement) =>
+            ts.isInterfaceDeclaration(statement) ||
+            ts.isTypeAliasDeclaration(statement) ||
+            (ts.isModuleDeclaration(statement) &&
+              isTypeOnlyPolicyNamespace(ts, statement, depth + 1)),
+        )
+      : ts.isModuleDeclaration(body) && isTypeOnlyPolicyNamespace(ts, body, depth + 1)),
+  );
+}
+
 function isErasedPolicyDeclaration(ts: typeof TypeScript, node: TypeScript.Node): boolean {
   return (
     ts.isInterfaceDeclaration(node) ||
     ts.isTypeAliasDeclaration(node) ||
     (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true) ||
-    (ts.isExportDeclaration(node) &&
-      (node.isTypeOnly ||
-        (!node.moduleSpecifier &&
-          node.exportClause !== undefined &&
-          ts.isNamedExports(node.exportClause) &&
-          node.exportClause.elements.every((entry) => entry.isTypeOnly)))) ||
+    (ts.isExportDeclaration(node) && node.isTypeOnly) ||
+    (ts.isModuleDeclaration(node) && isTypeOnlyPolicyNamespace(ts, node)) ||
     (ts.canHaveModifiers(node) &&
       Boolean(ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)))
+  );
+}
+
+function isLocalTypeOnlyExport(ts: typeof TypeScript, node: TypeScript.Node): boolean {
+  return (
+    ts.isExportDeclaration(node) &&
+    !node.moduleSpecifier &&
+    node.exportClause !== undefined &&
+    ts.isNamedExports(node.exportClause) &&
+    node.exportClause.elements.every((entry) => entry.isTypeOnly)
   );
 }
 
@@ -1579,6 +1606,22 @@ function readStaticPolicyImport(
   return format ? { specifier, json: format === "json-module" } : undefined;
 }
 
+function unwrapPolicyExpression(
+  ts: typeof TypeScript,
+  expression: TypeScript.Expression,
+): TypeScript.Expression {
+  while (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isTypeAssertionExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) {
+    expression = expression.expression;
+  }
+  return expression;
+}
+
 function readCommonJsPolicyExport(
   ts: typeof TypeScript,
   source: TypeScript.SourceFile,
@@ -1614,7 +1657,7 @@ function readCommonJsPolicyExport(
     return undefined;
   }
   // Only the exported constant and the constants it directly aliases may precede the assignment.
-  let value = expression.right;
+  let value = unwrapPolicyExpression(ts, expression.right);
   for (const binding of statements.toReversed()) {
     if (
       !ts.isIdentifier(value) ||
@@ -1632,21 +1675,14 @@ function readCommonJsPolicyExport(
     ) {
       return undefined;
     }
-    value = declaration.initializer;
+    value = unwrapPolicyExpression(ts, declaration.initializer);
   }
   return expression.right;
 }
 
 function requiresPolicyTransform(ts: typeof TypeScript, node: TypeScript.Node): boolean {
-  if (ts.isModuleBlock(node)) {
-    return node.statements.some(
-      (statement) =>
-        !ts.isModuleDeclaration(statement) &&
-        !ts.isEmptyStatement(statement) &&
-        !isErasedPolicyDeclaration(ts, statement),
-    );
-  }
   return (
+    ts.isModuleDeclaration(node) ||
     ts.isEnumDeclaration(node) ||
     ts.isImportEqualsDeclaration(node) ||
     (ts.isParameter(node) && ts.isParameterPropertyDeclaration(node, node.parent)) ||
@@ -1679,19 +1715,6 @@ function readTypeScriptPolicyParents(
       return undefined;
     }
   }
-  const unwrap = (expression: TypeScript.Expression | undefined) => {
-    while (
-      expression &&
-      (ts.isParenthesizedExpression(expression) ||
-        ts.isAsExpression(expression) ||
-        ts.isSatisfiesExpression(expression) ||
-        ts.isTypeAssertionExpression(expression) ||
-        ts.isNonNullExpression(expression))
-    ) {
-      expression = expression.expression;
-    }
-    return expression;
-  };
   const source = ts.createSourceFile(filename, contents, ts.ScriptTarget.Latest, true);
   for (const node of policyNodes(ts, source)) {
     if (node.flags & ts.NodeFlags.ThisNodeHasError) {
@@ -1706,7 +1729,7 @@ function readTypeScriptPolicyParents(
     }
   }
   const unwrapConstant = (expression: TypeScript.Expression | undefined) => {
-    let value = unwrap(expression);
+    let value = expression && unwrapPolicyExpression(ts, expression);
     for (let depth = 0; value && ts.isIdentifier(value); depth += 1) {
       if (depth >= MAX_INHERITED_POLICIES) {
         return undefined;
@@ -1715,7 +1738,7 @@ function readTypeScriptPolicyParents(
       if (!initializer) {
         break;
       }
-      value = unwrap(initializer);
+      value = unwrapPolicyExpression(ts, initializer);
     }
     return value;
   };
@@ -1844,6 +1867,7 @@ function readTypeScriptPolicyParents(
       (statement) =>
         statement === declaration ||
         ts.isEmptyStatement(statement) ||
+        isLocalTypeOnlyExport(ts, statement) ||
         isErasedPolicyDeclaration(ts, statement),
     );
     return policyImportLineage(complete ? [policy] : [], complete);
@@ -1909,7 +1933,7 @@ function readTypeScriptPolicyParents(
         continue;
       }
       const computed = ts.isComputedPropertyName(property.name);
-      const name = computed ? unwrap(property.name.expression) : property.name;
+      const name = computed ? unwrapPolicyExpression(ts, property.name.expression) : property.name;
       if (!name || (computed && !ts.isStringLiteralLike(name) && !ts.isNumericLiteral(name))) {
         return false;
       }

@@ -3353,7 +3353,7 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   })),
   {
-    case: "a CommonJS const export preserves archive ownership",
+    case: "a parenthesized CommonJS const export preserves archive ownership",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -3372,7 +3372,7 @@ it.each([
     ruleNames: ["no-cross-domain-import"],
   },
   {
-    case: "a local type export preserves a static default re-export",
+    case: "an erased namespace and local type export preserve a static default re-export",
     checkout: ".",
     source: "libs/archive/apps/admin/libs/orders/src/index.ts",
     imported: "../../../../backoffice/libs/payments/src/index",
@@ -3654,6 +3654,24 @@ it.each([
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/unloadable-policy.cjs",
     incompatibleCommonJsPolicy: true,
+    nestedCwd: "libs/orders/src/service",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "a surviving ESM export marker prevents a CommonJS preset from claiming ownership",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "library-policy.mts",
+    inactivePolicyExtends: "./libs/orders/module-marker.cts",
+    commonJsWithModuleMarker: true,
     nestedCwd: "libs/orders/src/service",
     ruleNames: ["no-datasource-import"],
   },
@@ -4337,7 +4355,7 @@ it.each([
     writeFileSync(
       config,
       fixture.commonJsPreset
-        ? `const policy = ${policy};\nmodule.exports = policy;\n`
+        ? `const policy = (${policy});\nconst preset = (policy);\nmodule.exports = (preset);\n`
         : usesTypeScriptPolicy
           ? `export default ${policy};\n`
           : policy,
@@ -4367,6 +4385,12 @@ it.each([
       }
       if (fixture.incompatibleCommonJsPolicy) {
         writeFileSync(resolve(workspace, parents[0]), "export default {};\n");
+      }
+      if (fixture.commonJsWithModuleMarker) {
+        writeFileSync(
+          resolve(workspace, parents[0]),
+          "type Marker = string;\nexport { type Marker };\nmodule.exports = {};\n",
+        );
       }
       if (fixture.invalidJavaScriptSyntax) {
         writeFileSync(resolve(workspace, parents[0]), "module.exports = {} as object;\n");
@@ -4504,7 +4528,7 @@ it.each([
         writeFileSync(
           rootDefaultConfig,
           fixture.reexportsDefaultPolicy
-            ? `declare const policyIdentity: string;\ntype Marker = string;\nexport { type Marker };\nexport { default } from ${specifier};\n`
+            ? `declare const policyIdentity: string;\nnamespace Types.Inner { export type Marker = string; }\ntype Marker = string;\nexport { type Marker };\nexport { default } from ${specifier};\n`
             : `import ${usesNamespace ? "* as " : ""}inheritedPolicy from ${specifier}${fixture.archivePolicy === "empty attributes" ? " with {}" : ""};\n${rootPolicy}`,
         );
       } else {
