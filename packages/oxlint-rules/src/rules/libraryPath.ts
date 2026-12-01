@@ -1015,8 +1015,7 @@ function resolveUnmarkedWorkspace(
       DIRECT_LIBRARY_LAYERS.some(
         (layer) => layer !== sourceLayer && existsSync(path.join(domainDirectory, layer)),
       );
-    const shallowDirectLayer =
-      !isOutsideWorkspace(path.relative(directory, ancestor)) && /^[^/]+\/[^/]+$/.test(sourcePath);
+    const shallowDirectLayer = sourceSegments.length === 2;
     const directLayer =
       namedLayer &&
       (policyPath === "" ||
@@ -1508,8 +1507,7 @@ function resolveGitWorkspace(
   if (hasAppLibraryCollection(sourceProject)) {
     // A library-local config can override rules without changing the checkout's boundary.
     const explicitCheckoutPolicy =
-      explicitPolicy &&
-      (disableNestedConfig || !isWithinLibraryTree(checkoutRoot, path.dirname(explicitPolicy)));
+      explicitPolicy && !isWithinLibraryTree(checkoutRoot, path.dirname(explicitPolicy));
     const checkoutPolicy = explicitCheckoutPolicy ? undefined : defaultPolicyFile(checkoutRoot);
     ownsAppScope = checkoutPolicy
       ? policyDirectories(checkoutPolicy).has(sourceProject)
@@ -1683,12 +1681,18 @@ export function findWorkspaceRoot(filename: string, cwd: string): string {
     if (projectLayout) {
       sourceProjects.push(directory);
       const ownsProjectBoundary = projectLayout === "project";
+      const ownsSelectedCollection =
+        ownsProjectBoundary &&
+        hasOwnPackageLock(directory) &&
+        getLibPathParts(directory, filename) !== null &&
+        usesProjectPolicy(directory);
       if (
         (!inferredProject || !hasOwnPackageLock(inferredProject)) &&
         (ownsProjectBoundary ||
           (!inferredProject &&
             (projectLayout === "direct" || hasOwnLibraryCollection(directory, filename)))) &&
-        isSeparateSourceProject(directory, filename, ownsProjectBoundary)
+        (ownsSelectedCollection ||
+          isSeparateSourceProject(directory, filename, ownsProjectBoundary))
       ) {
         inferredProject = directory;
       }
