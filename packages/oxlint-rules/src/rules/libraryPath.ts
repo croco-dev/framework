@@ -281,7 +281,18 @@ function parseYamlMetadata(contents: string): unknown {
       }
     },
   });
-  return hasMergeKey ? undefined : document.toJS();
+  if (hasMergeKey) {
+    return undefined;
+  }
+  try {
+    return document.toJS();
+  } catch (error) {
+    // Typed YAML collections can fail validation after the AST has been composed.
+    if (error instanceof Error) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 function readPackageManifest(
@@ -1034,7 +1045,8 @@ function readTypeScriptPolicyParents(filename: string, contents: string): string
         ) {
           defineConfig = binding.name.text;
         }
-        if (isLocal) {
+        // The lineage reader inspects only the imported module's default export.
+        if (isLocal && (binding.propertyName ?? binding.name).text === "default") {
           bindings.set(binding.name.text, specifier);
         }
       }
@@ -1108,8 +1120,32 @@ function readPolicyExtends(filename: string): readonly string[] {
   return policy?.extends ?? [];
 }
 
+function defaultPolicyFile(directory: string): string | undefined {
+  const configs = CONFIG_FILENAMES.filter((name) => hasRegularWorkspaceEntry(directory, [name]));
+  return configs.length === 1 ? path.join(directory, configs[0]) : undefined;
+}
+
+function policyDirectories(selectedPolicy: string | undefined): ReadonlySet<string> {
+  const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
+  const directories = new Set<string>();
+  for (const filename of policyFiles) {
+    const parent = path.dirname(filename);
+    if (!hasRegularWorkspaceEntry(parent, [path.basename(filename)])) {
+      continue;
+    }
+    directories.add(parent);
+    for (const extended of readPolicyExtends(filename)) {
+      if (policyFiles.size >= MAX_INHERITED_POLICIES) {
+        break;
+      }
+      policyFiles.add(path.resolve(parent, extended));
+    }
+  }
+  return directories;
+}
+
 function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: string) {
-  let policyDirectories: Set<string> | undefined;
+  let inheritedDirectories: ReadonlySet<string> | undefined;
   return (directory: string): boolean => {
     if (
       (!disableNestedConfig || (!explicitPolicy && cwd === directory)) &&
@@ -1117,29 +1153,8 @@ function createProjectPolicyLookup(explicitPolicy: string | undefined, cwd: stri
     ) {
       return true;
     }
-    if (!policyDirectories) {
-      const defaults = explicitPolicy
-        ? []
-        : CONFIG_FILENAMES.filter((name) => hasRegularWorkspaceEntry(cwd, [name]));
-      const selectedPolicy =
-        explicitPolicy ?? (defaults.length === 1 ? path.join(cwd, defaults[0]) : undefined);
-      const policyFiles = new Set(selectedPolicy ? [selectedPolicy] : []);
-      policyDirectories = new Set<string>();
-      for (const filename of policyFiles) {
-        const parent = path.dirname(filename);
-        if (!hasRegularWorkspaceEntry(parent, [path.basename(filename)])) {
-          continue;
-        }
-        policyDirectories.add(parent);
-        for (const extended of readPolicyExtends(filename)) {
-          if (policyFiles.size >= MAX_INHERITED_POLICIES) {
-            break;
-          }
-          policyFiles.add(path.resolve(parent, extended));
-        }
-      }
-    }
-    return policyDirectories.has(directory);
+    inheritedDirectories ??= policyDirectories(explicitPolicy ?? defaultPolicyFile(cwd));
+    return inheritedDirectories.has(directory);
   };
 }
 
@@ -1225,7 +1240,13 @@ function resolveGitWorkspace(
   if (!sourceProject || !library || isInsideEstablishedLibrary(checkoutRoot, sourceProject)) {
     return checkoutRoot;
   }
-  const ownsAppScope = hasAppLibraryCollection(sourceProject) && usesProjectPolicy(sourceProject);
+  let ownsAppScope = false;
+  if (hasAppLibraryCollection(sourceProject)) {
+    const checkoutPolicy = defaultPolicyFile(checkoutRoot);
+    ownsAppScope = checkoutPolicy
+      ? policyDirectories(checkoutPolicy).has(sourceProject)
+      : usesProjectPolicy(sourceProject);
+  }
   if (library[1] || hasOwnPackageLock(sourceProject) || ownsAppScope) {
     return sourceProject;
   }

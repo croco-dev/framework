@@ -1810,6 +1810,56 @@ it.each([
     ruleNames: ["no-datasource-import"],
   },
   {
+    case: "a named TypeScript import does not follow an unrelated default export",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    policyFilename: "private-policy.mts",
+    rootDefaultPolicy: true,
+    explicitRootDefaultPolicy: true,
+    disabledNested: true,
+    usesNamedPolicyExport: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "an equivalent active nested policy retains the Git library scope",
+    checkout: ".",
+    source: "libs/orders/src/service/index.ts",
+    imported: "../datasource/repository",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/apps/private/libs/theme/src/index.ts",
+      "libs/orders/src/datasource/repository.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: "libs/orders",
+    rootDefaultPolicy: true,
+    rootOwnPolicy: true,
+    nestedCwd: ".",
+    ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "invalid ancillary YAML cannot interrupt workspace resolution",
+    checkout: "libs/archive",
+    source: "libs/orders/src/index.ts",
+    imported: "../../payments/src/index",
+    files: ["package.json", "libs/payments/src/index.ts"],
+    enclosingGit: true,
+    enclosingPnpmWorkspace:
+      "%YAML 1.1\n---\npackages:\n  - libs/archive\nsettings: !!omap\n  - &key duplicate: one\n  - *key : two\n",
+    policyPackage: ".",
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "an exhausted peer scan does not prove an archive is independent",
     checkout: "libs/archive",
     source: "libs/orders/src/index.ts",
@@ -1977,7 +2027,16 @@ it.each([
       fixture.rootDefaultPolicy ||
       (fixture.disabledNested && !fixture.noDefaultPolicy)
     ) {
-      if (usesTypeScriptPolicy) {
+      if (usesTypeScriptPolicy && fixture.usesNamedPolicyExport) {
+        writeFileSync(
+          join(workspace, "preset.mts"),
+          `import privatePolicy from ${JSON.stringify(config)};\nexport const checkoutPolicy = { ...privatePolicy, extends: [] };\nexport default { extends: [privatePolicy] };\n`,
+        );
+        writeFileSync(
+          rootDefaultConfig,
+          'import { checkoutPolicy } from "./preset.mts";\nexport default { extends: [checkoutPolicy] };\n',
+        );
+      } else if (usesTypeScriptPolicy) {
         const rootPolicy = fixture.overridesInheritedPolicy
           ? "const checkoutPolicy = { ...inheritedPolicy, extends: [] };\nexport default { extends: [inheritedPolicy], ...checkoutPolicy };\n"
           : "export default ({ extends: [inheritedPolicy] } satisfies { extends: object[] });\n";
@@ -1986,7 +2045,10 @@ it.each([
           `import inheritedPolicy from ${JSON.stringify(config)};\n${rootPolicy}`,
         );
       } else {
-        writeFileSync(rootDefaultConfig, JSON.stringify({ extends: [config] }));
+        writeFileSync(
+          rootDefaultConfig,
+          fixture.rootOwnPolicy ? policy : JSON.stringify({ extends: [config] }),
+        );
       }
     }
     const rootConfig = join(workspace, "root-policy.json");
