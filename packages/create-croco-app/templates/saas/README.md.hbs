@@ -70,7 +70,7 @@ pnpm exec croco jobs list --url http://localhost:3000/ops --token "Bearer $OPERA
 
 Test와 smoke는 서버 없이 `createCrocoApp({ profileMode: "zero-credential", authProvider })`로 인증 주체를 코드에서 주입합니다. `apps/api-server/src/demo/fixtureAuth.ts`의 `createFixtureAuthProvider()`가 그 fixture이며, `authProvider`는 zero-credential mode에서만 받습니다. 주입하지 않으면 모든 보호 route가 `401`입니다.
 
-이 보호는 새로 생성하는 앱부터 적용됩니다. 기존 앱은 `routeAccess.ts`를 추가하고 `JobsController`에 `@UseGuards(ApplicationAuthGuard, ApplicationRolesGuard)`와 method별 `@Roles(OPERATOR_ROLE)`를, `OperationsController.diagnostics`에 같은 guard를 붙이세요.
+이 보호는 새로 생성하는 앱부터 적용됩니다. 기존 앱은 `routeAccess.ts`를 추가하고 `JobsController`의 모든 method와 `OperationsController.diagnostics`에 `@UseGuards(ApplicationAuthGuard, ApplicationRolesGuard)`와 `@Roles(OPERATOR_ROLE)`를 붙이세요. `ApplicationRolesGuard`는 `@Roles`가 없는 method를 통과시키므로 method마다 `@Roles(OPERATOR_ROLE)`가 필요합니다.
 
 API bootstrap은 DI validation을 `warn`으로 켭니다. `apps/api-server/src/compositionRoot.ts`가 selected profile plugin과 application module을 한 graph로 구성하며, `app.ts`와 `pnpm di:graph`가 모두 이 root를 사용합니다. `pnpm di:graph`는 같은 graph의 zero-credential replacement를 실행해 root 기반 manifest를 만들고, `pnpm di:verify`가 bootstrap diagnostic과 artifact drift를 함께 검사합니다. Production composition이 모든 등록 component를 제공하는 경우 composition root의 HTTP plugin 설정을 `enforce`로 올리세요.
 

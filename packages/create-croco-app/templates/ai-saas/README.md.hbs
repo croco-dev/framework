@@ -69,7 +69,7 @@ The smoke flow seeds its own tenants. When using the HTTP API directly, seed ten
 
 The operator routes inherited from the SaaS baseline (`/ops/jobs*`, `/ops/diagnostics`) additionally require the `admin` role (Better Auth admin plugin `role`); `/ops/health` stays public for probes. Other auth providers must map their operator claim to the `admin` role before those routes admit anyone.
 
-Apps generated before this protection was added keep their previous routes. To add it, copy `routeAccess.ts`, put `@UseGuards(ApplicationAuthGuard)` on `AiController`, and copy `AiSaasService.authorizeTenant` from a newly generated `aiSaas.ts` to resolve the tenant from the `@User()` principal.
+Apps generated before this protection was added keep their previous routes. To add it, copy `routeAccess.ts`, put `@UseGuards(ApplicationAuthGuard)` on `AiController`, and copy `AiSaasService.authorizeTenant` from a newly generated `aiSaas.ts`. Then add a `@User() principal: AuthUser` parameter to `generate`, `usage` and `invocations`, and pass `await service.authorizeTenant(principal, tenantId)` to the service instead of the raw `x-tenant-id` value; without that call an authenticated non-member can still reach another tenant's AI routes.
 
 ## Plan Quotas
 
