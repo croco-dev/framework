@@ -1,0 +1,273 @@
+import { hash } from "./artifactHash";
+import { DataConfigProblem } from "./DataConfigProblem";
+import { requirePlanInput } from "./planArtifacts";
+import type { DataManifest } from "./types";
+
+export type ManagedPostgresObject = {
+  readonly schema: string;
+  readonly table: string;
+  readonly owner: "warehouse" | "application" | "external";
+  readonly columns: readonly string[] | null;
+};
+
+export type PostgresSchemaSnapshot = {
+  readonly formatVersion: 1;
+  readonly connection: string;
+  readonly scopeHash: string;
+  readonly objects: readonly {
+    readonly schema: string;
+    readonly table: string;
+    readonly state: "present" | "missing" | "unknown";
+    readonly attributes: Readonly<Record<string, string>>;
+  }[];
+};
+
+function isIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    Buffer.byteLength(value) <= 63 &&
+    !Array.from(value).some(
+      (character) => character < " " || (character >= "\u007f" && character <= "\u009f"),
+    )
+  );
+}
+
+export function managedPostgresObjects(
+  manifests: readonly DataManifest[],
+  connection: string,
+): ManagedPostgresObject[] {
+  const result = new Map<string, ManagedPostgresObject>();
+  for (const manifest of manifests) {
+    for (const node of manifest.nodes) {
+      if (node.kind === "pipeline" || node.definition.connection !== connection) continue;
+      const { schema, table, tables, owner } = node.definition;
+      requirePlanInput(
+        isIdentifier(schema) &&
+          (owner === "warehouse" || owner === "application" || owner === "external"),
+        "invalid-plan-owner",
+      );
+      const names = node.kind === "metadata" && Array.isArray(tables) ? tables : [table];
+      for (const name of names) {
+        requirePlanInput(isIdentifier(name), "invalid-plan-object");
+        const key = JSON.stringify([schema, name]);
+        const previous = result.get(key);
+        requirePlanInput(
+          !previous ||
+            previous.owner === owner ||
+            previous.owner === "external" ||
+            owner === "external",
+          "conflicting-plan-owners",
+        );
+        const physicalOwner = previous && previous.owner !== "external" ? previous.owner : owner;
+        let columns = previous?.columns ?? null;
+        if (owner === "application") {
+          requirePlanInput(
+            node.definition.columns && typeof node.definition.columns === "object",
+            "invalid-plan-object",
+          );
+          const mapped = Object.values(
+            node.definition.columns as Record<string, { name: string }>,
+          ).map((column) => column.name);
+          requirePlanInput(mapped.every(isIdentifier), "invalid-plan-object");
+          columns = [...new Set([...(previous?.columns ?? []), ...mapped])].sort();
+        }
+        result.set(key, { schema, table: name, owner: physicalOwner, columns });
+      }
+    }
+  }
+  return [...result.keys()].sort().map((key) => result.get(key) as ManagedPostgresObject);
+}
+
+// Keep metadata lookup restricted to declared relations. Raw definitions are hashed
+// before leaving this adapter because defaults and views can contain literal values.
+const INSPECT_OBJECTS = `
+SELECT requested.schema, requested."table", current_setting('transaction_read_only') = 'on' AS read_only,
+  CASE WHEN n.oid IS NOT NULL AND NOT has_schema_privilege(n.oid, 'USAGE') THEN 'unknown'
+       WHEN r.oid IS NULL THEN 'missing'
+       WHEN access.readable THEN 'present' ELSE 'unknown' END AS state,
+  CASE WHEN access.readable THEN jsonb_build_object(
+    'kind', r.relkind,
+    'owner', pg_get_userbyid(r.relowner),
+    'columns', (
+      SELECT coalesce(jsonb_object_agg(a.attname, jsonb_build_array(
+        format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
+        pg_get_expr(d.adbin, d.adrelid), collation_namespace.nspname, coll.collname
+      )), '{}')
+      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      LEFT JOIN pg_collation coll ON coll.oid = a.attcollation
+      LEFT JOIN pg_namespace collation_namespace ON collation_namespace.oid = coll.collnamespace
+      WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
+        AND (requested.columns IS NULL OR a.attname::text = ANY(requested.columns))
+    ),
+    'constraints', (
+      SELECT coalesce(jsonb_object_agg(c.conname, jsonb_build_array(pg_get_constraintdef(c.oid), c.convalidated)), '{}')
+      FROM pg_constraint c WHERE c.conrelid = r.oid
+    ),
+    'indexes', (
+      SELECT coalesce(jsonb_object_agg(i.relname, jsonb_build_array(pg_get_indexdef(i.oid), x.indisvalid)), '{}')
+      FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = r.oid
+    ),
+    'view', CASE WHEN r.relkind IN ('m', 'v') THEN pg_get_viewdef(r.oid) END,
+    'partitioning', CASE WHEN r.relkind = 'p' THEN jsonb_build_array(pg_get_partkeydef(r.oid), (
+      SELECT jsonb_agg(jsonb_build_array(
+          ns.nspname, part.relname, parent_ns.nspname, parent.relname,
+          pg_get_expr(part.relpartbound, part.oid),
+          CASE WHEN part.relkind = 'p' THEN pg_get_partkeydef(part.oid) END)
+        ORDER BY ns.nspname COLLATE "C", part.relname COLLATE "C")
+      FROM pg_partition_tree(r.oid::regclass) tree JOIN pg_class part ON part.oid = tree.relid
+      JOIN pg_namespace ns ON ns.oid = part.relnamespace
+      JOIN pg_class parent ON parent.oid = tree.parentrelid
+      JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace WHERE tree.level > 0
+    )) END
+  ) END AS definition
+FROM jsonb_to_recordset($1::jsonb) AS requested(schema text, "table" text, columns text[])
+LEFT JOIN pg_namespace n ON n.nspname = requested.schema
+LEFT JOIN pg_class r ON r.relnamespace = n.oid AND r.relname = requested."table"
+CROSS JOIN LATERAL (SELECT CASE WHEN r.relkind IN ('r', 'p', 'v', 'm', 'f')
+  THEN has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(r.oid, 'SELECT')
+  ELSE false END AS readable) access
+ORDER BY requested.schema COLLATE "C", requested."table" COLLATE "C"`;
+
+type CatalogObject = {
+  schema: string;
+  table: string;
+  state: PostgresSchemaSnapshot["objects"][number]["state"];
+  definition: Record<string, unknown> | null;
+  read_only: boolean;
+};
+
+const RELATION_ATTRIBUTES = ["kind", "owner", "view", "partitioning"];
+const NAMED_ATTRIBUTES = ["columns", "constraints", "indexes"];
+const COLUMN_SHAPE_ATTRIBUTES = ["column-type", "column-nullable"];
+
+export function postgresColumnTypeHash(type: string): string {
+  // Normalize built-in spellings used by the compiler and by PostgreSQL's format_type.
+  const temporal =
+    /^(timestamp|timestamptz|time|timetz)(?: *\( *([0-6]) *\))?(?: +(with(?:out)? time zone))?$/i.exec(
+      type,
+    );
+  if (temporal) {
+    const [, kind, precision, zone] = temporal;
+    const normalized = kind.toLowerCase();
+    const zoned = normalized === "timestamptz" || normalized === "timetz";
+    const base = normalized.startsWith("timestamp") ? "timestamp" : "time";
+    return hash([
+      base,
+      precision ?? "6",
+      zone?.toLowerCase() ?? (zoned ? "with time zone" : "without time zone"),
+    ]);
+  }
+  if (/^numeric(?: *\( *\d+(?: *, *-?\d+)? *\))?$/i.test(type))
+    return hash(type.replaceAll(" ", "").toLowerCase());
+  if (/^(?:varchar|character varying)(?: *\( *\d+ *\))?$/i.test(type))
+    return hash(
+      type
+        .toLowerCase()
+        .replace(/^varchar/, "character varying")
+        .replace(/ *\( *(\d+) *\)$/, "($1)"),
+    );
+  if (/^(?:text|bigint|boolean|date|integer|smallint|real|double precision)$/i.test(type))
+    return hash(type.toLowerCase());
+  return hash(type);
+}
+
+export function validCatalogAttributes(value: unknown, present: boolean): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const attributes = value as Record<string, unknown>;
+  if (!present) return Object.keys(attributes).length === 0;
+  if (!RELATION_ATTRIBUTES.every((kind) => Object.hasOwn(attributes, JSON.stringify([kind]))))
+    return false;
+  return Object.entries(attributes).every(([key, digest]) => {
+    if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return false;
+    try {
+      const path: unknown = JSON.parse(key);
+      return (
+        Array.isArray(path) &&
+        JSON.stringify(path) === key &&
+        ((path.length === 1 && RELATION_ATTRIBUTES.includes(path[0])) ||
+          (path.length === 2 &&
+            [...NAMED_ATTRIBUTES, ...COLUMN_SHAPE_ATTRIBUTES].includes(path[0]) &&
+            isIdentifier(path[1])))
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+function attributeHashes(definition: CatalogObject["definition"]): Record<string, string> {
+  const entries: [string, string][] = [];
+  for (const [kind, value] of Object.entries(definition ?? {})) {
+    if (NAMED_ATTRIBUTES.includes(kind)) {
+      for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
+        entries.push([JSON.stringify([kind, name]), hash(entry)]);
+        if (
+          kind === "columns" &&
+          Array.isArray(entry) &&
+          typeof entry[0] === "string" &&
+          typeof entry[1] === "boolean"
+        ) {
+          entries.push([JSON.stringify(["column-type", name]), postgresColumnTypeHash(entry[0])]);
+          entries.push([JSON.stringify(["column-nullable", name]), hash(!entry[1])]);
+        }
+      }
+    } else {
+      entries.push([JSON.stringify([kind]), hash(value)]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
+export async function inspectPostgresDataSchema(
+  manifests: readonly DataManifest[],
+  connection: string,
+  connectionString: string,
+): Promise<PostgresSchemaSnapshot> {
+  requirePlanInput(
+    manifests.some((manifest) => manifest.connections.some((ref) => ref.id === connection)),
+    "invalid-plan-connection",
+  );
+  requirePlanInput(/^postgres(?:ql)?:\/\//.test(connectionString), "invalid-inspection-connection");
+  const objects = managedPostgresObjects(manifests, connection);
+  requirePlanInput(objects.length > 0, "empty-inspection-scope");
+  const { default: pg } = await import("pg");
+  const client = new pg.Client({
+    connectionString,
+    connectionTimeoutMillis: 5000,
+    query_timeout: 10000,
+  });
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL search_path TO pg_catalog");
+    await client.query("SET LOCAL DateStyle TO 'ISO, YMD'");
+    await client.query("SET LOCAL TimeZone TO 'UTC'");
+    await client.query("SET LOCAL IntervalStyle TO 'postgres'");
+    await client.query("SET LOCAL statement_timeout TO '8s'");
+    const { rows } = await client.query<CatalogObject>(INSPECT_OBJECTS, [JSON.stringify(objects)]);
+    requirePlanInput(
+      rows.length === objects.length && rows.every((row) => row.read_only),
+      "inspection-unavailable",
+    );
+    await client.query("COMMIT");
+    return {
+      formatVersion: 1,
+      connection,
+      scopeHash: hash(objects),
+      objects: rows.map(({ schema, table, state, definition }) => ({
+        schema,
+        table,
+        state,
+        attributes: attributeHashes(definition),
+      })),
+    };
+  } catch {
+    throw new DataConfigProblem(
+      "inspection-unavailable",
+      "PostgreSQL schema inspection did not complete.",
+    );
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}

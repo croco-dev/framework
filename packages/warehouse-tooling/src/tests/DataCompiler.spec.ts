@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { c, defineFact } from "@croco/warehouse-core";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
 import { compileDataConfig } from "../libs/compiler";
+import { hash } from "../libs/artifactHash";
+import { createDataChangePlan, verifyDataChangePlan } from "../libs/changePlan";
+import { managedPostgresObjects } from "../libs/postgresInspection";
+import { generateDataArtifacts } from "../libs/generate";
+import { readReviewedDataArtifacts } from "../libs/planArtifacts";
 import {
   connectionRef,
   defineDataConfig,
@@ -13,7 +19,7 @@ import {
   oltpSourceRef,
   postgresModel,
 } from "../libs/config";
-import type { DataConfig } from "../libs/types";
+import type { DataConfig, DataManifest } from "../libs/types";
 
 const location = { file: "src/data.ts", line: 3, column: 1 };
 const table = pgTable("payments", {
@@ -374,5 +380,715 @@ describe("data declaration compiler", () => {
         sources: [{ ...input.sources[0], location: { ...location, file: ".." } }],
       }),
     ).rejects.toMatchObject({ reason: "invalid-location" });
+  });
+});
+
+describe("data change plan", () => {
+  function emptyScope(...manifests: DataManifest[]) {
+    const scope = managedPostgresObjects(manifests, "primary");
+    return {
+      formatVersion: 1 as const,
+      connection: "primary",
+      scopeHash: hash(scope),
+      objects: scope.map(({ schema, table }) => ({
+        schema,
+        table,
+        state: "missing" as const,
+        attributes: {},
+      })),
+    };
+  }
+
+  async function review(config: DataConfig, path: string) {
+    await generateDataArtifacts(path, await compileDataConfig(config), {
+      migrationId: "001_reviewed",
+    });
+    return readReviewedDataArtifacts(path);
+  }
+
+  it("separates documentation-only changes and detects a changed artifact", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const baseline = await review(fixture("Old wording"), join(directory, "baseline"));
+      const desired = await review(fixture("New wording"), join(directory, "desired"));
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      const plan = createDataChangePlan(input);
+      expect(plan.changes).toEqual([{ node: "model:payments", kind: "documentation", location }]);
+      expect(plan.nativeOperations).toEqual([]);
+      expect(plan.compatibility).toBe("compatible");
+      expect(plan.impact).toEqual([]);
+      verifyDataChangePlan(plan, input);
+      const desiredNode = desired.manifest.nodes.find(({ id }) => id === "model:payments");
+      Object.assign(desiredNode?.location ?? {}, { line: 100 });
+      expect(plan.changes[0]?.location.line).toBe(location.line);
+      expect(Object.isFrozen(plan.changes[0]?.location)).toBe(true);
+      const sqlPath = join(directory, "desired/migrations/001_reviewed.sql");
+      await writeFile(sqlPath, "SELECT 1");
+      await expect(readReviewedDataArtifacts(join(directory, "desired"))).rejects.toMatchObject({
+        reason: "artifact-hash-mismatch",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("requires a version and flags grain and required fields for backfill", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const { name: _name, columns, ...payment } = fact();
+      const baseColumns = { ...columns, region: c.string(), note: c.nullable(c.string()) };
+      const desiredColumns = { ...baseColumns, note: c.string(), memo: c.nullable(c.string()) };
+      const base = defineFact<typeof baseColumns>("payments", {
+        ...payment,
+        version: 1,
+        columns: baseColumns,
+      });
+      const next = defineFact<typeof desiredColumns>("payments", {
+        ...payment,
+        version: 2,
+        grain: { description: "One payment per region", key: ["id", "region"] },
+        columns: desiredColumns,
+      });
+      const readFact = (fact: (typeof config.models)[number]["fact"], label: string) =>
+        review(
+          {
+            ...config,
+            sources: [],
+            pipelines: [],
+            models: [
+              postgresModel({ ...fact, sourceRefs: [] }, { connection: "primary", location }),
+            ],
+          },
+          join(directory, label),
+        );
+      const baseline = await readFact(base, "baseline");
+      const desired = await readFact(next, "desired");
+      const unversioned = await readFact({ ...next, version: 1 }, "unversioned");
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      const plan = createDataChangePlan(input);
+      expect(plan.compatibility).toBe("breaking");
+      expect(plan.changes).toContainEqual({
+        node: "model:payments",
+        kind: "nullable-column-added",
+        field: "memo",
+        location,
+      });
+      expect(plan.backfillRequirements).toEqual([
+        { node: "model:payments", kind: "required-column", field: "note", location },
+        { node: "model:payments", kind: "grain-or-identity", location },
+      ]);
+      expect(plan.validationSteps).toEqual([
+        "expand",
+        "backfill",
+        "validate",
+        "cutover",
+        "review-migration-ownership-and-artifacts",
+      ]);
+      expect(plan.nativeOperations).toEqual([
+        {
+          owner: "warehouse",
+          disposition: "review-generated-sql",
+          artifact: "desired/migrations/001_reviewed.sql",
+        },
+      ]);
+      const nameOnly = {
+        ...snapshot,
+        objects: snapshot.objects.map((object) => ({ ...object, state: "present" as const })),
+      };
+      expect(() =>
+        createDataChangePlan({ ...input, actualSnapshot: nameOnly, desiredSnapshot: nameOnly }),
+      ).toThrow(expect.objectContaining({ reason: "invalid-schema-snapshot" }));
+      const missingTarget = createDataChangePlan({ ...input, desiredSnapshot: snapshot });
+      expect(missingTarget.schemaState).toBe("matches-baseline");
+      expect(missingTarget.nativeOperations).toEqual(plan.nativeOperations);
+      const relationsWithoutFactColumns = {
+        ...snapshot,
+        objects: snapshot.objects.map((object) => ({
+          ...object,
+          state: "present" as const,
+          attributes: {
+            '["kind"]': hash("r"),
+            '["owner"]': hash("fixture_owner"),
+            '["view"]': hash(null),
+            '["partitioning"]': hash(null),
+          },
+        })),
+      };
+      const incompleteTarget = createDataChangePlan({
+        ...input,
+        actualSnapshot: relationsWithoutFactColumns,
+        desiredSnapshot: relationsWithoutFactColumns,
+      });
+      expect(incompleteTarget.schemaState).toBe("drift");
+      expect(incompleteTarget.nativeOperations).toEqual(plan.nativeOperations);
+      const desiredModel = desired.manifest.nodes.find(({ id }) => id === "model:payments");
+      const physical = desiredModel?.definition.columns as { readonly name: string }[];
+      const wrongFactTypes = {
+        ...relationsWithoutFactColumns,
+        objects: relationsWithoutFactColumns.objects.map((object) =>
+          object.table === desiredModel?.definition.table
+            ? {
+                ...object,
+                attributes: {
+                  ...object.attributes,
+                  ...Object.fromEntries(
+                    physical.flatMap(({ name }) => [
+                      [JSON.stringify(["columns", name]), hash("integer")],
+                      [JSON.stringify(["column-type", name]), hash("integer")],
+                      [JSON.stringify(["column-nullable", name]), hash(true)],
+                    ]),
+                  ),
+                },
+              }
+            : object,
+        ),
+      };
+      const wrongFact = createDataChangePlan({
+        ...input,
+        actualSnapshot: wrongFactTypes,
+        desiredSnapshot: wrongFactTypes,
+      });
+      expect(wrongFact.schemaState).toBe("drift");
+      expect(wrongFact.nativeOperations).toEqual(plan.nativeOperations);
+
+      const unversionedSnapshot = emptyScope(baseline.manifest, unversioned.manifest);
+      expect(() =>
+        createDataChangePlan({
+          ...input,
+          desired: unversioned,
+          baselineSnapshot: unversionedSnapshot,
+          actualSnapshot: unversionedSnapshot,
+        }),
+      ).toThrow(expect.objectContaining({ reason: "declaration-version-required" }));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("versions same-typed source remaps and preserves the path through an unchanged pipeline", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const payments = pgTable("payments", {
+        gross: text("gross").notNull(),
+        net: text("net").notNull(),
+        at: timestamp("occurred_at", { withTimezone: true }).notNull(),
+      });
+      const revision = (field: "gross" | "net", version: number): DataConfig => ({
+        ...config,
+        sources: [
+          oltpSourceRef("payments", payments, {
+            version,
+            connection: "primary",
+            columns: { id: field, at: "at" },
+            location: { ...location, file: "src/orders.ts" },
+          }),
+        ],
+      });
+      const baseline = await review(revision("gross", 1), join(directory, "baseline"));
+      const bad = await review(revision("net", 1), join(directory, "bad"));
+      const desired = await review(revision("net", 2), join(directory, "desired"));
+      const scope = emptyScope(baseline.manifest, desired.manifest);
+      const snapshot = {
+        ...scope,
+        objects: scope.objects.map((object) =>
+          object.table === "payments"
+            ? {
+                ...object,
+                state: "present" as const,
+                attributes: {
+                  '["kind"]': hash("r"),
+                  '["owner"]': hash("application"),
+                  '["partitioning"]': hash(null),
+                  '["view"]': hash(null),
+                  '["columns","gross"]': hash("gross"),
+                  '["columns","net"]': hash("net"),
+                  '["column-type","net"]': hash("text"),
+                  '["column-nullable","net"]': hash(false),
+                  '["columns","occurred_at"]': hash("at"),
+                },
+              }
+            : object,
+        ),
+      };
+
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      expect(() => createDataChangePlan({ ...input, desired: bad })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      const plan = createDataChangePlan(input);
+      expect(plan.changes).toEqual([
+        {
+          node: "source:payments",
+          kind: "source-mapping",
+          field: "id",
+          location: { ...location, file: "src/orders.ts" },
+        },
+      ]);
+      expect(plan.nativeOperations).toEqual([]);
+      expect(plan.impactEdges).toContainEqual({
+        from: "source:payments",
+        to: "pipeline:load_payments",
+      });
+      expect(plan.impactEdges).toContainEqual({
+        from: "pipeline:load_payments",
+        to: "model:payments",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("requires a pipeline version when its cast target changes and treats external bindings as readers", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const { name: _name, columns, ...payment } = fact();
+      const preciseTarget = defineFact("payments", {
+        ...payment,
+        version: 2,
+        columns: { ...columns, at: c.instant({ precision: "second" }) },
+      });
+      const { grain: _grain, ...refOptions } = payment;
+      const reference = defineFact("payment_reference", {
+        ...refOptions,
+        columns,
+        grain: { description: "Read-only payment", key: ["id"] },
+      });
+      const external = externalModel(reference, {
+        connection: "primary",
+        schema: "public",
+        table: "payments",
+        location,
+      });
+      const baseline = await review(
+        { ...config, models: [...config.models, external] },
+        join(directory, "baseline"),
+      );
+      const revision = (version: number): DataConfig => ({
+        ...config,
+        models: [postgresModel(preciseTarget, { connection: "primary", location }), external],
+        pipelines: config.pipelines.map((entry) => ({
+          ...entry,
+          definition: {
+            ...entry.definition,
+            version,
+            project: defineProjection({
+              source: entry.definition.project.source,
+              target: preciseTarget,
+              columns: {
+                id: { kind: "column", field: "id" },
+                at: { kind: "column", field: "at", cast: "instant" },
+              },
+            }),
+          },
+        })),
+      });
+      const bad = await review(revision(1), join(directory, "bad"));
+      const desired = await review(revision(2), join(directory, "desired"));
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      expect(() => createDataChangePlan({ ...input, desired: bad })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      const plan = createDataChangePlan(input);
+      expect(plan.changes).toContainEqual({
+        node: "pipeline:load_payments",
+        kind: "projection",
+        location,
+      });
+      expect(plan.managedOwners.filter(({ table }) => table === "payments")).toEqual([
+        {
+          schema: "public",
+          table: "payments",
+          owner: "application",
+          columns: ["id", "occurred_at"],
+        },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("retains application SQL until the observed catalog proves the declared column change", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const tableBefore = pgTable("payments", {
+        id: text("id").notNull(),
+        at: timestamp("paid_at", { withTimezone: true, precision: 6 }).notNull(),
+      });
+      const tableAfter = pgTable("payments", {
+        id: text("id").notNull(),
+        at: timestamp("paid_at", { withTimezone: true, precision: 3 }).notNull(),
+        memo: text("memo"),
+      });
+      const baseline = await review(
+        {
+          connections: [connectionRef("primary", { env: "DB_URL" })],
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableBefore, {
+              version: 1,
+              columns: { id: "id", at: "at" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "baseline"),
+      );
+      const desired = await review(
+        {
+          ...fixture(),
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableAfter, {
+              version: 2,
+              columns: { id: "id", at: "at", memo: "memo" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "desired"),
+      );
+      const scope = emptyScope(baseline.manifest, desired.manifest);
+      const snapshot = (precision: string, memo: boolean, index: boolean) => ({
+        ...scope,
+        objects: [
+          {
+            schema: "public",
+            table: "payments",
+            state: "present" as const,
+            attributes: {
+              '["kind"]': hash("r"),
+              '["owner"]': hash("test"),
+              '["partitioning"]': hash(null),
+              '["view"]': hash(null),
+              '["columns","id"]': hash("test_id"),
+              '["column-type","id"]': hash("text"),
+              '["column-nullable","id"]': hash(false),
+              '["columns","paid_at"]': hash(`test-paid-at-${precision}`),
+              '["column-type","paid_at"]': hash(["timestamp", precision, "with time zone"]),
+              '["column-nullable","paid_at"]': hash(false),
+              ...(memo
+                ? {
+                    '["columns","memo"]': hash("test_memo"),
+                    '["column-type","memo"]': hash("text"),
+                    '["column-nullable","memo"]': hash(true),
+                  }
+                : {}),
+              ...(index ? { '["indexes","unrelated"]': hash("test_index") } : {}),
+            },
+          },
+        ],
+      });
+      const applicationMigration = {
+        artifact: "drizzle/change.sql",
+        sql: "ALTER TABLE payments ADD COLUMN memo text, ALTER COLUMN paid_at TYPE timestamptz(3);",
+        drizzleKitVersion: "0.31.0",
+      };
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot("6", false, false),
+        applicationMigration,
+      };
+      const indexOnly = snapshot("6", true, true);
+      const unsafeMatch = createDataChangePlan({
+        ...input,
+        actualSnapshot: indexOnly,
+        desiredSnapshot: indexOnly,
+      });
+      expect(unsafeMatch.schemaState).toBe("drift");
+      expect(unsafeMatch.nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "external-migration",
+          artifact: "application/drizzle/change.sql",
+        },
+      ]);
+      const confirmed = snapshot("3", true, false);
+      const completed = createDataChangePlan({
+        ...input,
+        actualSnapshot: confirmed,
+        desiredSnapshot: confirmed,
+      });
+      expect(completed.schemaState).toBe("matches-reviewed-target");
+      expect(completed.nativeOperations).toEqual([]);
+
+      const samePrecision = await review(
+        {
+          ...fixture(),
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef(
+              "payments",
+              pgTable("payments", {
+                id: text("id").notNull(),
+                at: timestamp("paid_at", { withTimezone: true, precision: 6 }).notNull(),
+                memo: text("memo"),
+              }),
+              {
+                version: 2,
+                columns: { id: "id", at: "at", memo: "memo" },
+                location,
+                connection: "primary",
+              },
+            ),
+          ],
+        },
+        join(directory, "same-precision"),
+      );
+      expect(
+        createDataChangePlan({
+          ...input,
+          desired: samePrecision,
+          actualSnapshot: input.baselineSnapshot,
+        }).nativeOperations,
+      ).toEqual(unsafeMatch.nativeOperations);
+      const alreadyHasColumn = snapshot("6", true, false);
+      expect(
+        createDataChangePlan({
+          ...input,
+          desired: samePrecision,
+          baselineSnapshot: alreadyHasColumn,
+          actualSnapshot: alreadyHasColumn,
+        }).nativeOperations,
+      ).toEqual([]);
+      const wrongExistingColumn = {
+        ...alreadyHasColumn,
+        objects: alreadyHasColumn.objects.map((object) => ({
+          ...object,
+          attributes: {
+            ...object.attributes,
+            '["column-type","memo"]': hash("integer"),
+            '["column-nullable","memo"]': hash(false),
+          },
+        })),
+      };
+      expect(
+        createDataChangePlan({
+          ...input,
+          desired: samePrecision,
+          baselineSnapshot: wrongExistingColumn,
+          actualSnapshot: wrongExistingColumn,
+          desiredSnapshot: wrongExistingColumn,
+        }).nativeOperations,
+      ).toEqual(unsafeMatch.nativeOperations);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("requires a pipeline version when its partition replayability changes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const revision = (version: number): DataConfig => ({
+        ...config,
+        pipelines: config.pipelines.map(({ definition, location }) => ({
+          location,
+          definition: {
+            ...definition,
+            version,
+            source: {
+              ...definition.source,
+              partitions: definition.source.partitions.map((partition) => ({
+                ...partition,
+                replayability: "non-replayable",
+              })),
+            },
+          },
+        })),
+      });
+      const baseline = await review(config, join(directory, "baseline"));
+      const bad = await review(revision(1), join(directory, "bad"));
+      const desired = await review(revision(2), join(directory, "desired"));
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      expect(() => createDataChangePlan({ ...input, desired: bad })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      expect(createDataChangePlan(input).changes).toEqual([
+        { node: "pipeline:load_payments", kind: "partition-or-storage", location },
+      ]);
+      const ordered = (reversed: boolean): DataConfig => ({
+        ...config,
+        pipelines: config.pipelines.map(({ definition, location }) => {
+          const first = definition.source.partitions[0];
+          const second = { ...first, id: "another-partition" };
+          return {
+            location,
+            definition: {
+              ...definition,
+              source: {
+                ...definition.source,
+                partitions: reversed ? [second, first] : [first, second],
+              },
+            },
+          };
+        }),
+      });
+      const firstOrder = await review(ordered(false), join(directory, "first-order"));
+      const secondOrder = await review(ordered(true), join(directory, "second-order"));
+      expect(() =>
+        createDataChangePlan({ ...input, baseline: firstOrder, desired: secondOrder }),
+      ).toThrow(expect.objectContaining({ reason: "declaration-version-required" }));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a versioned OLTP change through an opaque processor and rejects stale plans", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const baseline = await review(config, join(directory, "baseline"));
+      const extended = pgTable("payments", {
+        id: text("id").notNull(),
+        at: timestamp("occurred_at", { withTimezone: true, precision: 3 }).notNull(),
+      });
+      const desiredConfig: DataConfig = {
+        ...config,
+        sources: [
+          oltpSourceRef("payments", extended, {
+            version: 2,
+            connection: "primary",
+            location,
+            columns: { id: "id", at: "at" },
+          }),
+        ],
+        pipelines: config.pipelines.map((entry) => ({
+          ...entry,
+          definition: {
+            ...entry.definition,
+            version: 2,
+            processor: { artifactHash: "d".repeat(64), dependencies: [], process: (row) => row },
+          },
+        })),
+      };
+      const desired = await review(desiredConfig, join(directory, "desired"));
+      const unversioned = await review(
+        {
+          ...desiredConfig,
+          sources: desiredConfig.sources.map((source) => ({ ...source, version: 1 })),
+        },
+        join(directory, "unversioned"),
+      );
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+        applicationMigration: {
+          artifact: "drizzle/001.sql",
+          sql: "ALTER TABLE payments ALTER COLUMN occurred_at TYPE timestamptz(3)",
+          drizzleKitVersion: "0.31.0",
+        },
+      };
+      expect(() => createDataChangePlan({ ...input, desired: unversioned })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      const plan = createDataChangePlan(input);
+      expect(plan.compatibility).toBe("breaking");
+      expect(plan.changes).toContainEqual({
+        node: "source:payments",
+        kind: "type-or-precision",
+        field: "at",
+        location,
+      });
+      expect(plan.impact).toContainEqual(
+        expect.objectContaining({ node: "pipeline:load_payments", certainty: "unknown" }),
+      );
+      expect(plan.impact).toContainEqual(
+        expect.objectContaining({ node: "model:payments", certainty: "unknown" }),
+      );
+      expect(plan.validationSteps).toContain("review-opaque-dependencies");
+      expect(plan.nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "external-migration",
+          artifact: "application/drizzle/001.sql",
+        },
+      ]);
+      const removed = await review(
+        {
+          ...desiredConfig,
+          pipelines: config.pipelines.map((entry) => ({
+            ...entry,
+            definition: { ...entry.definition, version: 3 },
+          })),
+        },
+        join(directory, "removed"),
+      );
+      const removal = createDataChangePlan({ ...input, baseline: desired, desired: removed });
+      expect(removal.impact).toContainEqual(
+        expect.objectContaining({ node: "model:payments", certainty: "unknown" }),
+      );
+      expect(removal.validationSteps).toContain("review-opaque-dependencies");
+      const changedSql = {
+        ...input,
+        applicationMigration: { ...input.applicationMigration, sql: "SELECT 1" },
+      };
+      const changedToolchain = {
+        ...input,
+        applicationMigration: { ...input.applicationMigration, drizzleKitVersion: "0.30.0" },
+      };
+      const changedSnapshot = {
+        ...input,
+        actualSnapshot: {
+          ...snapshot,
+          objects: snapshot.objects.map((object) => ({ ...object, state: "unknown" as const })),
+        },
+      };
+      for (const changed of [changedSql, changedToolchain, changedSnapshot]) {
+        expect(createDataChangePlan(changed).id).not.toBe(plan.id);
+        expect(() => verifyDataChangePlan(plan, changed)).toThrow(
+          expect.objectContaining({ reason: "change-plan-mismatch" }),
+        );
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "runtime-adapter",
+      "reason": "Compare reviewed declaration artifacts offline and capture bounded PostgreSQL catalog evidence with the existing Node PostgreSQL driver.",
+      "files": {
+        "packages/cli/src/commands/data.ts": "c46afed4310f70cb302d042663a723cc158cabd2087ce5b8cd774e82607f8ed8",
+        "packages/cli/src/commands/dataPlan.ts": "8c2eb0f0c826a1b0ae8b861a374f63575f045fe1275dece6a98f3d4b34476ab0"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The operator CLI runs on Node. Kubernetes deployment of the planning tool has no execution evidence.",
+          "providers": ["@croco/warehouse-tooling/planning", "pg"],
+          "constraints": [
+            "Artifact directories and a read-only PostgreSQL login must be available to the CLI."
+          ],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "Planning and inspection are operator commands with local artifact and native Node database requirements. There is no Lambda runtime claim or invocation integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The commands depend on Node filesystem access and a native PostgreSQL driver. No Workers or Node Container deployment is provided.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "warehouse-tooling",
+      "classification": "runtime-adapter",
+      "reason": "Compare reviewed declaration artifacts offline and capture bounded PostgreSQL catalog evidence with the existing Node PostgreSQL driver.",
+      "files": {
+        "packages/warehouse-tooling/package.json": "5179bb969206a4aa2c0c5c2574516dc13389a05fa01d8a508762d8acb1fbbd1d",
+        "packages/warehouse-tooling/src/libs/artifactHash.ts": "072044849895b6735ae4eece8b2b90d0a8a6490694c907f42140f66298d97f1b",
+        "packages/warehouse-tooling/src/libs/changePlan.ts": "86469910ef2382699e46218a020949eb5edc75a6f653cb9f1381505fca27f966",
+        "packages/warehouse-tooling/src/libs/compiler.ts": "ac04d0f9616657814b6900b13d91fe669083ab4a1d5dbe8a5f3e7d1af6dde846",
+        "packages/warehouse-tooling/src/libs/planArtifacts.ts": "4c00eafb056961d7dadd3b493191a3834afcb4a64ce305faacd36f9ffb03fb91",
+        "packages/warehouse-tooling/src/libs/postgresInspection.ts": "e1bd201d3ad85c9737b00bd3ae7ba93b9db055b93554832741ccdad7389ff3c1",
+        "packages/warehouse-tooling/src/libs/types.ts": "defaa5f6dce08b11c82472b227290bed1be27cec1db105e6eef10f9644020f35",
+        "packages/warehouse-tooling/src/planning.ts": "d965a9bdf7a36a4356b46bf03451c8ecc5536fa416d901a8409e3c5b2d8a9dce"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The operator CLI runs on Node. Kubernetes deployment of the planning tool has no execution evidence.",
+          "providers": ["@croco/warehouse-tooling/planning", "pg"],
+          "constraints": [
+            "Artifact directories and a read-only PostgreSQL login must be available to the CLI."
+          ],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresInspection.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "Planning and inspection are operator commands with local artifact and native Node database requirements. There is no Lambda runtime claim or invocation integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresInspection.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The commands depend on Node filesystem access and a native PostgreSQL driver. No Workers or Node Container deployment is provided.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresInspection.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

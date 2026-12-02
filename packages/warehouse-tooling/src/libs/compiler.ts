@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve } from "node:path";
 import { getTableColumns } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
@@ -10,6 +9,7 @@ import {
   generatePostgresFactSchema,
   generatePostgresWarehouseSchema,
 } from "@croco/warehouse-postgres/facts";
+import { canonical, hash, hashText } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import type { CompiledDataConfig, DataConfig, DataNode, SourceLocation } from "./types";
 
@@ -23,25 +23,6 @@ const METADATA_TABLES = [
   "warehouse_suppressions",
 ] as const;
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object")
-    return `{${Object.entries(value)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
-      .join(",")}}`;
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  )
-    return JSON.stringify(value);
-  throw new DataConfigProblem("unsupported-value", "Declarations must contain finite JSON values.");
-}
-const hash = (value: unknown): string =>
-  createHash("sha256").update(canonical(value)).digest("hex");
 function assert(condition: unknown, reason: string, detail: string): asserts condition {
   if (!condition) throw new DataConfigProblem(reason, detail);
 }
@@ -151,9 +132,15 @@ export async function compileDataConfig(
       );
     for (const source of config.sources) {
       currentLocation = location(source.location, rootDir);
-      keys(source, ["id", "table", "connection", "columns", "location"], "source");
+      keys(source, ["id", "table", "connection", "columns", "location", "version"], "source");
       identifier(source.id, "Source id");
       bind(source.connection);
+      const version = source.version === undefined ? 1 : source.version;
+      assert(
+        Number.isSafeInteger(version) && version > 0,
+        "invalid-version",
+        "Source version must be a positive integer.",
+      );
       const table = getTableConfig(source.table);
       const columns = getTableColumns(source.table);
       const mapped = Object.fromEntries(
@@ -194,7 +181,7 @@ export async function compileDataConfig(
       add({
         id: `source:${source.id}`,
         kind: "source",
-        version: 1,
+        version,
         semanticHash: hash(
           Object.fromEntries(
             Object.entries(mapped).map(([field, column]) => [
@@ -346,7 +333,7 @@ export async function compileDataConfig(
         connection,
         schema: "public",
         tables: METADATA_TABLES,
-        nativeSqlHash: createHash("sha256").update(generatePostgresWarehouseSchema()).digest("hex"),
+        nativeSqlHash: hashText(generatePostgresWarehouseSchema()),
       };
       add({
         id: `metadata:${connection}`,
@@ -473,10 +460,14 @@ export async function compileDataConfig(
         load: pipeline.load,
         resume: pipeline.resume,
         partitionSelection: pipeline.partitionSelection ?? null,
+        partitionPolicyHash: hash(
+          pipeline.source.partitions.map(({ id, replayability }) => [id, replayability]),
+        ),
       };
       add({
         id: `pipeline:${pipeline.id}`,
         kind: "pipeline",
+        processorHash: pipeline.processor?.artifactHash ?? null,
         version: pipeline.version,
         semanticHash: hash(definition),
         documentationHash: hash(null),
@@ -537,7 +528,7 @@ export async function compileDataConfig(
       artifacts: Object.fromEntries(
         Object.entries(files)
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([path, content]) => [path, createHash("sha256").update(content).digest("hex")]),
+          .map(([path, content]) => [path, hashText(content)]),
       ),
     };
     files["manifest.json"] = `${canonical(manifest)}\n`;

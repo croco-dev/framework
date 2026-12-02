@@ -1,4 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -90,7 +91,7 @@ describe("installed CLI command integration", () => {
     }
   });
 
-  it("generates offline data artifacts from installed source, model and pipeline declarations", () => {
+  it("plans changes from installed source, model and pipeline declarations", () => {
     const harness = getHarness();
     const tooling = requiredPackedPackage(harness.packedPackages, "@croco/warehouse-tooling");
     const drizzleVersion = tooling.packedManifest.dependencies?.["drizzle-orm"];
@@ -179,6 +180,121 @@ for (const entry of entries) { const schema = await entry.schema; if (!schema.sq
     run(process.execPath, ["--experimental-strip-types", runner], harness.consumerRoot, {
       label: "execute generated data schema",
     });
+
+    const model = generatedReport.manifest.nodes.find(
+      (node: { kind: string }) => node.kind === "model",
+    );
+    const metadata = generatedReport.manifest.nodes.find(
+      (node: { kind: string }) => node.kind === "metadata",
+    );
+    const tables: string[] = [model.definition.table, ...metadata.definition.tables, "orders"];
+    const scope = tables.sort().map((table) => ({
+      columns: table === "orders" ? ["id", "paid_at"] : null,
+      owner: table === "orders" ? "application" : "warehouse",
+      schema: "public",
+      table,
+    }));
+    const snapshot = join(harness.consumerRoot, "schema-snapshot.json");
+    writeFileSync(
+      snapshot,
+      JSON.stringify({
+        formatVersion: 1,
+        connection: "primary",
+        scopeHash: createHash("sha256").update(JSON.stringify(scope)).digest("hex"),
+        objects: scope.map(({ schema, table }) => ({
+          schema,
+          table,
+          state: "missing",
+          attributes: {},
+        })),
+      }),
+    );
+    const plan = runInstalledCommand(
+      harness,
+      "croco",
+      [
+        "data",
+        "plan",
+        "--baseline",
+        output,
+        "--desired",
+        output,
+        "--connection",
+        "primary",
+        "--baseline-snapshot",
+        snapshot,
+        "--actual-snapshot",
+        snapshot,
+      ],
+      harness.consumerRoot,
+      0,
+    );
+    expect(JSON.parse(plan.stdout)).toMatchObject({
+      formatVersion: 1,
+      schemaState: "matches-baseline",
+      changes: [],
+      drift: [],
+      nativeOperations: [],
+    });
+
+    const orderFile = join(configRoot, "orders.ts");
+    writeFileSync(
+      orderFile,
+      readFileSync(orderFile, "utf8").replace(
+        "withTimezone: true",
+        "withTimezone: true, precision: 3",
+      ),
+    );
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace(
+        'connection: "primary",\n      columns:',
+        'connection: "primary",\n      version: 2,\n      columns:',
+      ),
+    );
+    const desiredDir = join(harness.consumerRoot, "desired-data");
+    runInstalledCommand(
+      harness,
+      "croco",
+      [
+        "data",
+        "generate",
+        "--config",
+        config,
+        "--output",
+        desiredDir,
+        "--migration-id",
+        "precision",
+      ],
+      harness.consumerRoot,
+      0,
+    );
+    const markdown = runInstalledCommand(
+      harness,
+      "croco",
+      [
+        "data",
+        "plan",
+        "--baseline",
+        output,
+        "--desired",
+        desiredDir,
+        "--connection",
+        "primary",
+        "--baseline-snapshot",
+        snapshot,
+        "--actual-snapshot",
+        snapshot,
+        "--format",
+        "markdown",
+      ],
+      harness.consumerRoot,
+      0,
+    ).stdout;
+    expect(markdown).toContain(
+      "`source:orders` → `pipeline:load_paid_orders` (declared) · `packages/warehouse-tooling/examples/data.config.ts:32:1`",
+    );
+    expect(markdown).toContain("`pipeline:load_paid_orders` → `model:paid_orders`");
 
     const unsafe = join(harness.consumerRoot, "network.config.ts");
     writeFileSync(

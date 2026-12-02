@@ -1,0 +1,681 @@
+import { canonical, hash, hashText } from "./artifactHash";
+import {
+  managedPostgresObjects,
+  postgresColumnTypeHash,
+  validCatalogAttributes,
+} from "./postgresInspection";
+import { requirePlanInput } from "./planArtifacts";
+import type { Column, FactDescriptor } from "@croco/warehouse-core";
+import type { ReviewedDataArtifacts } from "./planArtifacts";
+import type { DataNode, SourceLocation } from "./types";
+import type { ManagedPostgresObject, PostgresSchemaSnapshot } from "./postgresInspection";
+
+type ChangeKind =
+  | "documentation"
+  | "added"
+  | "removed"
+  | "nullable-column-added"
+  | "required-column-added"
+  | "required-column"
+  | "nullable-column"
+  | "column-removed"
+  | "type-or-precision"
+  | "column-semantics"
+  | "source-mapping"
+  | "grain-or-identity"
+  | "currency-or-unit"
+  | "time-semantics"
+  | "projection"
+  | "opaque-transform"
+  | "physical-binding"
+  | "partition-or-storage"
+  | "semantics";
+
+type DeclarationChange = {
+  readonly node: string;
+  readonly kind: ChangeKind;
+  readonly location: SourceLocation;
+  readonly field?: string;
+};
+
+type Impact = {
+  readonly node: string;
+  readonly location: SourceLocation;
+  readonly certainty: "declared" | "unknown";
+  readonly dependencyPath: readonly string[];
+};
+
+type SchemaChange = {
+  readonly schema: string;
+  readonly table: string;
+  readonly owner: ManagedPostgresObject["owner"];
+  readonly state: "added" | "removed" | "changed" | "unknown";
+  readonly attributes: readonly string[];
+};
+
+type NativeOperation = {
+  readonly owner: "warehouse" | "application";
+  readonly disposition: "review-generated-sql" | "external-migration" | "manual";
+  readonly artifact?: string;
+};
+
+export type DataChangePlanInput = {
+  readonly baseline: ReviewedDataArtifacts;
+  readonly desired: ReviewedDataArtifacts;
+  readonly connection: string;
+  readonly baselineSnapshot: PostgresSchemaSnapshot;
+  readonly actualSnapshot: PostgresSchemaSnapshot;
+  readonly desiredSnapshot?: PostgresSchemaSnapshot;
+  readonly applicationMigration?: {
+    readonly artifact: string;
+    readonly sql: string;
+    readonly drizzleKitVersion: string;
+  };
+};
+
+export type ChangePlan = {
+  readonly id: string;
+  readonly formatVersion: 1;
+  readonly connection: string;
+  readonly toolchainRefs: Readonly<Record<string, string>>;
+  readonly baselineFingerprints: { readonly manifest: string; readonly schema: string };
+  readonly desiredManifestHash: string;
+  readonly managedOwners: readonly ManagedPostgresObject[];
+  readonly changes: readonly DeclarationChange[];
+  readonly drift: readonly SchemaChange[];
+  readonly actualSchemaHash: string;
+  readonly desiredSchemaHash?: string;
+  readonly schemaState: "matches-baseline" | "matches-reviewed-target" | "drift" | "unknown";
+  readonly nativeOperations: readonly NativeOperation[];
+  readonly impact: readonly Impact[];
+  readonly impactEdges: readonly { readonly from: string; readonly to: string }[];
+  readonly backfillRequirements: readonly DeclarationChange[];
+  readonly validationSteps: readonly string[];
+  readonly compatibility: "compatible" | "breaking" | "requires-review";
+  readonly destructiveChanges: readonly DeclarationChange[];
+  readonly artifactHashes: Readonly<Record<string, string>>;
+};
+
+const BREAKING = new Set<ChangeKind>([
+  "removed",
+  "column-removed",
+  "required-column-added",
+  "required-column",
+  "type-or-precision",
+  "column-semantics",
+  "source-mapping",
+  "grain-or-identity",
+  "currency-or-unit",
+  "time-semantics",
+  "projection",
+  "semantics",
+]);
+const DESTRUCTIVE = new Set<ChangeKind>(["removed", "column-removed"]);
+const NO_VERSION_CHANGE = new Set<ChangeKind>([
+  "documentation",
+  "physical-binding",
+  "opaque-transform",
+]);
+
+function different(a: unknown, b: unknown): boolean {
+  return canonical([a ?? null]) !== canonical([b ?? null]);
+}
+
+function columnChanges(before: Column, after: Column): ChangeKind[] {
+  const changes: ChangeKind[] = [];
+  if (Boolean(before.nullable) !== Boolean(after.nullable))
+    changes.push(after.nullable ? "nullable-column" : "required-column");
+  if (
+    before.type !== after.type ||
+    (before.type === "decimal" &&
+      after.type === "decimal" &&
+      (before.precision !== after.precision || before.scale !== after.scale))
+  )
+    changes.push("type-or-precision");
+  if (before.type === "money" && after.type === "money" && before.currency !== after.currency)
+    changes.push("currency-or-unit");
+  if (
+    (before.type === "date" && after.type === "date" && before.zone !== after.zone) ||
+    (before.type === "instant" && after.type === "instant" && before.precision !== after.precision)
+  )
+    changes.push("time-semantics");
+  if (
+    before.sensitivity !== after.sensitivity ||
+    (before.type === "subject" && after.type === "subject" && before.subject !== after.subject) ||
+    ((before.type === "int64" || before.type === "money") &&
+      (after.type === "int64" || after.type === "money") &&
+      (before.min !== after.min || before.max !== after.max))
+  )
+    changes.push("column-semantics");
+  return changes;
+}
+
+type AddChange = (kind: ChangeKind, field?: string) => void;
+
+function compareColumns<T>(
+  before: Readonly<Record<string, T>>,
+  after: Readonly<Record<string, T>>,
+  nullable: (column: T) => boolean,
+  compare: (a: T, b: T) => ChangeKind[],
+  add: AddChange,
+): void {
+  for (const field of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+    const a = Object.hasOwn(before, field) ? before[field] : undefined;
+    const b = Object.hasOwn(after, field) ? after[field] : undefined;
+    if (a === undefined && b !== undefined)
+      add(nullable(b) ? "nullable-column-added" : "required-column-added", field);
+    else if (a !== undefined && b === undefined) add("column-removed", field);
+    else if (a !== undefined && b !== undefined) for (const kind of compare(a, b)) add(kind, field);
+  }
+}
+
+function compareFacts(before: FactDescriptor, after: FactDescriptor, add: AddChange): void {
+  compareColumns(
+    before.columns,
+    after.columns,
+    (column) => column.nullable === true,
+    columnChanges,
+    add,
+  );
+  if (different(before.grain.key, after.grain.key) || before.scope !== after.scope)
+    add("grain-or-identity");
+  if (different(before.time, after.time)) add("time-semantics");
+  if (different(before.aggregate?.measures, after.aggregate?.measures)) add("currency-or-unit");
+  if (
+    different(before.aggregate?.series, after.aggregate?.series) ||
+    different(before.aggregate?.dimensions, after.aggregate?.dimensions)
+  )
+    add("grain-or-identity");
+  if (different(before.aggregate?.date, after.aggregate?.date)) add("time-semantics");
+  if (
+    before.kind !== after.kind ||
+    different(before.write, after.write) ||
+    different(before.policyRefs, after.policyRefs) ||
+    different(before.sourceRefs, after.sourceRefs)
+  )
+    add("semantics");
+}
+
+type SourceColumn = {
+  readonly name: string;
+  readonly sqlType: string;
+  readonly dataType: string;
+  readonly nullable: boolean;
+};
+
+function sourceColumn(
+  node: DataNode | undefined,
+  field: string | undefined,
+): SourceColumn | undefined {
+  if (node?.kind !== "source" || field === undefined) return undefined;
+  const columns = node.definition.columns as Record<string, SourceColumn> | undefined;
+  return columns && Object.hasOwn(columns, field) ? columns[field] : undefined;
+}
+
+function observedColumnMatches(
+  attributes: Readonly<Record<string, string>>,
+  column: Pick<SourceColumn, "name" | "sqlType" | "nullable">,
+): boolean {
+  return (
+    Object.hasOwn(attributes, JSON.stringify(["columns", column.name])) &&
+    attributes[JSON.stringify(["column-type", column.name])] ===
+      postgresColumnTypeHash(column.sqlType) &&
+    attributes[JSON.stringify(["column-nullable", column.name])] === hash(column.nullable)
+  );
+}
+
+function compareSources(before: DataNode, after: DataNode, add: AddChange): void {
+  if (
+    ["connection", "schema", "table"].some((key) =>
+      different(before.definition[key], after.definition[key]),
+    )
+  )
+    add("physical-binding");
+  compareColumns(
+    before.definition.columns as Record<string, SourceColumn>,
+    after.definition.columns as Record<string, SourceColumn>,
+    (column) => column.nullable,
+    (a, b) => {
+      const changes: ChangeKind[] = [];
+      if (a.nullable !== b.nullable)
+        changes.push(b.nullable ? "nullable-column" : "required-column");
+      if (a.sqlType !== b.sqlType || a.dataType !== b.dataType) changes.push("type-or-precision");
+      if (a.name !== b.name) changes.push("source-mapping");
+      else if (changes.length) changes.push("physical-binding");
+      return changes;
+    },
+    add,
+  );
+}
+
+function compareDeclarations(
+  baseline: ReviewedDataArtifacts,
+  desired: ReviewedDataArtifacts,
+): DeclarationChange[] {
+  const before = new Map(baseline.manifest.nodes.map((node) => [node.id, node]));
+  const after = new Map(desired.manifest.nodes.map((node) => [node.id, node]));
+  const changes: DeclarationChange[] = [];
+  const targetChanged = (previous: DataNode, next: DataNode): boolean => {
+    const earlier = baseline.descriptors.get(`model:${String(previous.definition.target)}`);
+    const later = desired.descriptors.get(`model:${String(next.definition.target)}`);
+    requirePlanInput(earlier && later, "missing-plan-descriptor");
+    let changed = false;
+    compareFacts(earlier, later, () => {
+      changed = true;
+    });
+    return changed;
+  };
+  for (const id of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+    const previous = before.get(id);
+    const next = after.get(id);
+    const node = next ?? previous;
+    if (!node) continue;
+    const start = changes.length;
+    const add: AddChange = (kind, field) => {
+      changes.push({
+        node: id,
+        kind,
+        location: node.location,
+        ...(field === undefined ? {} : { field }),
+      });
+    };
+    if (!previous || !next) {
+      add(next ? "added" : "removed");
+      continue;
+    }
+    if (next.documentationHash !== previous.documentationHash) add("documentation");
+    if (node.kind === "source") compareSources(previous, next, add);
+    if (node.kind === "model") {
+      const earlier = baseline.descriptors.get(id);
+      const later = desired.descriptors.get(id);
+      requirePlanInput(earlier && later, "missing-plan-descriptor");
+      compareFacts(earlier, later, add);
+    }
+    if (node.kind === "pipeline") {
+      const {
+        transformHash: oldTransform,
+        transformVersion: _oldVersion,
+        partitionSelection: oldPartition,
+        partitionPolicyHash: oldPolicy,
+        ...oldDefinition
+      } = previous.definition;
+      const {
+        transformHash: newTransform,
+        transformVersion: _newVersion,
+        partitionSelection: newPartition,
+        partitionPolicyHash: newPolicy,
+        ...newDefinition
+      } = next.definition;
+      const hasProcessorEvidence =
+        previous.processorHash !== undefined && next.processorHash !== undefined;
+      if (
+        different(oldDefinition, newDefinition) ||
+        different(previous.dependencies, next.dependencies) ||
+        targetChanged(previous, next) ||
+        (hasProcessorEvidence && previous.processorHash !== next.processorHash)
+      )
+        add("projection");
+      else if (!hasProcessorEvidence && different(oldTransform, newTransform))
+        add("opaque-transform");
+      if (
+        different(oldPartition, newPartition) ||
+        (oldPolicy !== undefined && different(oldPolicy, newPolicy))
+      )
+        add("partition-or-storage");
+    }
+    if (
+      (node.kind === "model" || node.kind === "metadata") &&
+      previous.physicalHash !== next.physicalHash
+    )
+      add("physical-binding");
+    requirePlanInput(next.version >= previous.version, "declaration-version-regressed");
+    requirePlanInput(
+      next.version > previous.version ||
+        !changes.slice(start).some(({ kind }) => !NO_VERSION_CHANGE.has(kind)),
+      "declaration-version-required",
+    );
+  }
+  return changes;
+}
+
+function collectImpact(
+  baseline: ReviewedDataArtifacts,
+  desired: ReviewedDataArtifacts,
+  changes: readonly DeclarationChange[],
+) {
+  const declarations = [...baseline.manifest.nodes, ...desired.manifest.nodes];
+  const nodes = new Map(declarations.map((node) => [node.id, node]));
+  const opaque = new Set(
+    declarations
+      .filter((node) => node.kind === "pipeline" && node.processorHash !== null)
+      .map((node) => node.id),
+  );
+  const outgoing = new Map<string, Set<string>>();
+  const edge = (from: string, to: string) => {
+    let consumers = outgoing.get(from);
+    if (!consumers) outgoing.set(from, (consumers = new Set()));
+    consumers.add(to);
+  };
+  for (const node of declarations) {
+    for (const dependency of node.dependencies) {
+      // A pipeline consumes its source/dependencies and produces its target model.
+      if (node.kind === "pipeline" && dependency === `model:${String(node.definition.target)}`)
+        edge(node.id, dependency);
+      else edge(dependency, node.id);
+    }
+  }
+  const visited = new Map<string, Impact>();
+  const pending = [
+    ...new Set(changes.filter(({ kind }) => kind !== "documentation").map(({ node }) => node)),
+  ].map((node) => ({ node, dependencyPath: [node], certainty: "declared" as Impact["certainty"] }));
+  for (const entry of pending) {
+    const node = nodes.get(entry.node);
+    if (!node) continue;
+    const certainty = entry.certainty === "unknown" || opaque.has(node.id) ? "unknown" : "declared";
+    const previous = visited.get(entry.node);
+    if (previous?.certainty === "unknown" || previous?.certainty === certainty) continue;
+    visited.set(entry.node, { ...entry, certainty, location: node.location });
+    for (const target of [...(outgoing.get(entry.node) ?? [])].sort()) {
+      pending.push({ node: target, dependencyPath: [...entry.dependencyPath, target], certainty });
+    }
+  }
+  const impacted = [...visited.keys()].sort();
+  return {
+    impact: impacted.map((key) => visited.get(key) as Impact),
+    impactEdges: impacted.flatMap((from) =>
+      [...(outgoing.get(from) ?? [])]
+        .sort()
+        .filter((to) => visited.has(to))
+        .map((to) => ({ from, to })),
+    ),
+  };
+}
+
+function checkedSnapshot(
+  snapshot: PostgresSchemaSnapshot,
+  connection: string,
+  scope: readonly ManagedPostgresObject[],
+) {
+  requirePlanInput(
+    snapshot?.formatVersion === 1 &&
+      snapshot.connection === connection &&
+      snapshot.scopeHash === hash(scope) &&
+      Array.isArray(snapshot.objects) &&
+      snapshot.objects.length === scope.length,
+    "snapshot-scope-mismatch",
+  );
+  const objects = new Map(
+    snapshot.objects.map((object) => [canonical([object.schema, object.table]), object]),
+  );
+  requirePlanInput(objects.size === scope.length, "snapshot-scope-mismatch");
+  return scope.map(({ schema, table }) => {
+    const object = objects.get(canonical([schema, table]));
+    requirePlanInput(
+      object &&
+        ["present", "missing", "unknown"].includes(object.state) &&
+        validCatalogAttributes(object.attributes, object.state === "present"),
+      "invalid-schema-snapshot",
+    );
+    return { schema, table, state: object.state, attributes: object.attributes };
+  });
+}
+
+function compareSnapshots(
+  scope: readonly ManagedPostgresObject[],
+  before: ReturnType<typeof checkedSnapshot>,
+  after: ReturnType<typeof checkedSnapshot>,
+): SchemaChange[] {
+  return scope.flatMap(({ schema, table, owner }, index): SchemaChange[] => {
+    const a = before[index];
+    const b = after[index];
+    if (a.state === "unknown" || b.state === "unknown")
+      return [{ schema, table, owner, state: "unknown", attributes: [] }];
+    if (a.state !== b.state)
+      return [
+        {
+          schema,
+          table,
+          owner,
+          state: b.state === "present" ? "added" : "removed",
+          attributes: [],
+        },
+      ];
+    const attributes = [...new Set([...Object.keys(a.attributes), ...Object.keys(b.attributes)])]
+      .sort()
+      .filter((key) => !key.startsWith('["column-') && a.attributes[key] !== b.attributes[key]);
+    return attributes.length ? [{ schema, table, owner, state: "changed", attributes }] : [];
+  });
+}
+
+export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
+  const { baseline, desired, connection, applicationMigration } = input;
+  const managedOwners = managedPostgresObjects([baseline.manifest, desired.manifest], connection);
+  requirePlanInput(managedOwners.length > 0, "empty-inspection-scope");
+  const expected = checkedSnapshot(input.baselineSnapshot, connection, managedOwners);
+  const actual = checkedSnapshot(input.actualSnapshot, connection, managedOwners);
+  const target =
+    input.desiredSnapshot && checkedSnapshot(input.desiredSnapshot, connection, managedOwners);
+  const drift = compareSnapshots(managedOwners, expected, actual);
+  const changes = compareDeclarations(baseline, desired);
+  const { impact, impactEdges } = collectImpact(baseline, desired, changes);
+  const byId = new Map(
+    [...baseline.manifest.nodes, ...desired.manifest.nodes].map((node) => [node.id, node]),
+  );
+  const previousById = new Map(baseline.manifest.nodes.map((node) => [node.id, node]));
+  const relationFor = (rows: ReturnType<typeof checkedSnapshot>, node: DataNode) =>
+    rows.find(
+      ({ schema, table }) => schema === node.definition.schema && table === node.definition.table,
+    );
+  const bindingChanges = changes.filter(({ node: id, kind, field }) => {
+    const node = byId.get(id);
+    if (node?.definition.connection !== connection) return false;
+    if (kind === "added" || kind === "removed" || kind === "physical-binding") return true;
+    if (node.kind !== "source") return false;
+    if (kind === "column-removed") return applicationMigration !== undefined;
+    if (
+      kind !== "nullable-column-added" &&
+      kind !== "required-column-added" &&
+      kind !== "source-mapping"
+    )
+      return false;
+    const column = sourceColumn(node, field);
+    const previous = relationFor(expected, node);
+    return (
+      column &&
+      (previous?.state !== "present" || !observedColumnMatches(previous.attributes, column))
+    );
+  });
+  const desiredOwners = managedPostgresObjects([desired.manifest], connection);
+  const targetContainsDeclarations =
+    target &&
+    desiredOwners.every(({ schema, table, owner }) => {
+      const object = target.find((row) => row.schema === schema && row.table === table);
+      if (object?.state !== "present") return false;
+      if (owner === "warehouse" && object.attributes['["kind"]'] !== hash("r")) return false;
+      const declared = desired.manifest.nodes.flatMap(({ kind, definition }) => {
+        if (
+          definition.owner !== owner ||
+          definition.connection !== connection ||
+          definition.schema !== schema ||
+          definition.table !== table
+        )
+          return [];
+        if (kind === "source")
+          return Object.values(definition.columns as Record<string, SourceColumn>);
+        if (kind === "model" && owner === "warehouse" && Array.isArray(definition.columns))
+          return definition.columns as Pick<SourceColumn, "name" | "sqlType" | "nullable">[];
+        return [];
+      });
+      return declared.every((column) => observedColumnMatches(object.attributes, column));
+    });
+  const reviewedTargetMatches =
+    target &&
+    hash(target) === hash(actual) &&
+    targetContainsDeclarations &&
+    bindingChanges.every(({ node: id, kind, field }) => {
+      const node = byId.get(id);
+      if (!node || kind === "removed" || node.definition.owner === "warehouse") return false;
+      if (node.kind === "source" && field !== undefined) {
+        const previous = relationFor(expected, node);
+        const reviewed = relationFor(target, node);
+        if (reviewed?.state !== "present") return false;
+        if (kind === "column-removed") {
+          const old = sourceColumn(previousById.get(id), field);
+          if (!old || previous?.state !== "present") return false;
+          const key = JSON.stringify(["columns", old.name]);
+          return (
+            Object.hasOwn(previous.attributes, key) && !Object.hasOwn(reviewed.attributes, key)
+          );
+        }
+        const column = sourceColumn(node, field);
+        if (!column) return false;
+        const key = JSON.stringify(["columns", column.name]);
+        return (
+          observedColumnMatches(reviewed.attributes, column) &&
+          previous?.attributes[key] !== reviewed.attributes[key]
+        );
+      }
+      const { definition } = node;
+      return drift.some(
+        ({ owner, schema, table, state }) =>
+          state !== "unknown" &&
+          owner === definition.owner &&
+          schema === definition.schema &&
+          (table === definition.table ||
+            (Array.isArray(definition.tables) && definition.tables.includes(table))),
+      );
+    });
+  const schemaState: ChangePlan["schemaState"] =
+    drift.some((entry) => entry.state === "unknown") ||
+    target?.some(({ state }) => state === "unknown")
+      ? "unknown"
+      : reviewedTargetMatches
+        ? "matches-reviewed-target"
+        : drift.length
+          ? "drift"
+          : "matches-baseline";
+  const destructiveChanges = changes.filter(({ kind }) => DESTRUCTIVE.has(kind));
+  const nativeOperations: NativeOperation[] = [];
+  const artifactHashes = {
+    ...Object.fromEntries(
+      Object.entries(baseline.manifest.artifacts).map(([path, digest]) => [
+        `baseline/${path}`,
+        digest,
+      ]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(desired.manifest.artifacts).map(([path, digest]) => [
+        `desired/${path}`,
+        digest,
+      ]),
+    ),
+  };
+  const toolchainRefs: Record<string, string> = {
+    planner: "1",
+    baselineCompiler: baseline.manifest.compilerVersion,
+    baselineProvider: baseline.manifest.providerVersion,
+    desiredCompiler: desired.manifest.compilerVersion,
+    desiredProvider: desired.manifest.providerVersion,
+  };
+  if (applicationMigration) {
+    requirePlanInput(
+      /^[A-Za-z0-9_-][A-Za-z0-9_./-]*\.sql$/.test(applicationMigration.artifact) &&
+        applicationMigration.artifact
+          .split("/")
+          .every((part) => part && part !== "." && part !== "..") &&
+        /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(applicationMigration.drizzleKitVersion),
+      "invalid-application-migration",
+    );
+    artifactHashes[`application/${applicationMigration.artifact}`] = hashText(
+      applicationMigration.sql,
+    );
+    toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
+  }
+  if (schemaState !== "matches-reviewed-target") {
+    if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "application")) {
+      nativeOperations.push(
+        applicationMigration
+          ? {
+              owner: "application",
+              disposition: "external-migration",
+              artifact: `application/${applicationMigration.artifact}`,
+            }
+          : { owner: "application", disposition: "manual" },
+      );
+    }
+    if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
+      const files = Object.keys(desired.manifest.artifacts)
+        .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
+        .sort();
+      if (
+        destructiveChanges.some(({ node }) => {
+          const definition = byId.get(node)?.definition;
+          return definition?.owner === "warehouse" && definition.connection === connection;
+        }) ||
+        files.length !== 1
+      )
+        nativeOperations.push({ owner: "warehouse", disposition: "manual" });
+      else
+        nativeOperations.push({
+          owner: "warehouse",
+          disposition: "review-generated-sql",
+          artifact: `desired/${files[0]}`,
+        });
+    }
+  }
+  const backfillRequirements = changes.filter(
+    ({ kind }) => BREAKING.has(kind) && !DESTRUCTIVE.has(kind),
+  );
+  const validationSteps = [
+    ...(schemaState === "drift" || schemaState === "unknown" ? ["reconcile-managed-schema"] : []),
+    ...(impact.some(({ certainty }) => certainty === "unknown")
+      ? ["review-opaque-dependencies"]
+      : []),
+    ...(backfillRequirements.length || destructiveChanges.length
+      ? ["expand", "backfill", "validate", "cutover"]
+      : []),
+    ...(nativeOperations.length ? ["review-migration-ownership-and-artifacts"] : []),
+  ];
+  const compatibility: ChangePlan["compatibility"] = changes.some(({ kind }) => BREAKING.has(kind))
+    ? "breaking"
+    : validationSteps.length || changes.some(({ kind }) => kind === "partition-or-storage")
+      ? "requires-review"
+      : "compatible";
+  const body = {
+    formatVersion: 1 as const,
+    connection,
+    toolchainRefs,
+    baselineFingerprints: { manifest: hash(baseline.manifest), schema: hash(expected) },
+    desiredManifestHash: hash(desired.manifest),
+    managedOwners,
+    changes,
+    drift,
+    actualSchemaHash: hash(actual),
+    ...(target ? { desiredSchemaHash: hash(target) } : {}),
+    schemaState,
+    nativeOperations,
+    impact,
+    impactEdges,
+    backfillRequirements,
+    validationSteps,
+    compatibility,
+    destructiveChanges,
+    artifactHashes,
+  };
+  const content = structuredClone(body);
+  return freezePlan({ id: hash(content), ...content });
+}
+
+function freezePlan<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const member of Object.values(value)) freezePlan(member);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export function verifyDataChangePlan(plan: ChangePlan, input: DataChangePlanInput): ChangePlan {
+  const current = createDataChangePlan(input);
+  requirePlanInput(canonical(plan) === canonical(current), "change-plan-mismatch");
+  return current;
+}

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { postgresResource } from "@croco/testing-resources";
 import { c, compileFact, defineFact, validateRow } from "@croco/warehouse-core";
@@ -12,6 +12,8 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compileDataConfig } from "../libs/compiler";
+import { createDataChangePlan } from "../libs/changePlan";
+import { inspectPostgresDataSchema } from "../libs/postgresInspection";
 
 import type { PostgresTestConnection } from "@croco/testing-resources";
 import type { WarehouseAccess, WarehouseQuality } from "@croco/warehouse-core/runtime";
@@ -72,6 +74,158 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       await cancellationPool?.end();
       await dispose?.();
     });
+
+    it("inspects managed PostgreSQL drift with a read-only role", async () => {
+      const compiled = await compileDataConfig({
+        connections: [{ id: "warehouse", env: "DATABASE_URL" }],
+        sources: [],
+        models: [
+          {
+            backend: "external",
+            fact,
+            connection: "warehouse",
+            schema: "reviewed",
+            table: "payments",
+            location: { file: "src/tests/DataCompiler.integration.spec.ts", line: 20, column: 1 },
+          },
+        ],
+        pipelines: [],
+      });
+      const role = `schema_reader_${randomUUID().replaceAll("-", "")}`;
+      const db = connection.pool;
+      const password = randomUUID();
+      await db.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
+      await db.query("CREATE SCHEMA reviewed");
+      await db.query("CREATE TABLE reviewed.payments (id text NOT NULL)");
+      await db.query("CREATE TABLE reviewed.unmanaged (id text)");
+      await db.query("INSERT INTO reviewed.unmanaged VALUES ('preserve-me')");
+      const url = new URL(connection.connectionString);
+      url.username = role;
+      url.password = password;
+      const manifest = compiled.manifest;
+      const capture = () => inspectPostgresDataSchema([manifest, manifest], "warehouse", url.href);
+      expect((await capture()).objects).toEqual([
+        { schema: "reviewed", table: "payments", state: "unknown", attributes: {} },
+      ]);
+      await db.query(`GRANT USAGE ON SCHEMA reviewed TO "${role}"`);
+      expect((await capture()).objects[0]?.state).toBe("unknown");
+      await db.query(`GRANT SELECT ON reviewed.payments TO "${role}"`);
+      const reader = new Pool({ connectionString: url.href, max: 1 });
+      try {
+        expect(
+          (
+            await reader.query(
+              "SELECT current_user, session_user, current_setting('transaction_read_only') AS read_only",
+            )
+          ).rows,
+        ).toEqual([{ current_user: role, session_user: role, read_only: "off" }]);
+      } finally {
+        await reader.end();
+      }
+      const baselineSnapshot = await capture();
+      expect(baselineSnapshot.objects).toHaveLength(1);
+      expect(baselineSnapshot.objects[0]?.state).toBe("present");
+      await db.query("ALTER TABLE reviewed.payments ADD COLUMN amount numeric(8,2)");
+      await db.query("CREATE INDEX payment_amount_idx ON reviewed.payments (amount)");
+      await db.query("CREATE INDEX unmanaged_id_idx ON reviewed.unmanaged (id)");
+      const actualSnapshot = await capture();
+      const amount = actualSnapshot.objects[0]?.attributes;
+      expect(amount?.['["column-type","amount"]']).toBe(
+        createHash("sha256").update('"numeric(8,2)"').digest("hex"),
+      );
+      expect(amount?.['["column-nullable","amount"]']).toBe(
+        createHash("sha256").update("true").digest("hex"),
+      );
+
+      const reviewed = {
+        manifest,
+        descriptors: new Map([["model:compiler_payments", await compileFact(fact)]]),
+      };
+      const input = {
+        baseline: reviewed,
+        desired: reviewed,
+        connection: "warehouse",
+        baselineSnapshot,
+        actualSnapshot,
+      };
+      const plan = createDataChangePlan(input);
+      expect(plan.drift).toEqual([
+        {
+          schema: "reviewed",
+          table: "payments",
+          owner: "external",
+          state: "changed",
+          attributes: ['["columns","amount"]', '["indexes","payment_amount_idx"]'],
+        },
+      ]);
+      expect(plan.schemaState).toBe("drift");
+      expect(plan.nativeOperations).toEqual([]);
+      const targetMatch = createDataChangePlan({ ...input, desiredSnapshot: actualSnapshot });
+      expect(targetMatch.schemaState).toBe("matches-reviewed-target");
+      expect(targetMatch.drift).toEqual(plan.drift);
+      expect((await db.query("SELECT id FROM reviewed.unmanaged")).rows).toEqual([
+        { id: "preserve-me" },
+      ]);
+      expect(
+        (await db.query("SELECT to_regclass('reviewed.warehouse_models') AS checkpoint")).rows,
+      ).toEqual([{ checkpoint: null }]);
+    }, 30_000);
+
+    it("detects subpartition key drift when relation names and bounds stay the same", async () => {
+      const location = { file: "src/tests/DataCompiler.integration.spec.ts", line: 20, column: 1 };
+      const { manifest } = await compileDataConfig({
+        connections: [{ id: "warehouse", env: "DATABASE_URL" }],
+        sources: [],
+        models: [
+          {
+            backend: "external",
+            fact,
+            connection: "warehouse",
+            schema: "nested",
+            table: "receipts",
+            location,
+          },
+        ],
+        pipelines: [],
+      });
+      const db = connection.pool;
+      await db.query("CREATE SCHEMA nested");
+      await db.query(
+        "CREATE TABLE nested.receipts (id integer, tenant integer) PARTITION BY RANGE (id)",
+      );
+      const capture = () =>
+        inspectPostgresDataSchema([manifest], "warehouse", connection.connectionString);
+      await db.query(
+        "CREATE TABLE nested.receipts_first PARTITION OF nested.receipts FOR VALUES FROM (0) TO (100) PARTITION BY HASH (tenant)",
+      );
+      const expected = await capture();
+      await db.query("DROP TABLE nested.receipts_first");
+      await db.query(
+        "CREATE TABLE nested.receipts_first PARTITION OF nested.receipts FOR VALUES FROM (0) TO (100) PARTITION BY HASH (id)",
+      );
+      const actual = await capture();
+      const reviewed = {
+        manifest,
+        descriptors: new Map([["model:compiler_payments", await compileFact(fact)]]),
+      };
+      expect(
+        createDataChangePlan({
+          baseline: reviewed,
+          desired: reviewed,
+          connection: "warehouse",
+          baselineSnapshot: expected,
+          actualSnapshot: actual,
+        }).drift,
+      ).toEqual([
+        {
+          schema: "nested",
+          table: "receipts",
+          owner: "external",
+          state: "changed",
+          attributes: ['["partitioning"]'],
+        },
+      ]);
+    }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {
       const compiled = await compileDataConfig({

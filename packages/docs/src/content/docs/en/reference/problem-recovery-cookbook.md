@@ -2112,7 +2112,7 @@ Sources:
 
 Sources:
 
-- `packages/cli/src/commands/data.ts:25:10` (problem-constructor)
+- `packages/cli/src/commands/data.ts:26:10` (problem-constructor)
 
 <a id="data-config-runtime-location"></a>
 
@@ -2130,7 +2130,7 @@ Sources:
 
 Sources:
 
-- `packages/cli/src/commands/data.ts:83:44` (problem-constructor)
+- `packages/cli/src/commands/data.ts:84:44` (problem-constructor)
 
 <a id="data-config-worker-failed"></a>
 
@@ -2148,7 +2148,7 @@ Sources:
 
 Sources:
 
-- `packages/cli/src/commands/data.ts:28:10` (problem-constructor)
+- `packages/cli/src/commands/data.ts:29:10` (problem-constructor)
 
 <a id="domain-auto-join-recovery-failed"></a>
 
