@@ -149,37 +149,40 @@ export class ApiKeyManager {
     };
   }
 
-  async revoke(id: string): Promise<RevokeApiKeyResult> {
+  async revoke(tenantId: string, id: string): Promise<RevokeApiKeyResult> {
     const keyData = await this.store.findById(id);
+    if (!keyData || keyData.tenantId !== tenantId) {
+      return {};
+    }
     await this.store.revoke(id);
 
-    let degraded = false;
-
-    if (keyData) {
-      degraded = this.eventBus
-        ? await this.runSideEffect(
-            "ApiKeyRevokedEvent publish failed",
-            this.eventBus.publish(
-              new ApiKeyRevokedEvent({
-                keyId: id,
-                tenantId: keyData.tenantId,
-                revokedAt: new Date(),
-              }),
-            ),
-          )
-        : false;
-    }
+    const degraded = this.eventBus
+      ? await this.runSideEffect(
+          "ApiKeyRevokedEvent publish failed",
+          this.eventBus.publish(
+            new ApiKeyRevokedEvent({
+              keyId: id,
+              tenantId,
+              revokedAt: new Date(),
+            }),
+          ),
+        )
+      : false;
 
     return degraded ? { degraded: true } : {};
   }
 
-  async rotate(id: string, options: RotateApiKeyOptions): Promise<RotateApiKeyResult> {
+  async rotate(
+    tenantId: string,
+    id: string,
+    options: RotateApiKeyOptions,
+  ): Promise<RotateApiKeyResult> {
     if (options.idempotencyKey.trim().length === 0 || options.idempotencyKey.length > 255) {
       throw new InvalidApiKeyRotationIdempotencyKeyProblem();
     }
 
     const existingKey = await this.store.findById(id);
-    if (!existingKey) {
+    if (!existingKey || existingKey.tenantId !== tenantId) {
       throw new ApiKeyNotFoundProblem(id);
     }
     if (!this.rotationProtector) {
@@ -197,13 +200,13 @@ export class ApiKeyManager {
     const protectionContext = {
       oldKeyId: id,
       newKeyId,
-      tenantId: existingKey.tenantId,
+      tenantId,
       idempotencyKey: options.idempotencyKey,
     };
     const event = new ApiKeyRotatedEvent({
       oldKeyId: id,
       newKeyId,
-      tenantId: existingKey.tenantId,
+      tenantId,
     });
     const rotation = await this.store.rotate({
       oldKeyId: id,
@@ -213,7 +216,7 @@ export class ApiKeyManager {
         shortToken,
         hash,
       },
-      tenantId: existingKey.tenantId,
+      tenantId,
       idempotencyKey: options.idempotencyKey,
       recoveryCiphertext: this.rotationProtector.encrypt(fullKey, protectionContext),
       eventStatus: this.eventBus ? "pending" : "completed",

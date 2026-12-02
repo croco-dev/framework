@@ -5,6 +5,7 @@ import { ApiKeyGenerator } from "../libs/apikey/ApiKeyGenerator";
 import { ApiKeyHasher } from "../libs/apikey/ApiKeyHasher";
 import { ApiKeyManager } from "../libs/apikey/ApiKeyManager";
 import { AesGcmApiKeyRotationProtector } from "../libs/apikey/ApiKeyRotationProtector";
+import { ApiKeyNotFoundProblem } from "../libs/apikey/problems/ApiKeyNotFoundProblem";
 import {
   ApiKeyCreatedEvent,
   ApiKeyRevokedEvent,
@@ -350,7 +351,7 @@ describe("ApiKeyManager", () => {
     });
 
     it("should return null for revoked key", async () => {
-      await manager.revoke(createdKey.id);
+      await manager.revoke("tenant_123", createdKey.id);
 
       const principal = await manager.verify(createdKey.key);
       expect(principal).toBeNull();
@@ -494,10 +495,10 @@ describe("ApiKeyManager", () => {
       };
       const created = await manager.create(options);
 
-      await manager.revoke(created.id);
+      await manager.revoke("tenant_123", created.id);
 
       expect(mockStore.revoke).toHaveBeenCalledWith(created.id);
-      expect(await manager.revoke(created.id)).toEqual({});
+      expect(await manager.revoke("tenant_123", created.id)).toEqual({});
     });
 
     it("should publish ApiKeyRevokedEvent on success", async () => {
@@ -508,7 +509,7 @@ describe("ApiKeyManager", () => {
       };
       const created = await manager.create(options);
 
-      await manager.revoke(created.id);
+      await manager.revoke("tenant_123", created.id);
 
       expect(mockEventBus.publish).toHaveBeenCalled();
       const publishedEvent = mockEventBus.publish.mock.calls[1][0];
@@ -527,7 +528,7 @@ describe("ApiKeyManager", () => {
       };
       const created = await managerWithoutBus.create(options);
 
-      await expect(managerWithoutBus.revoke(created.id)).resolves.toEqual({});
+      await expect(managerWithoutBus.revoke("tenant_123", created.id)).resolves.toEqual({});
 
       expect(mockStore.revoke).toHaveBeenCalledWith(created.id);
     });
@@ -543,12 +544,29 @@ describe("ApiKeyManager", () => {
 
       mockEventBus.publish.mockRejectedValueOnce(new Error("publish failed"));
 
-      const result = await manager.revoke(created.id);
+      const result = await manager.revoke("tenant_123", created.id);
 
       expect(result).toEqual({ degraded: true });
       expect(recordErrorSpy).toHaveBeenCalled();
 
       recordErrorSpy.mockRestore();
+    });
+
+    it("should treat a key of another tenant like a missing key", async () => {
+      const created = await manager.create({
+        name: "Test Key",
+        tenantId: "tenant_123",
+        permissions: ["read:users"],
+      });
+      mockEventBus.publish.mockClear();
+
+      const foreign = await manager.revoke("tenant_456", created.id);
+      const missing = await manager.revoke("tenant_456", "nonexistent_id");
+
+      expect(foreign).toEqual(missing);
+      expect(mockStore.revoke).not.toHaveBeenCalled();
+      expect(mockEventBus.publish).not.toHaveBeenCalled();
+      expect(await manager.verify(created.key)).toMatchObject({ tenantId: "tenant_123" });
     });
   });
 
@@ -574,7 +592,9 @@ describe("ApiKeyManager", () => {
         prefix: "sk_live",
       });
 
-      const rotated = await manager.rotate(created.id, { idempotencyKey: "rotation-underscore" });
+      const rotated = await manager.rotate("tenant_123", created.id, {
+        idempotencyKey: "rotation-underscore",
+      });
       const principal = await manager.verify(rotated.key);
 
       expect(principal?.id).toBe(rotated.id);
@@ -582,7 +602,9 @@ describe("ApiKeyManager", () => {
     });
 
     it("should create a new key and revoke the old one", async () => {
-      const result = await manager.rotate(originalKey.id, { idempotencyKey: "rotation-1" });
+      const result = await manager.rotate("tenant_123", originalKey.id, {
+        idempotencyKey: "rotation-1",
+      });
 
       expect(result.key).not.toBe(originalKey.key);
       expect(result.id).not.toBe(originalKey.id);
@@ -592,7 +614,7 @@ describe("ApiKeyManager", () => {
     });
 
     it("should preserve original key properties", async () => {
-      await manager.rotate(originalKey.id, { idempotencyKey: "rotation-1" });
+      await manager.rotate("tenant_123", originalKey.id, { idempotencyKey: "rotation-1" });
 
       const rotationCall = mockStore.rotate.mock.calls[0][0];
       const replacement = await mockStore.findById(rotationCall.replacement.id);
@@ -605,12 +627,54 @@ describe("ApiKeyManager", () => {
 
     it("should throw error for non-existent key", async () => {
       await expect(
-        manager.rotate("nonexistent_id", { idempotencyKey: "rotation-missing" }),
+        manager.rotate("tenant_123", "nonexistent_id", { idempotencyKey: "rotation-missing" }),
       ).rejects.toThrow("API Key with id 'nonexistent_id' not found");
     });
 
+    it("should reject a key of another tenant with the missing-key problem", async () => {
+      const foreign = await manager
+        .rotate("tenant_456", originalKey.id, { idempotencyKey: "rotation-foreign" })
+        .catch((error: unknown) => error);
+      const missing = await manager
+        .rotate("tenant_456", "nonexistent_id", { idempotencyKey: "rotation-foreign" })
+        .catch((error: unknown) => error);
+
+      expect(foreign).toBeInstanceOf(ApiKeyNotFoundProblem);
+      expect(missing).toBeInstanceOf(ApiKeyNotFoundProblem);
+      expect((foreign as ApiKeyNotFoundProblem).code).toBe((missing as ApiKeyNotFoundProblem).code);
+      expect(mockStore.rotate).not.toHaveBeenCalled();
+      expect(await manager.verify(originalKey.key)).toMatchObject({ tenantId: "tenant_123" });
+    });
+
+    it("should reject a key of another tenant as missing before checking rotation protection", async () => {
+      const managerWithoutProtector = new ApiKeyManager(mockStore, generator, hasher);
+
+      await expect(
+        managerWithoutProtector.rotate("tenant_456", originalKey.id, {
+          idempotencyKey: "rotation-foreign",
+        }),
+      ).rejects.toThrow(ApiKeyNotFoundProblem);
+      await expect(
+        managerWithoutProtector.rotate("tenant_456", "nonexistent_id", {
+          idempotencyKey: "rotation-foreign",
+        }),
+      ).rejects.toThrow(ApiKeyNotFoundProblem);
+    });
+
+    it("should not replay a completed rotation to another tenant", async () => {
+      await manager.rotate("tenant_123", originalKey.id, { idempotencyKey: "rotation-shared" });
+
+      await expect(
+        manager.rotate("tenant_456", originalKey.id, { idempotencyKey: "rotation-shared" }),
+      ).rejects.toThrow(ApiKeyNotFoundProblem);
+      expect(mockStore.rotate).toHaveBeenCalledTimes(1);
+      expect(mockStore.rotate.mock.calls[0][0].tenantId).toBe("tenant_123");
+    });
+
     it("should publish ApiKeyRotatedEvent on success", async () => {
-      const result = await manager.rotate(originalKey.id, { idempotencyKey: "rotation-event" });
+      const result = await manager.rotate("tenant_123", originalKey.id, {
+        idempotencyKey: "rotation-event",
+      });
 
       expect(mockEventBus.publish).toHaveBeenCalled();
       const publishedEvent = mockEventBus.publish.mock.calls[1][0];
@@ -637,7 +701,7 @@ describe("ApiKeyManager", () => {
       };
       const createdKey = await managerWithoutBus.create(options);
 
-      const result = await managerWithoutBus.rotate(createdKey.id, {
+      const result = await managerWithoutBus.rotate("tenant_123", createdKey.id, {
         idempotencyKey: "rotation-no-bus",
       });
 
@@ -651,7 +715,7 @@ describe("ApiKeyManager", () => {
       mockEventBus.publish.mockReset();
       mockEventBus.publish.mockRejectedValueOnce(new Error("publish failed"));
 
-      const result = await manager.rotate(originalKey.id, {
+      const result = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-publish-failure",
       });
 
@@ -665,10 +729,10 @@ describe("ApiKeyManager", () => {
     });
 
     it("should return the same replacement for an idempotent retry", async () => {
-      const first = await manager.rotate(originalKey.id, {
+      const first = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-replay",
       });
-      const second = await manager.rotate(originalKey.id, {
+      const second = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-replay",
       });
 
@@ -686,11 +750,11 @@ describe("ApiKeyManager", () => {
         .mockRejectedValueOnce(new Error("publish failed"))
         .mockResolvedValueOnce(undefined);
 
-      const first = await manager.rotate(originalKey.id, {
+      const first = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-event-recovery",
       });
       const firstEvent = mockEventBus.publish.mock.calls[0][0] as ApiKeyRotatedEvent;
-      const second = await manager.rotate(originalKey.id, {
+      const second = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-event-recovery",
       });
       const secondEvent = mockEventBus.publish.mock.calls[1][0] as ApiKeyRotatedEvent;
@@ -708,10 +772,10 @@ describe("ApiKeyManager", () => {
     });
 
     it("should reject a second logical rotation without creating another active key", async () => {
-      await manager.rotate(originalKey.id, { idempotencyKey: "rotation-winner" });
+      await manager.rotate("tenant_123", originalKey.id, { idempotencyKey: "rotation-winner" });
 
       await expect(
-        manager.rotate(originalKey.id, { idempotencyKey: "rotation-loser" }),
+        manager.rotate("tenant_123", originalKey.id, { idempotencyKey: "rotation-loser" }),
       ).rejects.toThrow(ApiKeyRotationConflictProblem);
       expect(mockStore._getKeys().size).toBe(2);
       expect(
@@ -720,7 +784,7 @@ describe("ApiKeyManager", () => {
     });
 
     it("should persist only protected recovery material", async () => {
-      const result = await manager.rotate(originalKey.id, {
+      const result = await manager.rotate("tenant_123", originalKey.id, {
         idempotencyKey: "rotation-protected",
       });
       const input = mockStore.rotate.mock.calls[0][0];
@@ -741,7 +805,7 @@ describe("ApiKeyManager", () => {
       );
 
       await expect(
-        managerWithoutProtector.rotate(originalKey.id, {
+        managerWithoutProtector.rotate("tenant_123", originalKey.id, {
           idempotencyKey: "rotation-without-protector",
         }),
       ).rejects.toThrow("API key rotation recovery material could not be protected");
@@ -751,7 +815,9 @@ describe("ApiKeyManager", () => {
     it.each(["", "   ", "x".repeat(256)])(
       "should reject invalid rotation idempotency key %j",
       async (idempotencyKey) => {
-        await expect(manager.rotate(originalKey.id, { idempotencyKey })).rejects.toThrow(
+        await expect(
+          manager.rotate("tenant_123", originalKey.id, { idempotencyKey }),
+        ).rejects.toThrow(
           "API key rotation idempotency key must contain between 1 and 255 characters",
         );
         expect(mockStore.rotate).not.toHaveBeenCalled();

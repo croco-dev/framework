@@ -17,5 +17,6 @@ paths = [
   '''^docs/infrastructure-reviews/clerk-workers-auth-subset\.json$''',
   '''^docs/infrastructure-reviews/3295-codegen-cwd\.json$''',
   '''^docs/infrastructure-reviews/3710-di-check-working-directory\.json$''',
+  '''^docs/infrastructure-reviews/api-key-tenant-scoped-revoke-rotate\.json$''',
   '''(^|/)packages/[^/]+/src/tests/.*\.spec\.ts$''',
 ]

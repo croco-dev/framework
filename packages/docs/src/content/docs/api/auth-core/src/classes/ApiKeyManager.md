@@ -79,9 +79,13 @@ API 키 생성, 검증, 폐기, 회전을 담당하는 관리자입니다.
 
 ### revoke()
 
-> **revoke**(`id`): `Promise`\<`RevokeApiKeyResult`\>
+> **revoke**(`tenantId`, `id`): `Promise`\<`RevokeApiKeyResult`\>
 
 #### Parameters
+
+##### tenantId
+
+`string`
 
 ##### id
 
@@ -95,9 +99,13 @@ API 키 생성, 검증, 폐기, 회전을 담당하는 관리자입니다.
 
 ### rotate()
 
-> **rotate**(`id`, `options`): `Promise`\<[`RotateApiKeyResult`](/api/auth-core/src/type-aliases/rotateapikeyresult/)\>
+> **rotate**(`tenantId`, `id`, `options`): `Promise`\<[`RotateApiKeyResult`](/api/auth-core/src/type-aliases/rotateapikeyresult/)\>
 
 #### Parameters
+
+##### tenantId
+
+`string`
 
 ##### id
 

@@ -192,7 +192,9 @@ describe("ApiKey Security", () => {
 
     it("rotate 실패 시 에러 메시지에 키 정보 포함하지 않음", async () => {
       try {
-        await manager.rotate("nonexistent_key_id", { idempotencyKey: "missing-rotation" });
+        await manager.rotate("tenant_123", "nonexistent_key_id", {
+          idempotencyKey: "missing-rotation",
+        });
         expect.fail("에러가 발생해야 함");
       } catch (error) {
         expect(error).toBeInstanceOf(Error);

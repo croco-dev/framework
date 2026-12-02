@@ -76,6 +76,13 @@
           "owner": "kang-heewon",
           "reason": "Gitleaks reports the public redactDiagnosticCredentials.ts SHA-256 digest in the #4257 infrastructure review as a generic API key. The digest was recomputed from the source file and matches exactly. The exception covers this single public review record across squash commits, which commit-bound fingerprints did not. Re-review the record by the deadline.",
           "reviewBy": "2027-01-31"
+        },
+        {
+          "kind": "path",
+          "value": "^docs/infrastructure-reviews/api-key-tenant-scoped-revoke-rotate\\.json$",
+          "owner": "kang-heewon",
+          "reason": "Gitleaks reports the public ApiKeyManager.ts SHA-256 digest in the tenant-scoped API key revoke and rotate infrastructure review as a generic API key. The digest was recomputed from the source file and matches exactly. The exception covers this single public review record across squash commits. Re-review the record by the deadline.",
+          "reviewBy": "2027-01-31"
         }
       ],
       "ignoreFingerprints": [
