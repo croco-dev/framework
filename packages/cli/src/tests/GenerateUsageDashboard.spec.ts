@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCrocoCommandRuntime, runWithCrocoCommandRuntime } from "../libs/cliRuntime.js";
@@ -492,6 +492,7 @@ await app.listen(3000);
         tempPrefix: path.join(process.cwd(), ".usage-dashboard-access-"),
       });
       await runGenerateUsageDashboard({ cwd });
+      await linkWorkspacePackages(cwd, ["auth-core", "protocols-rest", "transports-http"]);
       const apiSrc = path.join(cwd, "apps", "api-server", "src");
       await fs.writeFile(path.join(apiSrc, "saasDemo.ts"), usageDashboardRuntimeFixture());
       await fs.writeFile(path.join(apiSrc, "usageDashboardHarness.ts"), usageDashboardHarness());
@@ -1110,6 +1111,20 @@ ${controllerContent.slice(helpersStart)}`;
 
 async function importGeneratedModule<T>(filePath: string): Promise<T> {
   return (await import(pathToFileURL(filePath).href)) as T;
+}
+
+// The generated app imports packages that @croco/cli does not depend on; link them the way the
+// generated app's own workspace would.
+async function linkWorkspacePackages(cwd: string, packageDirs: readonly string[]): Promise<void> {
+  const scopeDir = path.join(cwd, "node_modules", "@croco");
+  await fs.mkdir(scopeDir, { recursive: true });
+  for (const packageDir of packageDirs) {
+    await fs.symlink(
+      fileURLToPath(new URL(`../../../${packageDir}`, import.meta.url)),
+      path.join(scopeDir, packageDir),
+      "dir",
+    );
+  }
 }
 
 function usageDashboardRuntimeFixture(): string {
