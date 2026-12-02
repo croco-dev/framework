@@ -15,7 +15,11 @@ import {
   seedAiSaasTenant,
 } from "../aiSaas";
 import { assertAiSaasSmokeContract } from "../demo/aiSmokeContract";
+import { createFixtureAuthProvider, fixtureAuthorization } from "../demo/fixtureAuth";
 import { SAAS_DEMO_ENDPOINTS_ENABLED_ENV } from "../providerProfiles";
+
+const DEMO_MEMBER = { id: "user_member", roles: ["user"], permissions: [] };
+const OUTSIDER = { id: "user_outsider", roles: ["user"], permissions: [] };
 
 const usageStateDirectory = vi.hoisted(() => {
   const environmentName = "CROCO_DEMO_USAGE_STATE_DIR";
@@ -113,6 +117,89 @@ describe("AI SaaS generated baseline", () => {
     ).rejects.toBeInstanceOf(AiTenantRequiredProblem);
   });
 
+  it("serves AI routes only to authenticated members of the requested tenant", async () => {
+    const app = await createCrocoApp({
+      profileMode: "zero-credential",
+      authProvider: createFixtureAuthProvider([
+        DEMO_MEMBER,
+        OUTSIDER,
+        { ...DEMO_MEMBER, id: "user_member_bound", tenantId: "tenant_elsewhere" },
+      ]),
+    });
+
+    try {
+      const runtime = app.applicationRuntime.get(AI_SAAS_RUNTIME_TOKEN);
+      const { tenant } = await seedAiSaasTenant(runtime, "team", "ai-route-access");
+      await runtime.saasRuntime.membershipManager.addMember(
+        tenant.id,
+        DEMO_MEMBER.id,
+        "member",
+        `ai-route-access:${tenant.id}:${DEMO_MEMBER.id}`,
+      );
+      await runtime.saasRuntime.membershipManager.addMember(
+        tenant.id,
+        "user_member_bound",
+        "member",
+        `ai-route-access:${tenant.id}:user_member_bound`,
+      );
+      const routes = [
+        { method: "POST", path: "/ai/generate" },
+        { method: "GET", path: "/ai/usage" },
+        { method: "GET", path: "/ai/invocations" },
+      ] as const;
+      const request = (
+        route: (typeof routes)[number],
+        tenantId: string,
+        headers: Record<string, string> = {},
+      ) =>
+        new Request(`http://localhost${route.path}`, {
+          method: route.method,
+          headers: { "content-type": "application/json", "x-tenant-id": tenantId, ...headers },
+          ...(route.method === "POST"
+            ? {
+                body: JSON.stringify({
+                  requestId: "ai-route-access",
+                  prompt: "Draft a short tenant onboarding email.",
+                }),
+              }
+            : {}),
+        });
+
+      for (const route of routes) {
+        const label = `${route.method} ${route.path}`;
+        const anonymous = await app.fetch(request(route, tenant.id));
+        expect(anonymous.status, label).toBe(401);
+        expect(anonymous.headers.get("content-type")).toContain("application/problem+json");
+        expect(await anonymous.json()).toMatchObject({ code: "UNAUTHORIZED" });
+
+        const denials = await Promise.all([
+          app.fetch(request(route, tenant.id, fixtureAuthorization(OUTSIDER))),
+          app.fetch(request(route, "tenant_missing", fixtureAuthorization(OUTSIDER))),
+          app.fetch(request(route, "tenant_missing", fixtureAuthorization(DEMO_MEMBER))),
+          app.fetch(request(route, tenant.id, { authorization: "Bearer user_member_bound" })),
+        ]);
+        const bodies = await Promise.all(denials.map((response) => response.json()));
+        for (const [index, response] of denials.entries()) {
+          expect(response.status, `${label} denial ${index}`).toBe(403);
+          expect(bodies[index]).toMatchObject({ code: "ai-saas/tenant-access-denied" });
+          expect(bodies[index].detail).toBe(bodies[0].detail);
+        }
+      }
+
+      const usage = await app.fetch(
+        request(routes[1], tenant.id, fixtureAuthorization(DEMO_MEMBER)),
+      );
+      expect(usage.status).toBe(200);
+      expect(await usage.json()).toMatchObject({ tenantId: tenant.id });
+      const invocations = await app.fetch(
+        request(routes[2], tenant.id, fixtureAuthorization(DEMO_MEMBER)),
+      );
+      expect(invocations.status).toBe(200);
+    } finally {
+      await app.disposeApplicationRuntime();
+    }
+  }, 90_000);
+
   it("exposes provider adapter seams without requiring live credentials", async () => {
     const runtime = createAiSaasRuntime();
     await seedAiSaasTenant(runtime, "team", "provider-seam");
@@ -133,7 +220,10 @@ describe("AI SaaS generated baseline", () => {
     let app: Awaited<ReturnType<typeof createCrocoApp>> | undefined;
 
     try {
-      app = await createCrocoApp({ profileMode: "zero-credential" });
+      app = await createCrocoApp({
+        profileMode: "zero-credential",
+        authProvider: createFixtureAuthProvider([DEMO_MEMBER]),
+      });
       const seedResponse = await app.fetch(
         new Request("http://localhost/saas/demo/seed", { method: "POST" }),
       );
@@ -145,6 +235,7 @@ describe("AI SaaS generated baseline", () => {
           headers: {
             "content-type": "application/json",
             "x-tenant-id": seed.tenant.id,
+            ...fixtureAuthorization(DEMO_MEMBER),
           },
           body: JSON.stringify({
             requestId: "application-scoped-ai-route",
@@ -174,6 +265,7 @@ describe("AI SaaS generated baseline", () => {
           headers: {
             "content-type": "application/json",
             "x-tenant-id": secondSeed.tenant.id,
+            ...fixtureAuthorization(DEMO_MEMBER),
           },
           body: JSON.stringify({
             requestId: "application-scoped-ai-route-after-reset",

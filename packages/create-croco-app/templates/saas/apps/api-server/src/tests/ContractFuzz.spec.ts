@@ -26,6 +26,11 @@ import type { MiddlewareFunction } from "@croco/transports-http";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createCrocoApp } from "../app";
 import { JobsController } from "../controllers/JobsController";
+import {
+  createFixtureAuthProvider,
+  FIXTURE_OPERATOR,
+  fixtureAuthorization,
+} from "../demo/fixtureAuth";
 import { generatedSaasProviderProfileManifest } from "../generatedSaasProviderProfile";
 import { SaasDemoSmokeProblem } from "../problems";
 
@@ -70,10 +75,12 @@ describe("generated contract verification", () => {
   it("runs bounded route fuzzing and Node/Lambda parity through the production bootstrap", async () => {
     const nodeApp = await createCrocoApp({
       profileMode: "zero-credential",
+      authProvider: createFixtureAuthProvider(),
       additionalMiddlewares: [runtimeEvidenceMiddleware],
     });
     const lambdaApp = await createCrocoApp({
       profileMode: "zero-credential",
+      authProvider: createFixtureAuthProvider(),
       additionalMiddlewares: [runtimeEvidenceMiddleware],
     });
     const nodeScopeId = nodeApp.applicationRuntime.scopeId;
@@ -223,12 +230,11 @@ function createRequest(testCase: ContractGeneratedCase): {
   return {
     path: route.path,
     options: {
-      headers: isRecord(testCase.input.headers)
-        ? {
-            ...normalizeHeaders(testCase.input.headers),
-            ...testCase.input.transportHeaders,
-          }
-        : testCase.input.transportHeaders,
+      headers: {
+        ...(isRecord(testCase.input.headers) ? normalizeHeaders(testCase.input.headers) : {}),
+        ...testCase.input.transportHeaders,
+        ...fixtureAuthorization(FIXTURE_OPERATOR),
+      },
       query: Object.keys(query).length > 0 ? query : undefined,
     },
   };

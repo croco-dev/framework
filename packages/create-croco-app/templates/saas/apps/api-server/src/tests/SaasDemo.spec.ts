@@ -20,6 +20,12 @@ import { createCrocoApp } from "../app";
 import { JobsController } from "../controllers/JobsController";
 import { assertDemoEndpointsEnabled, SaasController } from "../controllers/SaasController";
 import { saasDemoSnapshotSchema } from "../controllers/schemas";
+import {
+  createFixtureAuthProvider,
+  FIXTURE_MEMBER,
+  FIXTURE_OPERATOR,
+  fixtureAuthorization,
+} from "../demo/fixtureAuth";
 import { renderDemoMemberHtml } from "../html";
 import { generatedSaasProviderProfileManifest } from "../generatedSaasProviderProfile";
 import { InMemoryRedisClient, InMemoryUsageStorage } from "../inMemoryAdapters";
@@ -372,6 +378,61 @@ describe("SaaS golden path demo", () => {
           process.env.NODE_ENV = previousNodeEnv;
         }
         warn.mockRestore();
+      }
+    },
+  );
+
+  executableProfileTest(
+    "admits only authenticated operators to operations routes and keeps health public",
+    async () => {
+      const app = await createCrocoApp({
+        profileMode: "zero-credential",
+        authProvider: createFixtureAuthProvider(),
+      });
+      const operatorRoutes = [
+        { method: "GET", path: "/ops/jobs" },
+        { method: "GET", path: "/ops/jobs/job_missing" },
+        { method: "GET", path: "/ops/jobs/job_missing/logs" },
+        { method: "POST", path: "/ops/jobs/job_missing/cancel" },
+        { method: "POST", path: "/ops/jobs/job_missing/replay" },
+        { method: "GET", path: "/ops/diagnostics" },
+      ] as const;
+      const request = (
+        route: (typeof operatorRoutes)[number],
+        headers: Record<string, string> = {},
+      ) =>
+        new Request(`http://localhost${route.path}`, {
+          method: route.method,
+          headers: { "content-type": "application/json", ...headers },
+          ...(route.method === "POST"
+            ? { body: JSON.stringify({ reason: "operator check" }) }
+            : {}),
+        });
+
+      try {
+        for (const route of operatorRoutes) {
+          const anonymous = await app.fetch(request(route));
+          expect(anonymous.status, `${route.method} ${route.path}`).toBe(401);
+          expect(anonymous.headers.get("content-type")).toContain("application/problem+json");
+          expect(await anonymous.json()).toMatchObject({ code: "UNAUTHORIZED", status: 401 });
+
+          const member = await app.fetch(request(route, fixtureAuthorization(FIXTURE_MEMBER)));
+          expect(member.status, `${route.method} ${route.path}`).toBe(403);
+          expect(member.headers.get("content-type")).toContain("application/problem+json");
+          expect(await member.json()).toMatchObject({ code: "FORBIDDEN", status: 403 });
+        }
+
+        const list = await app.fetch(
+          request(operatorRoutes[0], fixtureAuthorization(FIXTURE_OPERATOR)),
+        );
+        expect(list.status).toBe(200);
+        const diagnostics = await app.fetch(
+          request(operatorRoutes[5], fixtureAuthorization(FIXTURE_OPERATOR)),
+        );
+        expect(diagnostics.status).toBe(200);
+        expect((await app.fetch(new Request("http://localhost/ops/health"))).status).toBe(200);
+      } finally {
+        await app.disposeApplicationRuntime();
       }
     },
   );

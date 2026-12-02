@@ -40,11 +40,16 @@ Start the API server:
 pnpm --filter {{scope}}/api-server dev
 ```
 
+Every `/ai/*` route requires an authenticated principal that is a member of the tenant named by `x-tenant-id`. `ApplicationAuthGuard` in `apps/api-server/src/routeAccess.ts` authenticates the request through the selected profile's auth provider and answers `401` (`UNAUTHORIZED`) without valid credentials. A principal that is not a member of the requested tenant, or whose own `tenantId` differs from the header, receives `403` (`ai-saas/tenant-access-denied`); unknown tenants receive the same response, so the API does not reveal which tenants exist. There is no development switch that turns the guard off.
+
+With the `saas-node-postgres` profile, send the session token issued by the Better Auth server at `BETTER_AUTH_URL` as a bearer token. The user must be a member of the tenant.
+
 Generate text for a tenant:
 
 ```bash
 curl -X POST http://localhost:3000/ai/generate \
   -H 'content-type: application/json' \
+  -H "authorization: Bearer $SESSION_TOKEN" \
   -H 'x-tenant-id: tenant_1' \
   -d '{
     "requestId": "request_1",
@@ -56,11 +61,15 @@ curl -X POST http://localhost:3000/ai/generate \
 Read AI usage and redacted invocation logs:
 
 ```bash
-curl -H 'x-tenant-id: tenant_1' http://localhost:3000/ai/usage
-curl -H 'x-tenant-id: tenant_1' http://localhost:3000/ai/invocations
+curl -H "authorization: Bearer $SESSION_TOKEN" -H 'x-tenant-id: tenant_1' http://localhost:3000/ai/usage
+curl -H "authorization: Bearer $SESSION_TOKEN" -H 'x-tenant-id: tenant_1' http://localhost:3000/ai/invocations
 ```
 
-The smoke flow seeds its own tenants. When using the HTTP API directly, seed tenants and subscriptions through your own setup flow or reuse the demo helpers in `apps/api-server/src/aiSaas.ts`.
+The smoke flow seeds its own tenants. When using the HTTP API directly, seed tenants, subscriptions and memberships through your own setup flow or reuse the demo helpers in `apps/api-server/src/aiSaas.ts`. Tests inject a principal in code with `createCrocoApp({ profileMode: "zero-credential", authProvider: createFixtureAuthProvider([...]) })` from `apps/api-server/src/demo/fixtureAuth.ts`; `authProvider` is accepted only in zero-credential mode.
+
+The operator routes inherited from the SaaS baseline (`/ops/jobs*`, `/ops/diagnostics`) additionally require the `admin` role (Better Auth admin plugin `role`); `/ops/health` stays public for probes. Other auth providers must map their operator claim to the `admin` role before those routes admit anyone.
+
+Apps generated before this protection was added keep their previous routes. To add it, copy `routeAccess.ts`, put `@UseGuards(ApplicationAuthGuard)` on `AiController`, and copy `AiSaasService.authorizeTenant` from a newly generated `aiSaas.ts`. Then add a `@User() principal: AuthUser` parameter to `generate`, `usage` and `invocations`, and pass `await service.authorizeTenant(principal, tenantId)` to the service instead of the raw `x-tenant-id` value; without that call an authenticated non-member can still reach another tenant's AI routes.
 
 ## Plan Quotas
 

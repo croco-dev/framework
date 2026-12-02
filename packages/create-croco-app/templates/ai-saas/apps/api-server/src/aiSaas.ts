@@ -1,3 +1,4 @@
+import type { AuthUser } from "@croco/auth-core";
 import { planVersionRef } from "@croco/billing-core";
 import { Token } from "@croco/framework-context";
 import {
@@ -16,6 +17,7 @@ import {
   AiProviderUnavailableProblem,
   AiQuotaExceededProblem,
   AiRateLimitExceededProblem,
+  AiTenantAccessDeniedProblem,
   AiTenantNotFoundProblem,
   AiTenantRequiredProblem,
 } from "./aiProblems";
@@ -237,6 +239,22 @@ export class AiSaasService {
     private readonly aiUsageService: AiUsageIngestService,
     private readonly invocationLog: InMemoryAiInvocationLogStore,
   ) {}
+
+  /**
+   * Resolves the tenant an authenticated principal may act for. Unknown tenants and tenants the principal does not
+   * belong to are rejected with the same Problem so the response does not reveal which tenants exist.
+   */
+  async authorizeTenant(principal: AuthUser, tenantIdInput: string | undefined): Promise<string> {
+    const tenantId = normalizeTenantId(tenantIdInput);
+    if (principal.tenantId !== undefined && principal.tenantId !== tenantId) {
+      throw new AiTenantAccessDeniedProblem();
+    }
+    const memberships = await this.saasRuntime.membershipManager.listTenants(principal.id);
+    if (!memberships.some((membership) => membership.tenantId === tenantId)) {
+      throw new AiTenantAccessDeniedProblem();
+    }
+    return tenantId;
+  }
 
   async generateText(input: AiGenerateTextInput): Promise<AiGenerateTextResult> {
     const tenantId = normalizeTenantId(input.tenantId);

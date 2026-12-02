@@ -10,35 +10,45 @@ export type ShowOutput = { attempts: number; checkpoints?: Record<string, unknow
 export type LogsOutput = ({ data?: Record<string, unknown> | undefined; level: string; message: string; timestamp: string; })[];
 export type CancelOutput = { attempts: number; checkpoints?: Record<string, unknown> | undefined; completedAt?: string | undefined; createdAt: string; error?: unknown | undefined; errorMessage?: string | undefined; failurePolicy: { needsAttention: boolean; reason: string; recoveryAction: string; replayable: boolean; retryable: boolean; state: string; }; id: string; logCount: number; logs: ({ data?: Record<string, unknown> | undefined; level: string; message: string; timestamp: string; })[]; maxAttempts: number; metadata?: Record<string, unknown> | undefined; payload?: unknown | undefined; progress?: unknown | undefined; replayOf?: string | undefined; result?: unknown | undefined; startedAt?: string | undefined; status: string; type: string; workflowName?: string | undefined; };
 export type ReplayOutput = { attempts: number; checkpoints?: Record<string, unknown> | undefined; completedAt?: string | undefined; createdAt: string; error?: unknown | undefined; errorMessage?: string | undefined; failurePolicy: { needsAttention: boolean; reason: string; recoveryAction: string; replayable: boolean; retryable: boolean; state: string; }; id: string; logCount: number; logs: ({ data?: Record<string, unknown> | undefined; level: string; message: string; timestamp: string; })[]; maxAttempts: number; metadata?: Record<string, unknown> | undefined; payload?: unknown | undefined; progress?: unknown | undefined; replayOf?: string | undefined; result?: unknown | undefined; startedAt?: string | undefined; status: string; type: string; workflowName?: string | undefined; };
-export type ListProblem = RpcDeclaredProblem<'protocols-rest/request-validation-failed', 'ValidationError', 422> | RpcDeclaredProblem<'saas-demo/invalid-jobs-query', 'ValidationError', 422>;
+export type ListProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401> | RpcDeclaredProblem<'protocols-rest/request-validation-failed', 'ValidationError', 422> | RpcDeclaredProblem<'saas-demo/invalid-jobs-query', 'ValidationError', 422>;
 export type ListProblemDetails = RpcProblemDetailsFor<ListProblem>;
 export type ListResult = RpcClientResult<ListOutput, ListProblem>;
-export type ShowProblem = RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
+export type ShowProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401> | RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
 export type ShowProblemDetails = RpcProblemDetailsFor<ShowProblem>;
 export type ShowResult = RpcClientResult<ShowOutput, ShowProblem>;
-export type LogsProblem = RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
+export type LogsProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401> | RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
 export type LogsProblemDetails = RpcProblemDetailsFor<LogsProblem>;
 export type LogsResult = RpcClientResult<LogsOutput, LogsProblem>;
-export type CancelProblem = RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
+export type CancelProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401> | RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
 export type CancelProblemDetails = RpcProblemDetailsFor<CancelProblem>;
 export type CancelResult = RpcClientResult<CancelOutput, CancelProblem>;
-export type ReplayProblem = RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
+export type ReplayProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401> | RpcDeclaredProblem<'saas-demo/job-not-found', 'NotFound', 404>;
 export type ReplayProblemDetails = RpcProblemDetailsFor<ReplayProblem>;
 export type ReplayResult = RpcClientResult<ReplayOutput, ReplayProblem>;
 export const listProblemDeclarations = [
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' },
   { code: 'protocols-rest/request-validation-failed', category: 'ValidationError', status: 422, description: 'A request parameter does not satisfy the route contract.', cookbookPath: '/reference/problem-recovery-cookbook/#protocols-rest-request-validation-failed' },
   { code: 'saas-demo/invalid-jobs-query', category: 'ValidationError', status: 422, description: 'A jobs query parameter is invalid.', cookbookPath: '/reference/problem-recovery-cookbook/#saas-demo-invalid-jobs-query' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 export const showProblemDeclarations = [
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' },
   { code: 'saas-demo/job-not-found', category: 'NotFound', status: 404, description: 'The requested job does not exist.', cookbookPath: '/reference/problem-recovery-cookbook/#saas-demo-job-not-found' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 export const logsProblemDeclarations = [
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' },
   { code: 'saas-demo/job-not-found', category: 'NotFound', status: 404, description: 'The requested job does not exist.', cookbookPath: '/reference/problem-recovery-cookbook/#saas-demo-job-not-found' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 export const cancelProblemDeclarations = [
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' },
   { code: 'saas-demo/job-not-found', category: 'NotFound', status: 404, description: 'The requested job does not exist.', cookbookPath: '/reference/problem-recovery-cookbook/#saas-demo-job-not-found' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 export const replayProblemDeclarations = [
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' },
   { code: 'saas-demo/job-not-found', category: 'NotFound', status: 404, description: 'The requested job does not exist.', cookbookPath: '/reference/problem-recovery-cookbook/#saas-demo-job-not-found' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 export type CancelFormFieldName = 'reason';

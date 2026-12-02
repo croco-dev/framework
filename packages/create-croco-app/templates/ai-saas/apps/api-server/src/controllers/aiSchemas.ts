@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UnauthorizedProblem } from "@croco/auth-core";
 import { ProblemCategory } from "@croco/problems-core";
 import { defineRouteContract, defineRouteProblem, HttpMethod } from "@croco/protocols-rest";
 import {
@@ -6,10 +7,16 @@ import {
   AiProviderUnavailableProblem,
   AiQuotaExceededProblem,
   AiRateLimitExceededProblem,
+  AiTenantAccessDeniedProblem,
   AiTenantNotFoundProblem,
   AiTenantRequiredProblem,
 } from "../aiProblems";
 
+const unauthorizedProblem = defineRouteProblem(UnauthorizedProblem, {
+  code: "UNAUTHORIZED",
+  category: ProblemCategory.Unauthorized,
+  description: "The request carries no credentials the selected auth provider accepts.",
+});
 const tenantRequiredProblem = defineRouteProblem(AiTenantRequiredProblem, {
   code: "ai-saas/tenant-required",
   category: ProblemCategory.ValidationError,
@@ -19,6 +26,11 @@ const tenantNotFoundProblem = defineRouteProblem(AiTenantNotFoundProblem, {
   code: "ai-saas/tenant-not-found",
   category: ProblemCategory.NotFound,
   description: "The requested tenant does not exist.",
+});
+const tenantAccessDeniedProblem = defineRouteProblem(AiTenantAccessDeniedProblem, {
+  code: "ai-saas/tenant-access-denied",
+  category: ProblemCategory.Forbidden,
+  description: "The authenticated principal is not a member of the requested tenant.",
 });
 const modelRequiredProblem = defineRouteProblem(AiModelRequiredProblem, {
   code: "ai-saas/model-required",
@@ -139,7 +151,9 @@ export const generateAiRoute = defineRouteContract({
   body: aiGenerateRequestSchema,
   response: aiGenerateResponseSchema,
   problems: [
+    unauthorizedProblem,
     tenantRequiredProblem,
+    tenantAccessDeniedProblem,
     tenantNotFoundProblem,
     modelRequiredProblem,
     quotaExceededProblem,
@@ -154,7 +168,12 @@ export const aiUsageRoute = defineRouteContract({
   path: "/ai/usage",
   operationId: "getAiUsage",
   response: aiUsageStateSchema,
-  problems: [tenantRequiredProblem, tenantNotFoundProblem],
+  problems: [
+    unauthorizedProblem,
+    tenantRequiredProblem,
+    tenantAccessDeniedProblem,
+    tenantNotFoundProblem,
+  ],
 });
 
 export const aiInvocationsRoute = defineRouteContract({
@@ -163,5 +182,10 @@ export const aiInvocationsRoute = defineRouteContract({
   path: "/ai/invocations",
   operationId: "listAiInvocations",
   response: aiInvocationLogListSchema,
-  problems: [tenantRequiredProblem, tenantNotFoundProblem],
+  problems: [
+    unauthorizedProblem,
+    tenantRequiredProblem,
+    tenantAccessDeniedProblem,
+    tenantNotFoundProblem,
+  ],
 });

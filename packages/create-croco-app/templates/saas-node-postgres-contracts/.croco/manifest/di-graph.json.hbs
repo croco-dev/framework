@@ -33,7 +33,32 @@
     "packageManager": "pnpm@12.7.0"
   },
   "summary": {
-    "providers": 0
+    "providers": 2
   },
-  "providers": []
+  "providers": [
+    {
+      "id": "ApplicationAuthGuard",
+      "name": "ApplicationAuthGuard",
+      "scope": "singleton",
+      "dependencies": [
+        "AuthProvider"
+      ],
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 23,
+        "column": 8
+      }
+    },
+    {
+      "id": "ApplicationRolesGuard",
+      "name": "ApplicationRolesGuard",
+      "scope": "singleton",
+      "dependencies": [],
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 40,
+        "column": 8
+      }
+    }
+  ]
 }

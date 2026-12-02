@@ -34,7 +34,7 @@
   },
   "summary": {
     "providerProfilePackages": 16,
-    "diProviders": 0,
+    "diProviders": 2,
     "diagnostics": 0
   },
   "providerProfile": {
@@ -59,6 +59,31 @@
       "pg"
     ]
   },
-  "diProviders": [],
+  "diProviders": [
+    {
+      "id": "ApplicationAuthGuard",
+      "name": "ApplicationAuthGuard",
+      "scope": "singleton",
+      "dependencies": [
+        "AuthProvider"
+      ],
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 23,
+        "column": 8
+      }
+    },
+    {
+      "id": "ApplicationRolesGuard",
+      "name": "ApplicationRolesGuard",
+      "scope": "singleton",
+      "dependencies": [],
+      "source": {
+        "file": "apps/api-server/src/routeAccess.ts",
+        "line": 40,
+        "column": 8
+      }
+    }
+  ],
   "diagnostics": []
 }

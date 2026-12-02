@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Register the ai-saas/tenant-access-denied Problem raised by newly generated AI SaaS API servers when a principal requests another tenant's AI routes.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "e440d7ec0d0c7ae4da997067869e958ca7b6866514d5e61ae6332c90f48e75df"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated registry adds the AI SaaS template's tenant access denial and its recovery metadata; it has no Host, storage or deployment dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "scripts/problem-registry.mts",
+            "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated registry adds the AI SaaS template's tenant access denial and its recovery metadata; it has no Host, storage or deployment dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "scripts/problem-registry.mts",
+            "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated registry adds the AI SaaS template's tenant access denial and its recovery metadata; it has no Host, storage or deployment dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "scripts/problem-registry.mts",
+            "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

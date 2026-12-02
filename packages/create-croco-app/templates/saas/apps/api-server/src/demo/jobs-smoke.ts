@@ -9,6 +9,7 @@ import type {
 } from "@croco/cli";
 import { createCrocoApp } from "../app";
 import { SaasDemoSmokeProblem } from "../problems";
+import { createFixtureAuthProvider, FIXTURE_OPERATOR, fixtureAuthorization } from "./fixtureAuth";
 import { SAAS_RUNTIME_STATE_TOKEN, runSaasDemoFlow, type SaasRuntime } from "../saasDemo";
 import { assertSaasSmokeContract } from "./saasSmokeContract";
 
@@ -26,7 +27,10 @@ const CLI_JOBS_MODULE = "@croco/cli/jobs";
 const JOBS_BASE_URL = "http://localhost/ops";
 
 async function main(): Promise<void> {
-  const app = await createCrocoApp({ profileMode: "zero-credential" });
+  const app = await createCrocoApp({
+    profileMode: "zero-credential",
+    authProvider: createFixtureAuthProvider(),
+  });
   try {
     const runtime = app.applicationRuntime.get(SAAS_RUNTIME_STATE_TOKEN).current;
     const snapshot = await runSaasDemoFlow(runtime);
@@ -44,7 +48,11 @@ async function main(): Promise<void> {
       runJobsShow,
     } = (await import(CLI_JOBS_MODULE)) as CliJobsModule;
     const jobsOptions = {
-      fetch: (input: string, init?: RequestInit) => app.fetch(new Request(input, init)),
+      fetch: (input: string, init?: RequestInit) => {
+        const request = new Request(input, init);
+        request.headers.set("authorization", fixtureAuthorization(FIXTURE_OPERATOR).authorization);
+        return app.fetch(request);
+      },
       timeoutMs: 1000,
     };
 

@@ -11,8 +11,11 @@ import {
   type RouteBody,
   type RouteParam,
   type RouteQueryParam,
+  Roles,
   routeProblemResponses,
+  UseGuards,
 } from "@croco/protocols-rest";
+import { ApplicationAuthGuard, ApplicationRolesGuard, OPERATOR_ROLE } from "../routeAccess";
 import { SAAS_RUNTIME_STATE_TOKEN, type SaasRuntimeState } from "../saasDemo";
 import {
   cancelJobRoute,
@@ -68,6 +71,7 @@ async function parseOptionalJobsInteger(
 }
 
 @Controller("/ops/jobs")
+@UseGuards(ApplicationAuthGuard, ApplicationRolesGuard)
 export class JobsController {
   constructor(
     @Inject(SAAS_RUNTIME_STATE_TOKEN)
@@ -75,6 +79,7 @@ export class JobsController {
   ) {}
 
   @Get(listJobsRoute)
+  @Roles(OPERATOR_ROLE)
   @ProblemResponses(...routeProblemResponses(listJobsRoute))
   async list(
     @Query(listJobsRoute, "status") status?: RouteQueryParam<typeof listJobsRoute, "status">,
@@ -93,18 +98,21 @@ export class JobsController {
   }
 
   @Get(showJobRoute)
+  @Roles(OPERATOR_ROLE)
   @ProblemResponses(...routeProblemResponses(showJobRoute))
   async show(@Param(showJobRoute, "id") id: RouteParam<typeof showJobRoute, "id">) {
     return this.runtimeState.current.jobs.show(id);
   }
 
   @Get(jobLogsRoute)
+  @Roles(OPERATOR_ROLE)
   @ProblemResponses(...routeProblemResponses(jobLogsRoute))
   async logs(@Param(jobLogsRoute, "id") id: RouteParam<typeof jobLogsRoute, "id">) {
     return this.runtimeState.current.jobs.logs(id);
   }
 
   @Post(cancelJobRoute)
+  @Roles(OPERATOR_ROLE)
   @ProblemResponses(...routeProblemResponses(cancelJobRoute))
   async cancel(
     @Param(cancelJobRoute, "id") id: RouteParam<typeof cancelJobRoute, "id">,
@@ -114,6 +122,7 @@ export class JobsController {
   }
 
   @Post(replayJobRoute)
+  @Roles(OPERATOR_ROLE)
   @ProblemResponses(...routeProblemResponses(replayJobRoute))
   async replay(
     @Param(replayJobRoute, "id") id: RouteParam<typeof replayJobRoute, "id">,

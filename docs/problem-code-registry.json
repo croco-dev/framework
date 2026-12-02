@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1198,
+  "problemCount": 1199,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -5978,7 +5978,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
-          "line": 21,
+          "line": 34,
           "column": 1,
           "kind": "problem-class"
         }
@@ -6008,7 +6008,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
-          "line": 52,
+          "line": 65,
           "column": 1,
           "kind": "problem-class"
         }
@@ -6038,7 +6038,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
-          "line": 30,
+          "line": 43,
           "column": 1,
           "kind": "problem-class"
         }
@@ -6068,7 +6068,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
-          "line": 43,
+          "line": 56,
           "column": 1,
           "kind": "problem-class"
         }
@@ -6098,7 +6098,37 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
-          "line": 69,
+          "line": 82,
+          "column": 1,
+          "kind": "problem-class"
+        }
+      ]
+    },
+    {
+      "code": "ai-saas/tenant-access-denied",
+      "category": "Forbidden",
+      "status": 403,
+      "title": "Forbidden",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#ai-saas-tenant-access-denied",
+      "recovery": {
+        "cause": "The authenticated caller is not allowed to perform the requested action.",
+        "userAction": "Request the required permission or choose an allowed action.",
+        "operatorAction": "Review policy, role, tenant, entitlement, and impersonation context.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "safe-message",
+        "telemetry": {
+          "eventName": "croco.problem.warning",
+          "severity": "warning",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/create-croco-app/templates/ai-saas/apps/api-server/src/aiProblems.ts",
+          "line": 21,
           "column": 1,
           "kind": "problem-class"
         }
