@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The Node CLI generator writes an additional UsageDashboardGuards source file and adds UseGuards and Roles(\"admin\") to the generated controller. The generated guard components delegate to the existing auth-core AuthGuard, with the AuthProvider registered under AUTH_PROVIDER_TOKEN, and to the protocols-rest RolesGuard, whose denial becomes the auth-core ForbiddenProblem so the route contract can declare the 401 and 403 Problems; they use only the REST guard pipeline and the AuthProvider contract, and add no Host API, storage, binding or lifecycle integration.",
+      "files": {
+        "packages/cli/src/commands/generateUsageDashboard.ts": "27c54ba512705d6184ee49f9359f54c229d2cee8b2cb43f8fd662a93516f8d60"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generator runs in the Node CLI and only writes source files. The generated guard runs in the existing REST guard pipeline with the AuthProvider the application registers and needs no Node Host API, storage, or lifecycle hook.",
+          "providers": ["@croco/auth-core:AuthProvider"],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/generateUsageDashboard.ts",
+            "packages/cli/src/tests/GenerateUsageDashboard.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated guard authenticates each request through the registered AuthProvider inside the REST guard pipeline and needs no Lambda Host API, storage, or invocation lifecycle integration.",
+          "providers": ["@croco/auth-core:AuthProvider"],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/generateUsageDashboard.ts",
+            "packages/cli/src/tests/GenerateUsageDashboard.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated guard imports only auth-core, framework-context and protocols-rest guard contracts and needs no Workers binding, Container Host, storage, or lifecycle integration.",
+          "providers": ["@croco/auth-core:AuthProvider"],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/generateUsageDashboard.ts",
+            "packages/cli/src/tests/GenerateUsageDashboard.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -234,6 +234,7 @@ async function createWorkspace(): Promise<string> {
   await fs.writeFile(
     path.join(cwd, "apps", "api-server", "package.json"),
     packageManifest([
+      "@croco/auth-core",
       "@croco/billing-core",
       "@croco/entitlements-core",
       "@croco/events-core",
@@ -358,6 +359,32 @@ declare module '@croco/protocols-rest' {
   export function routeProblemResponses(
     contract: { readonly problems: readonly unknown[] },
   ): readonly unknown[];
+  export interface ExecutionContext {
+    getRequest(): Request;
+  }
+  export function Roles(...roles: string[]): MethodDecorator;
+  export class RolesGuard {
+    canActivate(context: ExecutionContext): boolean;
+  }
+  export function UseGuards(...guards: Function[]): ClassDecorator & MethodDecorator;
+}
+
+declare module '@croco/auth-core' {
+  export interface AuthProvider {
+    authenticate(request: unknown): Promise<unknown>;
+  }
+  export interface RouteExecutionContext {
+    getClass(): object;
+    getHandler(): string | symbol;
+    getRequest(): Request;
+  }
+  export const AUTH_PROVIDER_TOKEN: unique symbol;
+  export class AuthGuard {
+    constructor(authProvider?: AuthProvider);
+    canActivate(context: RouteExecutionContext): Promise<boolean>;
+  }
+  export class ForbiddenProblem extends Error {}
+  export class UnauthorizedProblem extends Error {}
 }
 
 declare module '@croco/transports-http' {
@@ -400,6 +427,10 @@ declare module '@croco/framework-context' {
   export function Component(options?: {
     readonly scope?: 'singleton' | 'request' | 'transient';
   }): ClassDecorator;
+  export function InjectOptional(token: unknown): ParameterDecorator;
+  export interface Guard<TContext> {
+    canActivate(context: TContext): boolean | Promise<boolean>;
+  }
 }
 
 declare module '@croco/meta-vite' {
@@ -456,6 +487,8 @@ declare module '@croco/problems-core' {
 
   export enum ProblemCategory {
     ValidationError = 'ValidationError',
+    Unauthorized = 'Unauthorized',
+    Forbidden = 'Forbidden',
     NotFound = 'NotFound',
     InternalServerError = 'InternalServerError',
   }

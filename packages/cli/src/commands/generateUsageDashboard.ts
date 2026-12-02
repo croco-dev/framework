@@ -253,6 +253,10 @@ function createApiSources(
       content: runtimeTemplate(apiServerDir),
     },
     {
+      path: join(usageDashboardDir, "UsageDashboardGuards.ts"),
+      content: guardsTemplate(),
+    },
+    {
       path: join(usageDashboardDir, "index.ts"),
       content: barrelTemplate(),
     },
@@ -812,11 +816,52 @@ function formatRuntimeImportError(error: unknown): string {
 `;
 }
 
+function guardsTemplate(): string {
+  return `import { AUTH_PROVIDER_TOKEN, AuthGuard, ForbiddenProblem } from "@croco/auth-core";
+import type { AuthProvider, RouteExecutionContext } from "@croco/auth-core";
+import { Component, InjectOptional } from "@croco/framework-context";
+import type { Guard } from "@croco/framework-context";
+import { RolesGuard } from "@croco/protocols-rest";
+import type { ExecutionContext } from "@croco/protocols-rest";
+
+// Route guards are resolved from the generated DI graph, which only scans application sources, so
+// package guards used directly are not registered providers and AuthGuard would be built without the
+// auth provider. These components delegate to the package guards; when no AuthProvider is registered,
+// every request is rejected.
+@Component()
+export class UsageDashboardAuthGuard implements Guard<RouteExecutionContext> {
+  private readonly authGuard: AuthGuard;
+
+  constructor(@InjectOptional(AUTH_PROVIDER_TOKEN) authProvider?: AuthProvider) {
+    this.authGuard = new AuthGuard(authProvider);
+  }
+
+  canActivate(context: RouteExecutionContext): Promise<boolean> {
+    return this.authGuard.canActivate(context);
+  }
+}
+
+@Component()
+export class UsageDashboardRolesGuard implements Guard<ExecutionContext> {
+  private readonly rolesGuard = new RolesGuard();
+
+  // Throwing the Problem class instead of returning false lets the route contract declare the 403.
+  canActivate(context: ExecutionContext): boolean {
+    if (!this.rolesGuard.canActivate(context)) {
+      throw new ForbiddenProblem();
+    }
+    return true;
+  }
+}
+`;
+}
+
 function controllerTemplate(route: RouteParts): string {
   const contractPath =
     route.methodPath === "/" ? route.controllerPath : `${route.controllerPath}${route.methodPath}`;
 
-  return `import { Component } from "@croco/framework-context";
+  return `import { ForbiddenProblem, UnauthorizedProblem } from "@croco/auth-core";
+import { Component } from "@croco/framework-context";
 import { ProblemCategory } from "@croco/problems-core";
 import {
   Controller,
@@ -828,10 +873,13 @@ import {
   ProblemResponses,
   RequestValidationProblem,
   ResponseSchema,
+  Roles,
   routeProblemResponses,
+  UseGuards,
 } from "@croco/protocols-rest";
 import type { CrocoHttpContext } from "@croco/transports-http";
 import { z } from "zod";
+import { UsageDashboardAuthGuard, UsageDashboardRolesGuard } from "../usage-dashboard/UsageDashboardGuards";
 import {
   UsageDashboardMeterNotFoundProblem,
   UsageDashboardProviderUnavailableProblem,
@@ -922,6 +970,17 @@ const usageDashboardProviderUnavailableProblem = defineRouteProblem(UsageDashboa
   description: "Usage dashboard dependencies are unavailable.",
 });
 
+const usageDashboardUnauthorizedProblem = defineRouteProblem(UnauthorizedProblem, {
+  code: "UNAUTHORIZED",
+  category: ProblemCategory.Unauthorized,
+  description: "The request has no authenticated user.",
+});
+const usageDashboardForbiddenProblem = defineRouteProblem(ForbiddenProblem, {
+  code: "FORBIDDEN",
+  category: ProblemCategory.Forbidden,
+  description: "The authenticated user does not have the admin role.",
+});
+
 const usageDashboardSnapshotRoute = defineRouteContract({
   id: "usage-dashboard.snapshot",
   method: HttpMethod.GET,
@@ -933,13 +992,17 @@ const usageDashboardSnapshotRoute = defineRouteContract({
     usageDashboardTenantNotFoundProblem,
     usageDashboardMeterNotFoundProblem,
     usageDashboardProviderUnavailableProblem,
+    usageDashboardUnauthorizedProblem,
+    usageDashboardForbiddenProblem,
   ],
 });
 
 @Component()
 @Controller("${route.controllerPath}")
+@UseGuards(UsageDashboardAuthGuard, UsageDashboardRolesGuard)
 export class UsageDashboardController {
   @Get(usageDashboardSnapshotRoute)
+  @Roles("admin")
   @ProblemResponses(...routeProblemResponses(usageDashboardSnapshotRoute))
   @ResponseSchema(usageDashboardSnapshotSchema)
   async snapshot(@Ctx() ctx: CrocoHttpContext): Promise<UsageDashboardSnapshot> {
@@ -986,7 +1049,8 @@ function readRepeatedQuery(ctx: CrocoHttpContext, name: string): readonly string
 }
 
 function barrelTemplate(): string {
-  return `export {
+  return `export { UsageDashboardAuthGuard, UsageDashboardRolesGuard } from "./UsageDashboardGuards";
+export {
   UsageDashboardMeterNotFoundProblem,
   UsageDashboardProviderUnavailableProblem,
   UsageDashboardTenantNotFoundProblem,
@@ -1078,10 +1142,18 @@ export default function UsageDashboardPage() {
     url.searchParams.set('tenantId', tenantId);
 
     fetch(url, {
+      credentials: 'same-origin',
       headers: { 'x-tenant-id': tenantId },
       signal: controller.signal,
     })
       .then(async (response) => {
+        if (response.status === 401 || response.status === 403) {
+          return {
+            status: 'error',
+            message: 'Sign in with an admin account to view tenant usage.',
+          } satisfies ViewState;
+        }
+
         if (!response.ok) {
           return {
             status: 'error',
