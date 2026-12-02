@@ -74,6 +74,28 @@ describe("Problem code registry", () => {
     ]);
   });
 
+  it("orders Problem codes in snapshots independently of the host locale", () => {
+    const definition = {
+      category: ProblemCategory.InternalServerError,
+      retryable: false,
+      public: false,
+      redaction: "operator-only",
+    } as const;
+    const registry = defineProblemRegistry({
+      package: "@croco/billing-polar",
+      problems: {
+        BILLING_POLAR_CONFIG_MISSING: definition,
+        BILLING_POLAR_CHECKOUT_FAILED: definition,
+      },
+    });
+
+    const snapshot = createProblemRegistrySnapshot([registry]);
+    expect(snapshot.packages[0]?.problemCodes).toEqual([
+      "BILLING_POLAR_CHECKOUT_FAILED",
+      "BILLING_POLAR_CONFIG_MISSING",
+    ]);
+  });
+
   it("models runtime-configurable statuses without weakening fixed entries", () => {
     const policy = {
       kind: "runtime-configurable",

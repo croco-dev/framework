@@ -1277,23 +1277,23 @@ export class Container {
     }
 
     return diagnostics.sort((left, right) => {
-      const codeOrder = left.code.localeCompare(right.code);
+      const codeOrder = left.code.localeCompare(right.code, "en-US");
       if (codeOrder !== 0) {
         return codeOrder;
       }
 
-      const tokenOrder = left.token.localeCompare(right.token);
+      const tokenOrder = left.token.localeCompare(right.token, "en-US");
       if (tokenOrder !== 0) {
         return tokenOrder;
       }
 
-      const tokenIdOrder = left.tokenId.localeCompare(right.tokenId);
+      const tokenIdOrder = left.tokenId.localeCompare(right.tokenId, "en-US");
       if (tokenIdOrder !== 0) {
         return tokenIdOrder;
       }
 
-      const pathOrder = left.pathIds.join(">").localeCompare(right.pathIds.join(">"));
-      return pathOrder === 0 ? left.message.localeCompare(right.message) : pathOrder;
+      const pathOrder = left.pathIds.join(">").localeCompare(right.pathIds.join(">"), "en-US");
+      return pathOrder === 0 ? left.message.localeCompare(right.message, "en-US") : pathOrder;
     });
   }
 
@@ -1326,8 +1326,8 @@ export class Container {
     left: { readonly label: string; readonly id: string },
     right: { readonly label: string; readonly id: string },
   ): number {
-    const labelOrder = left.label.localeCompare(right.label);
-    return labelOrder === 0 ? left.id.localeCompare(right.id) : labelOrder;
+    const labelOrder = left.label.localeCompare(right.label, "en-US");
+    return labelOrder === 0 ? left.id.localeCompare(right.id, "en-US") : labelOrder;
   }
 
   private static getSourceLocationForTokenId(tokenId: string): {
@@ -1553,9 +1553,11 @@ export class Container {
       next,
     );
     const definitions = [...graphs.values()]
-      .sort((left, right) => left.graphId.localeCompare(right.graphId))
+      .sort((left, right) => left.graphId.localeCompare(right.graphId, "en-US"))
       .flatMap((graph) =>
-        [...graph.providers].sort((left, right) => left.tokenId.localeCompare(right.tokenId)),
+        [...graph.providers].sort((left, right) =>
+          left.tokenId.localeCompare(right.tokenId, "en-US"),
+        ),
       );
 
     for (const provider of definitions) {

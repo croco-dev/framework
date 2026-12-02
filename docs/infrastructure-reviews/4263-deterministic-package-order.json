@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "architecture-policy",
+      "classification": "pure-contract",
+      "reason": "Architecture policy keeps its English package group, package directory, and diagnostic ordering across host locales.",
+      "files": {
+        "packages/architecture-policy/src/index.ts": "c8f8de49c398d7cbdae6c29d90839684cde58adc9701996619863632783cac6f"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Kubernetes API, Pod lifecycle, or Kubernetes-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/architecture-policy/src/tests/ArchitecturePolicy.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Lambda event, invocation lifecycle, or Lambda-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/architecture-policy/src/tests/ArchitecturePolicy.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Workers or Containers lifecycle, bindings, or Cloudflare-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/architecture-policy/src/tests/ArchitecturePolicy.spec.ts"]
+        }
+      }
+    },
+    {
+      "package": "framework-context",
+      "classification": "pure-contract",
+      "reason": "Request pipeline ties, generated provider registration, DI diagnostics, and runtime capability metadata keep English ordering across host locales.",
+      "files": {
+        "packages/framework-context/src/libs/Container.ts": "44b80a83a241b8859174fb689f38405431f1d068ff30d6a1ab7bce9560f5cded",
+        "packages/framework-context/src/libs/RequestPipelineGraph.ts": "1c6bd79fdd99aea9a7ddd78ecf84b3d28bd4817d3b68cc205ac34ae45e055662",
+        "packages/framework-context/src/libs/runtimeCapabilities.ts": "f461d7806dfde4a07f62eaf454bee99e539abd6377f2ce10027bc6c3c0b785fd"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Kubernetes API, Pod lifecycle, or Kubernetes-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/framework-context/src/tests/RequestPipelineGraph.spec.ts",
+            "packages/framework-context/src/tests/GeneratedDiGraph.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Lambda event, invocation lifecycle, or Lambda-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/framework-context/src/tests/RequestPipelineGraph.spec.ts",
+            "packages/framework-context/src/tests/GeneratedDiGraph.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Workers or Containers lifecycle, bindings, or Cloudflare-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/framework-context/src/tests/RequestPipelineGraph.spec.ts",
+            "packages/framework-context/src/tests/GeneratedDiGraph.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Problem registries and snapshots keep the English order of codes, packages, and source identifiers across host locales.",
+      "files": {
+        "packages/problems-core/src/libs/ProblemRegistry.ts": "647898315c74099a1803149bff0121975ade09480cab5bc47118b08b4188797a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Kubernetes API, Pod lifecycle, or Kubernetes-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/tests/ProblemRegistry.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Lambda event, invocation lifecycle, or Lambda-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/tests/ProblemRegistry.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Workers or Containers lifecycle, bindings, or Cloudflare-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/tests/ProblemRegistry.spec.ts"]
+        }
+      }
+    },
+    {
+      "package": "protocols-graphql",
+      "classification": "pure-contract",
+      "reason": "GraphQL contract snapshots and diff output keep English ordering. Existing v2 baselines remain comparable when metadata arrays were serialized in a different order.",
+      "files": {
+        "packages/protocols-graphql/src/libs/contract/GraphQLContractDiff.ts": "f66bf1500edbccfb9bb860d455cb891c3743caf1021264822f29ef97f11e616f",
+        "packages/protocols-graphql/src/libs/contract/GraphQLContractSnapshot.ts": "183d59cb131c26eb7023602ca9490964a25e59c7967f27b33bd98596b71cf335"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Kubernetes API, Pod lifecycle, or Kubernetes-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Lambda event, invocation lifecycle, or Lambda-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Workers or Containers lifecycle, bindings, or Cloudflare-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"]
+        }
+      }
+    },
+    {
+      "package": "warehouse-tooling",
+      "classification": "pure-contract",
+      "reason": "Warehouse ownership files keep English ordering for the keys of retained and newly generated files.",
+      "files": {
+        "packages/warehouse-tooling/src/libs/generate.ts": "27f8a57bdd9b036fb6cbdafdcd89b2a8ccd959856909fa16260263a7b5792bde"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Kubernetes API, Pod lifecycle, or Kubernetes-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/warehouse-tooling/src/tests/Generation.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Lambda event, invocation lifecycle, or Lambda-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/warehouse-tooling/src/tests/Generation.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison runs in memory and requires no Workers or Containers lifecycle, bindings, or Cloudflare-specific storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/warehouse-tooling/src/tests/Generation.spec.ts"]
+        }
+      }
+    }
+  ]
+}

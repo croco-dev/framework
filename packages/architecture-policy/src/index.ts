@@ -672,7 +672,7 @@ function readPackageGroups(
   const groups: Record<string, ArchitecturePolicyPackageGroup> = {};
 
   for (const [groupName, groupValue] of Object.entries(value).sort(([left], [right]) =>
-    left.localeCompare(right),
+    left.localeCompare(right, "en-US"),
   )) {
     if (!isRecord(groupValue)) {
       continue;
@@ -740,7 +740,7 @@ function readPackages(policy: NormalizedPolicy): readonly PackageInfo[] {
         },
       ];
     })
-    .sort((left, right) => left.relativeDir.localeCompare(right.relativeDir));
+    .sort((left, right) => left.relativeDir.localeCompare(right.relativeDir, "en-US"));
 }
 
 function findPackageJsonFiles(dir: string, results: string[] = []): string[] {
@@ -1030,7 +1030,7 @@ function collectIncludedFiles(policy: NormalizedPolicy): readonly string[] {
     }
   }
 
-  return [...files].sort((left, right) => left.localeCompare(right));
+  return [...files].sort((left, right) => left.localeCompare(right, "en-US"));
 }
 
 function walkFiles(dir: string, results: string[] = []): string[] {
@@ -1376,7 +1376,7 @@ function findPackageGroup(
   relativeDir: string | null,
 ): string | null {
   const groups = Object.entries(policy.packageGroups).sort(([left], [right]) =>
-    left.localeCompare(right),
+    left.localeCompare(right, "en-US"),
   );
 
   for (const [groupName, group] of groups) {
@@ -1601,10 +1601,10 @@ function ruleAppliesToSourceKind(
 
 function compareImportRecords(left: ImportRecord, right: ImportRecord): number {
   return (
-    left.file.localeCompare(right.file) ||
+    left.file.localeCompare(right.file, "en-US") ||
     left.line - right.line ||
     left.column - right.column ||
-    left.specifier.localeCompare(right.specifier)
+    left.specifier.localeCompare(right.specifier, "en-US")
   );
 }
 
@@ -1613,12 +1613,12 @@ function compareDiagnostics(
   right: ArchitecturePolicyDiagnostic,
 ): number {
   return (
-    left.file.localeCompare(right.file) ||
+    left.file.localeCompare(right.file, "en-US") ||
     left.line - right.line ||
     left.column - right.column ||
-    left.code.localeCompare(right.code) ||
-    left.ruleId.localeCompare(right.ruleId) ||
-    left.importSpecifier.localeCompare(right.importSpecifier)
+    left.code.localeCompare(right.code, "en-US") ||
+    left.ruleId.localeCompare(right.ruleId, "en-US") ||
+    left.importSpecifier.localeCompare(right.importSpecifier, "en-US")
   );
 }
 

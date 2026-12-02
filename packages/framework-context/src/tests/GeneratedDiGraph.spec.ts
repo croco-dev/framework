@@ -44,6 +44,43 @@ describe("generated DI graph", () => {
     expect(Container.get(Service)).toBeInstanceOf(Service);
   });
 
+  it("preserves generated controller registration precedence across host locales", () => {
+    class AdminController {}
+    class CheckoutController {}
+    class CouponController {}
+    const controllers = [
+      { token: CouponController, tokenId: "app:CouponController" },
+      { token: AdminController, tokenId: "app:adminController" },
+      { token: CheckoutController, tokenId: "app:CheckoutController" },
+    ];
+
+    Container.installGeneratedGraph(
+      defineGeneratedDiGraph({
+        version: GENERATED_DI_GRAPH_VERSION,
+        graphId: "test.controllers",
+        compilerVersion: "test",
+        inputHash: "input",
+        roots: controllers.map(({ token }) => token),
+        providers: controllers.map(({ token, tokenId }) => ({
+          token,
+          tokenId,
+          debugName: token.name,
+          kind: "rest-controller",
+          scope: "singleton",
+          dependencies: [],
+          factory: () => new token(),
+          sourceLocation: SOURCE,
+        })),
+      }),
+    );
+
+    expect(Container.getGeneratedProviderTokens("rest-controller")).toEqual([
+      AdminController,
+      CheckoutController,
+      CouponController,
+    ]);
+  });
+
   it("isolates singleton instances between application scopes", () => {
     class Service {}
     const graph = defineGeneratedDiGraph({

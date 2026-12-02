@@ -372,8 +372,8 @@ function compareProblemResponses(
   return compareStrings(left.code, right.code) || left.status - right.status;
 }
 
-function compareStrings(left: string, right: string): number {
-  return left.localeCompare(right);
+export function compareStrings(left: string, right: string): number {
+  return left.localeCompare(right, "en-US");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

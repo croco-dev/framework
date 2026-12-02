@@ -10,6 +10,7 @@ import {
 import {
   Field,
   GraphQLProblemResponse,
+  GraphQLProblemResponses,
   GraphQLResolver,
   Int,
   ObjectType,
@@ -116,32 +117,36 @@ describe("GraphQL contract snapshots", () => {
     class AlphaInterceptor extends AuditInterceptor {}
 
     @GraphQLResolver()
-    class ZuluResolver {
+    class CouponResolver {
       @Query(() => String)
       @UseInterceptors(ZuluInterceptor, AlphaInterceptor, ZuluInterceptor)
-      zulu(): string {
-        return "zulu";
+      couponStatus(): string {
+        return "coupon";
       }
     }
 
     @GraphQLResolver()
-    class AlphaResolver {
+    class CheckoutResolver {
       @Query(() => String)
-      alpha(): string {
-        return "alpha";
+      checkoutStatus(): string {
+        return "checkout";
       }
     }
 
-    const schema = await buildContractSchema([ZuluResolver, AlphaResolver]);
+    const schema = await buildContractSchema([CouponResolver, CheckoutResolver]);
     const snapshot = createGraphQLContractSnapshot(schema, {
-      resolvers: [ZuluResolver, AlphaResolver],
+      resolvers: [CouponResolver, CheckoutResolver],
     });
     const reordered = createGraphQLContractSnapshot(schema, {
-      resolvers: [AlphaResolver, ZuluResolver],
+      resolvers: [CheckoutResolver, CouponResolver],
     });
+    expect(snapshot.operations.map((operation) => operation.name)).toEqual([
+      "checkoutStatus",
+      "couponStatus",
+    ]);
     expect(snapshot.resolvers.map((resolver) => resolver.resolverName)).toEqual([
-      "AlphaResolver",
-      "ZuluResolver",
+      "CheckoutResolver",
+      "CouponResolver",
     ]);
     expect(snapshot.resolvers[1]?.methods[0]?.interceptors).toEqual([
       "ZuluInterceptor",
@@ -152,6 +157,95 @@ describe("GraphQL contract snapshots", () => {
       stringifyGraphQLContractSnapshot(snapshot),
     );
     expect(diffGraphQLContractSnapshots(snapshot, reordered).changes).toEqual([]);
+
+    Reflect.defineMetadata(
+      GRAPHQL_INTERCEPTORS_KEY,
+      [ZuluInterceptor, ZuluInterceptor, AlphaInterceptor],
+      CouponResolver.prototype,
+      "couponStatus",
+    );
+    const changed = createGraphQLContractSnapshot(schema, {
+      resolvers: [CheckoutResolver, CouponResolver],
+    });
+    expect(diffGraphQLContractSnapshots(snapshot, changed).changes.map(({ code }) => code)).toEqual(
+      ["graphql-resolver-interceptors-changed"],
+    );
+  });
+
+  it("compares v2 baselines whose metadata was serialized using the host locale", async () => {
+    class CheckoutGuard extends AuthGuard {}
+    class CouponGuard extends AuthGuard {}
+
+    @GraphQLResolver()
+    class StatusResolver {
+      @Query(() => String)
+      @Roles("admin", "Owner", "coupon", "checkout")
+      @UseGuards(CouponGuard, CheckoutGuard)
+      @GraphQLProblemResponses(
+        { code: "GRAPHQL_COUPON_UNAVAILABLE", category: ProblemCategory.InternalServerError },
+        { code: "GRAPHQL_CHECKOUT_UNAVAILABLE", category: ProblemCategory.InternalServerError },
+      )
+      status(): string {
+        return "ok";
+      }
+    }
+
+    const schema = await buildContractSchema([StatusResolver]);
+    const current = createGraphQLContractSnapshot(schema, { resolvers: [StatusResolver] });
+    expect(current.resolvers[0]?.methods[0]).toMatchObject({
+      guards: ["CheckoutGuard", "CouponGuard"],
+      roles: ["admin", "checkout", "coupon", "Owner"],
+      problems: [{ code: "GRAPHQL_CHECKOUT_UNAVAILABLE" }, { code: "GRAPHQL_COUPON_UNAVAILABLE" }],
+    });
+
+    const baseline = {
+      ...current,
+      resolvers: current.resolvers.map((resolver) => ({
+        ...resolver,
+        methods: resolver.methods.map((method) => ({
+          ...method,
+          guards: ["CouponGuard", "CheckoutGuard"],
+          roles: ["admin", "coupon", "checkout", "Owner"],
+          problems: [...method.problems].reverse(),
+        })),
+      })),
+    };
+    expect(diffGraphQLContractSnapshots(baseline, current).changes).toEqual([]);
+  });
+
+  it("compares distinct v2 metadata identifiers that tie in English collation", async () => {
+    const identifiers = ["مدیر", "مدی\u200cر"] as const;
+
+    @GraphQLResolver()
+    class StatusResolver {
+      @Query(() => String)
+      @Roles(...identifiers)
+      @GraphQLProblemResponses(
+        ...identifiers.map((code) => ({ code, category: ProblemCategory.InternalServerError })),
+      )
+      status(): string {
+        return "ok";
+      }
+    }
+
+    const schema = await buildContractSchema([StatusResolver]);
+    const current = createGraphQLContractSnapshot(schema, { resolvers: [StatusResolver] });
+    const baseline = {
+      ...current,
+      resolvers: current.resolvers.map((resolver) => ({
+        ...resolver,
+        methods: resolver.methods.map((method) => ({
+          ...method,
+          roles: [...method.roles].sort((left, right) => left.localeCompare(right, "ps-AF")),
+          problems: [...method.problems].sort((left, right) =>
+            left.code.localeCompare(right.code, "ps-AF"),
+          ),
+        })),
+      })),
+    };
+    expect(baseline.resolvers[0]?.methods[0]?.roles).toEqual([...identifiers].reverse());
+    expect(current.resolvers[0]?.methods[0]?.roles).toEqual(identifiers);
+    expect(diffGraphQLContractSnapshots(baseline, current).changes).toEqual([]);
   });
 
   it("classifies added and removed resolver operations in snapshot diffs", async () => {

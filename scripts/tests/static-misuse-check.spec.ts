@@ -271,6 +271,11 @@ describe("static-misuse-check.mts", () => {
         "esbuild-plugin",
         "admin-generated",
         "framework-module",
+        "framework-context",
+        "architecture-policy",
+        "protocols-graphql",
+        "problems-core",
+        "warehouse-tooling",
       ].map((name) => `packages/${name}/src/generate.ts`),
       "tooling/generate.mts",
     ];

@@ -252,7 +252,9 @@ export async function generateDataArtifacts<T>(
     }
     const ownership = {
       version: 1,
-      files: Object.fromEntries(Object.entries(owned).sort(([a], [b]) => a.localeCompare(b))),
+      files: Object.fromEntries(
+        Object.entries(owned).sort(([a], [b]) => a.localeCompare(b, "en-US")),
+      ),
     };
     await writeFile(join(stage, OWNERSHIP), `${JSON.stringify(ownership, null, 2)}\n`, {
       mode: 0o600,

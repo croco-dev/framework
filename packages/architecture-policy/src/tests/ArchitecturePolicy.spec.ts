@@ -28,6 +28,77 @@ describe("architecture policy engine", () => {
     }
   });
 
+  it.each([
+    ["checkout", "csrf"],
+    ["access", "Admin"],
+  ])(
+    "uses the same precedence for overlapping groups %s and %s across locales",
+    (first, second) => {
+      const repo = createTempRepo();
+      writePackage(repo, "packages/app", "@test/app");
+      writePackage(repo, "packages/plugin", "@test/plugin");
+      writeFile(repo, "packages/app/src/csrf.ts", 'import "@test/plugin";');
+      writeFile(repo, "packages/app/src/checkout.ts", 'import "@test/plugin";');
+
+      const report = checkArchitecturePolicy({
+        rootDir: repo,
+        manifest: {
+          schemaVersion: ARCHITECTURE_POLICY_SCHEMA_VERSION,
+          include: ["packages/*/src/**/*.ts"],
+          packageGroups: {
+            [second]: { packages: ["@test/app"] },
+            [first]: { packages: ["@test/app"] },
+            plugins: { packages: ["@test/plugin"] },
+          },
+          rules: {
+            forbiddenImports: [
+              { id: "no-plugins", from: { groups: [first] }, to: { groups: ["plugins"] } },
+            ],
+          },
+        },
+      });
+
+      expect(report.status).toBe("fail");
+      expect(report.diagnostics.map(({ file, sourceGroup }) => [file, sourceGroup])).toEqual([
+        ["packages/app/src/checkout.ts", first],
+        ["packages/app/src/csrf.ts", first],
+      ]);
+    },
+  );
+
+  it("preserves English directory precedence when two manifests declare the same package", () => {
+    const repo = createTempRepo();
+    writePackage(repo, "packages/app", "@test/app");
+    writePackage(repo, "packages/access", "@test/plugin");
+    writePackage(repo, "packages/Admin", "@test/plugin");
+    writeFile(repo, "packages/app/src/index.ts", 'import "@test/plugin";');
+
+    const report = checkArchitecturePolicy({
+      rootDir: repo,
+      manifest: {
+        schemaVersion: ARCHITECTURE_POLICY_SCHEMA_VERSION,
+        include: ["packages/*/src/**/*.ts"],
+        packageGroups: {
+          app: { packages: ["@test/app"] },
+          plugin: { paths: ["packages/access"] },
+        },
+        rules: {
+          forbiddenImports: [
+            { id: "no-plugins", from: { groups: ["app"] }, to: { groups: ["plugin"] } },
+          ],
+        },
+      },
+    });
+
+    expect(report.diagnostics).toEqual([
+      expect.objectContaining({
+        code: "architecture-policy/forbidden-import",
+        targetPackage: "@test/plugin",
+        targetGroup: "plugin",
+      }),
+    ]);
+  });
+
   it("flags a relative import that reaches into a forbidden provider package", () => {
     const repo = createTempRepo();
     writePackage(repo, "packages/billing-core", "@croco/billing-core");
