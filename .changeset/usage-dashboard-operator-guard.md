@@ -1,6 +1,6 @@
 ---
 "@croco/cli": minor
-"@croco/create-croco-app": patch
+"create-croco-app": patch
 ---
 
 **Breaking:** `croco generate usage-dashboard` now generates a usage dashboard route that only authenticated operators can call. Previously the generated `/ops/usage` route had no guard, so any caller could read a tenant's subscription, meter usage, features and billing delivery state by sending the tenant ID in the `x-tenant-id` header or the `tenantId` query parameter.
