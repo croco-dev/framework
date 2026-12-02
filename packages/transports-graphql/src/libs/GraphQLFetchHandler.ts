@@ -71,7 +71,7 @@ export function createYogaHandler(options: GraphQLFetchOptions, fetchOnly = fals
     graphiql: fetchOnly ? false : undefined,
     landingPage: fetchOnly ? false : undefined,
     graphqlEndpoint,
-    cors,
+    cors: cors ?? false,
     plugins: [useExecutionCancellation(), ...(plugins ?? []), createCrocoContextPlugin()],
     logging: CROCO_YOGA_LOGGER,
     maskedErrors: {

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "transports-graphql",
+      "classification": "runtime-adapter",
+      "reason": "GraphQLServer and createGraphQLFetchHandler share createYogaHandler, which now passes cors: false to GraphQL Yoga when the application omits cors. Yoga then installs no CORS plugin: responses carry no Access-Control-Allow-* headers and OPTIONS receives 405 instead of reflecting any origin with credentials. Explicit cors values are passed unchanged. The change adds no import, capability, storage or lifecycle dependency, so every host that uses this transport receives the same default.",
+      "files": {
+        "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts": "b5c12f28efb8b79008384fb4b9093d68c82436d66c941f263497fb738172ad1d"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The pinned test starts the Node listener and sends cross-origin preflight and query requests over a local HTTP connection.",
+          "providers": ["@croco/transports-graphql/GraphQLServer"],
+          "constraints": [
+            "Local Node host execution only; no Kubernetes cluster deployment or provider certification is claimed.",
+            "Ingress or proxy CORS headers added outside the application are not affected or verified."
+          ],
+          "references": [
+            "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/transports-graphql/src/tests/GraphQLServer.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-graphql/src/tests/GraphQLServer.spec.ts",
+            "testName": "GraphQLServer listener CORS does not grant cross-origin access when cors is not configured",
+            "sha256": "bc046e1bcbd5a09342e1bc8eb103eba54381b6f6fe4844d29eefb1319668931a"
+          }
+        },
+        "aws-lambda": {
+          "result": "supported",
+          "reason": "The pinned test sends cross-origin preflight and query requests through the canonical Lambda Host envelope to the fetch GraphQL handler.",
+          "providers": ["@croco/transports-graphql/fetch", "@croco/preset-lambda"],
+          "constraints": [
+            "Local canonical Lambda Host envelope only; deployed AWS invocation, API Gateway CORS configuration and IAM are not certified.",
+            "CORS configured on API Gateway or another proxy is outside this transport and not verified."
+          ],
+          "references": [
+            "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
+            "examples/workers-protocols/src/tests/WorkersProtocols.spec.ts",
+            "examples/workers-protocols/src/tests/lambdaFixture.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "lambda",
+            "path": "examples/workers-protocols/src/tests/WorkersProtocols.spec.ts",
+            "testName": "Workers protocol transports on actual workerd grants no cross-origin GraphQL access without a cors option on lambda",
+            "sha256": "00c76400c72eaa0463586790cb726c34ac8f8c6dd6cb8aaad3f0256dad625e8e"
+          }
+        },
+        "cloudflare": {
+          "result": "supported",
+          "reason": "The pinned test dispatches cross-origin preflight and query requests to the bundled Worker on local workerd with nodejs_compat.",
+          "providers": ["@croco/transports-graphql/fetch", "@croco/preset-cloudflare"],
+          "constraints": [
+            "Actual local workerd with nodejs_compat; live Cloudflare deployment and account bindings are not certified.",
+            "Prepared query/mutation schemas only; the fetch entrypoint still rejects subscription schemas."
+          ],
+          "references": [
+            "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
+            "examples/workers-protocols/src/worker.ts",
+            "examples/workers-protocols/src/tests/WorkersProtocols.spec.ts"
+          ],
+          "host": "workers",
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "cloudflare-workers",
+            "path": "examples/workers-protocols/src/tests/WorkersProtocols.spec.ts",
+            "testName": "Workers protocol transports on actual workerd grants no cross-origin GraphQL access without a cors option on workerd",
+            "sha256": "00c76400c72eaa0463586790cb726c34ac8f8c6dd6cb8aaad3f0256dad625e8e"
+          }
+        }
+      }
+    }
+  ]
+}

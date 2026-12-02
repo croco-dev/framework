@@ -78,7 +78,11 @@ function subscribe(url: string, signal: AbortSignal) {
   });
 }
 
-function readWireResponse(url: string, method = "POST") {
+function readWireResponse(
+  url: string,
+  method = "POST",
+  init: { readonly headers?: Record<string, string>; readonly query?: string } = {},
+) {
   return new Promise<{
     status: number;
     headers: IncomingHttpHeaders;
@@ -86,7 +90,7 @@ function readWireResponse(url: string, method = "POST") {
   }>((resolve, reject) => {
     const request = httpRequest(
       url,
-      { method, headers: { "content-type": "application/json" } },
+      { method, headers: { "content-type": "application/json", ...init.headers } },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -101,7 +105,9 @@ function readWireResponse(url: string, method = "POST") {
       },
     );
     request.on("error", reject);
-    request.end(method === "POST" ? JSON.stringify({ query: "{ sample }" }) : undefined);
+    request.end(
+      method === "POST" ? JSON.stringify({ query: init.query ?? "{ sample }" }) : undefined,
+    );
   });
 }
 
@@ -188,6 +194,42 @@ async function readUntil(
 describe("GraphQL Node subscription streaming", () => {
   beforeEach(() => Container.reset());
   afterEach(() => Container.reset());
+
+  it.each([
+    { label: "unset", cors: undefined, allowOrigin: undefined, allowCredentials: undefined },
+    {
+      label: "explicit",
+      cors: { origin: "https://app.example.com", credentials: true },
+      allowOrigin: "https://app.example.com",
+      allowCredentials: "true",
+    },
+  ])(
+    "applies the $label cors setting to a streamed cross-origin subscription",
+    async ({ cors, allowOrigin, allowCredentials }) => {
+      const server = new GraphQLServer({
+        schema: subscriptionSchema(async function* () {
+          yield { sample: "only" };
+        }),
+        cors,
+      });
+      await server.start(0);
+      try {
+        const response = await within(
+          readWireResponse(endpoint(server), "POST", {
+            headers: { origin: "https://app.example.com", accept: "text/event-stream" },
+            query: "subscription { sample }",
+          }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers["content-type"]).toContain("text/event-stream");
+        expect(response.body.toString()).toContain('"sample":"only"');
+        expect(response.headers["access-control-allow-origin"]).toBe(allowOrigin);
+        expect(response.headers["access-control-allow-credentials"]).toBe(allowCredentials);
+      } finally {
+        await server.stop();
+      }
+    },
+  );
 
   it("delivers each payload before the next gate and completes the stream", async () => {
     const second = gate();
