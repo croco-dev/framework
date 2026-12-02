@@ -503,6 +503,34 @@ status/body 또는 handler가 던진 오류를 유지하며 handler나 환급을
 
 Node 서버에서 `clientIdentity`를 생략하면 기본 정책은 연결의 소켓 peer 주소를 사용합니다. 리버스 프록시나 로드 밸런서 뒤에서는 이 주소가 프록시의 주소이므로, 실제 클라이언트별로 제한하려면 신뢰할 수 있는 헤더를 `trustedProxyHeaders`로 지정하거나 커스텀 `clientIdentity` 정책을 제공해야 합니다.
 
+```typescript no-check
+rateLimitHttpMiddleware({
+  rateLimiter,
+  policy: createSlidingWindowPolicy("http", 100, 60_000),
+  clientIdentity: createRuntimeAwareRateLimitClientIdentityPolicy({
+    trustedProxyHeaders: ["x-forwarded-for"],
+    trustedProxyHops: 2, // CDN in front of a load balancer
+  }),
+});
+```
+
+Each proxy appends the address it received the request from to the right of `x-forwarded-for`, and
+everything to the left of those entries is whatever the client sent. The policy therefore reads the
+entry `trustedProxyHops` positions from the right (default `1`, a single load balancer or reverse
+proxy) and ignores the entries further left. Set it to the number of proxies in front of the service
+that append to the header: with a CDN in front of a load balancer use `2`, because with the default
+`1` every client behind the same CDN edge shares the CDN address as its key. Trusting the header
+is only safe when the service and each of those proxies accept requests only from the proxy in front
+of them, whatever the hop count: a client that reaches the service directly, or reaches the load
+balancer without the CDN when the value is `2`, chooses the entry the policy selects. Block direct
+access with a network policy or security group. The header is not used
+when it contains an empty entry, has fewer entries than `trustedProxyHops`, or any of the trusted
+entries is not an IP address; the policy then falls back to the next configured header, the existing
+context identity, the Node socket peer address, or the shared `unknown` key, in that order. The
+selected address is normalized (IPv6 is lowercased and compressed). `trustedProxyHops` must be a
+positive safe integer; other values throw `RateLimitPolicyProblem` when the policy is created.
+`x-real-ip` and `cf-connecting-ip` hold a single address and are read as-is.
+
 `rateLimitHttpMiddleware({ failOpen })`는 quota 결과 처리와 저장소 장애 시 허용 여부에 사용하는 단일 HTTP 정책입니다.
 이 값은 `RateLimiter` 생성자 기본값보다 우선하며, 저장소가 unavailable이면 runtime inspector에
 `rate-limit.store-unavailable` 진단과 실제 `allowed` 또는 `rejected` 동작을 기록합니다. 기본값은 `false`입니다.
