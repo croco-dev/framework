@@ -200,11 +200,11 @@ export class PostgresMetricsStore extends MetricsRepository {
       this.getLatestSnapshotOnOrBefore(tenantId, period.from),
       this.getMRRHistory(tenantId, period),
     ]);
-
-    const currency = startingSnapshot?.totalMRR.currency ?? movements[0]?.new.currency ?? "USD";
+    const baseline = startingSnapshot?.totalMRR;
+    const currency = (baseline?.amount ? baseline.currency : movements[0]?.new.currency) ?? "USD";
     validateMovementCurrencies(tenantId, period, movements, currency);
     const movement = this.aggregateMovements(movements, currency);
-    const startingMRR = startingSnapshot?.totalMRR.amount ?? 0;
+    const startingMRR = baseline?.amount ?? 0;
 
     const [revenueChurn, grr, nrr] = await Promise.all([
       this.retentionCalculator.calculateChurn(startingMRR, movement, "revenue"),

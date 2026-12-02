@@ -221,7 +221,9 @@ PostgreSQL `BIGINT` values are decoded to safe JavaScript integers because the c
 uses `number`; values outside the safe-integer range fail explicitly instead of corrupting a metric.
 
 Movement history reads require one currency across all six Money fields and every returned row,
-including zero amounts. Retention additionally requires that currency to match the starting snapshot.
+including zero amounts. A starting snapshot with nonzero MRR sets the required movement currency.
+With zero starting MRR, the movement history sets the currency. This covers existing snapshots
+that recorded zero USD when the tenant had no subscriptions.
 A mismatch throws `warehouse-postgres/metrics-currency-mismatch` before calculating rates, with
 operator-only tenant, period, movement index, field and expected/actual currency evidence. No currency
 conversion or historical data repair is performed. Single-currency histories without a baseline and

@@ -474,6 +474,42 @@ describe.skipIf(!realResourcesEnabled).each(["PostgreSQL", "TimescaleDB"] as con
       });
     });
 
+    it("calculates retention after an empty snapshot followed by the first non-USD subscription", async () => {
+      const [store] = stores();
+      const from = new Date(2026, 2, 1);
+      const to = new Date(2026, 3, 1);
+      await new SnapshotScheduler(store).captureSnapshot(
+        {
+          subscriptions: [],
+          activeCustomers: 0,
+          planProvider: { getPlanVersion: async () => null },
+        },
+        from,
+        { tenantId: "tenant-1" },
+      );
+      await expect(store.getSnapshot("tenant-1", from)).resolves.toMatchObject({
+        totalMRR: { amount: 0, currency: "USD" },
+      });
+
+      const initialMRR = { amount: 10_000, currency: "KRW" };
+      const zero = { amount: 0, currency: "KRW" };
+      await store.recordMRRMovement(
+        "tenant-1",
+        {
+          new: initialMRR,
+          expansion: zero,
+          contraction: zero,
+          churned: zero,
+          reactivation: zero,
+          net: initialMRR,
+        },
+        new Date(2026, 2, 2),
+      );
+      await expect(
+        store.getRetentionMetrics("tenant-1", { from, to, granularity: "month" }),
+      ).resolves.toEqual({ logoChurn: null, revenueChurn: 0, grr: 100, nrr: 100 });
+    });
+
     it.each(["within-row", "across-rows", "baseline"] as const)(
       "rejects persisted %s currency mismatches before retention calculation",
       async (scenario) => {
