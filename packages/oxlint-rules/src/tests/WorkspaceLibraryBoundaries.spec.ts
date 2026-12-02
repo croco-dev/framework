@@ -350,6 +350,22 @@ it.each([
     ruleNames: [],
   },
   {
+    case: "a policy in an established markerless library keeps private imports in its domain",
+    checkout: "libs/project",
+    source: "libs/orders/libs/format/src/index.ts",
+    imported: "../../theme/src/index",
+    files: [
+      "libs/orders/package.json",
+      "libs/orders/src/index.ts",
+      "libs/orders/libs/theme/src/index.ts",
+      "libs/payments/package.json",
+      "libs/payments/src/index.ts",
+    ],
+    policyPackage: "libs/orders",
+    nestedCwd: "libs/orders/libs",
+    ruleNames: [],
+  },
+  {
     case: "test fixture packages of a named library",
     checkout: "libs/project",
     source: "libs/orders/test/fixtures/libs/format/src/index.ts",
@@ -3652,7 +3668,7 @@ it.each([
     policyPackage: "libs/orders",
     policyFilename: "library-policy.mts",
     inactivePolicyExtends: "./libs/orders/invalid-policy.mts\0",
-    nestedCwd: "libs/orders/src/service",
+    nestedCwd: undefined,
     ruleNames: ["no-datasource-import"],
   },
   {
@@ -4638,7 +4654,10 @@ it.each([
       );
     }
 
-    const workingDirectories = [workspace, join(workspace, fixture.nestedCwd)];
+    const workingDirectories =
+      fixture.nestedCwd === undefined
+        ? [workspace]
+        : [workspace, join(workspace, fixture.nestedCwd)];
     if (fixture.useInvocationParentPolicy) {
       mkdirSync(workingDirectories[1], { recursive: true });
     }

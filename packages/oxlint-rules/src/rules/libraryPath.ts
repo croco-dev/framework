@@ -1161,7 +1161,8 @@ function resolveUnmarkedWorkspace(
       hasSourcePolicy &&
       domainDirectory === directory &&
       libraryDirectory === nestedLibraryDirectory &&
-      isNamedPackage(directory)
+      isNamedPackage(directory) &&
+      !hasLibrarySourceLayout(directory)
     ) {
       break;
     }
