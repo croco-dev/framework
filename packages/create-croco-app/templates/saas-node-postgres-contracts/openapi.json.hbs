@@ -275,6 +275,44 @@
               }
             }
           },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Declared Problems: protocols-rest/request-validation-failed (ValidationError): A request parameter does not satisfy the route contract., saas-demo/invalid-jobs-query (ValidationError): A jobs query parameter is invalid.",
             "x-croco-problems": [
@@ -481,6 +519,44 @@
               }
             }
           },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Declared Problems: saas-demo/job-not-found (NotFound): The requested job does not exist.",
             "x-croco-problems": [
@@ -587,6 +663,44 @@
           },
           "400": {
             "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -819,6 +933,44 @@
               }
             }
           },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Declared Problems: saas-demo/job-not-found (NotFound): The requested job does not exist.",
             "x-croco-problems": [
@@ -1035,6 +1187,44 @@
           },
           "400": {
             "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1287,6 +1477,44 @@
           },
           "400": {
             "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Declared Problems: UNAUTHORIZED (Unauthorized): The request carries no credentials the selected auth provider accepts.",
+            "x-croco-problems": [
+              {
+                "code": "UNAUTHORIZED",
+                "category": "Unauthorized",
+                "status": 401,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#unauthorized",
+                "description": "The request carries no credentials the selected auth provider accepts."
+              }
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Declared Problems: FORBIDDEN (Forbidden): The authenticated principal does not hold the operator role.",
+            "x-croco-problems": [
+              {
+                "code": "FORBIDDEN",
+                "category": "Forbidden",
+                "status": 403,
+                "cookbookPath": "/reference/problem-recovery-cookbook/#forbidden",
+                "description": "The authenticated principal does not hold the operator role."
+              }
+            ],
             "content": {
               "application/problem+json": {
                 "schema": {

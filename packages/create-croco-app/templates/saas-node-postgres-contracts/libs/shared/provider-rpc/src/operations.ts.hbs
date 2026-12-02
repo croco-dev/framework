@@ -5,14 +5,15 @@ export type DiagnosticsOutput = { components: ({ component: string; details?: Re
 export type HealthProblem = never;
 export type HealthProblemDetails = RpcProblemDetailsFor<HealthProblem>;
 export type HealthResult = RpcClientResult<HealthOutput, HealthProblem>;
-export type DiagnosticsProblem = never;
+export type DiagnosticsProblem = RpcDeclaredProblem<'FORBIDDEN', 'Forbidden', 403> | RpcDeclaredProblem<'UNAUTHORIZED', 'Unauthorized', 401>;
 export type DiagnosticsProblemDetails = RpcProblemDetailsFor<DiagnosticsProblem>;
 export type DiagnosticsResult = RpcClientResult<DiagnosticsOutput, DiagnosticsProblem>;
 export const healthProblemDeclarations = [
 
 ] as const satisfies readonly RpcDeclaredProblem[];
 export const diagnosticsProblemDeclarations = [
-
+  { code: 'FORBIDDEN', category: 'Forbidden', status: 403, description: 'The authenticated principal does not hold the operator role.', cookbookPath: '/reference/problem-recovery-cookbook/#forbidden' },
+  { code: 'UNAUTHORIZED', category: 'Unauthorized', status: 401, description: 'The request carries no credentials the selected auth provider accepts.', cookbookPath: '/reference/problem-recovery-cookbook/#unauthorized' }
 ] as const satisfies readonly RpcDeclaredProblem[];
 
 export const operationsContractRoutes = [

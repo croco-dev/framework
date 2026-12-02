@@ -11,7 +11,7 @@
     "routes": 9,
     "providers": 2,
     "policies": 1,
-    "problems": 14,
+    "problems": 26,
     "telemetryBoundaries": 15,
     "generatedArtifacts": 4,
     "diagnostics": 0,
@@ -448,7 +448,7 @@
         "path": "/ops",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 8,
+          "line": 15,
           "column": 8
         }
       },
@@ -532,7 +532,7 @@
         "handlerName": "diagnostics",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 8,
+          "line": 15,
           "column": 8
         }
       },
@@ -544,7 +544,7 @@
         "handlerName": "health",
         "source": {
           "file": "apps/api-server/src/controllers/OperationsController.ts",
-          "line": 8,
+          "line": 15,
           "column": 8
         }
       },
@@ -585,7 +585,7 @@
         ],
         "source": {
           "file": "apps/api-server/src/routeAccess.ts",
-          "line": 22,
+          "line": 23,
           "column": 8
         }
       },
@@ -596,7 +596,7 @@
         "dependencies": [],
         "source": {
           "file": "apps/api-server/src/routeAccess.ts",
-          "line": 36,
+          "line": 40,
           "column": 8
         }
       }
@@ -614,9 +614,33 @@
     "responses": [
       {
         "routeId": "JobsController.cancel",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "JobsController.cancel",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
+      },
+      {
+        "routeId": "JobsController.cancel",
         "code": "saas-demo/job-not-found",
         "category": "NotFound",
         "status": 404
+      },
+      {
+        "routeId": "JobsController.list",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "JobsController.list",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
       },
       {
         "routeId": "JobsController.list",
@@ -632,9 +656,33 @@
       },
       {
         "routeId": "JobsController.logs",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "JobsController.logs",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
+      },
+      {
+        "routeId": "JobsController.logs",
         "code": "saas-demo/job-not-found",
         "category": "NotFound",
         "status": 404
+      },
+      {
+        "routeId": "JobsController.replay",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "JobsController.replay",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
       },
       {
         "routeId": "JobsController.replay",
@@ -644,9 +692,33 @@
       },
       {
         "routeId": "JobsController.show",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "JobsController.show",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
+      },
+      {
+        "routeId": "JobsController.show",
         "code": "saas-demo/job-not-found",
         "category": "NotFound",
         "status": 404
+      },
+      {
+        "routeId": "OperationsController.diagnostics",
+        "code": "FORBIDDEN",
+        "category": "Forbidden",
+        "status": 403
+      },
+      {
+        "routeId": "OperationsController.diagnostics",
+        "code": "UNAUTHORIZED",
+        "category": "Unauthorized",
+        "status": 401
       },
       {
         "routeId": "SaasController.seedDemo",
@@ -843,7 +915,7 @@
       "id": "ApplicationAuthGuard",
       "source": {
         "file": "apps/api-server/src/routeAccess.ts",
-        "line": 22,
+        "line": 23,
         "column": 8
       }
     },
@@ -852,7 +924,7 @@
       "id": "ApplicationRolesGuard",
       "source": {
         "file": "apps/api-server/src/routeAccess.ts",
-        "line": 36,
+        "line": 40,
         "column": 8
       }
     },
@@ -918,7 +990,7 @@
       "path": "/ops/diagnostics",
       "source": {
         "file": "apps/api-server/src/controllers/OperationsController.ts",
-        "line": 8,
+        "line": 15,
         "column": 8
       }
     },
@@ -929,7 +1001,7 @@
       "path": "/ops/health",
       "source": {
         "file": "apps/api-server/src/controllers/OperationsController.ts",
-        "line": 8,
+        "line": 15,
         "column": 8
       }
     },

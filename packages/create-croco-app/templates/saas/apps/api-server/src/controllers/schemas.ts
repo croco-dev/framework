@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ForbiddenProblem, UnauthorizedProblem } from "@croco/auth-core";
 import { ProblemCategory } from "@croco/problems-core";
 import {
   defineRouteContract,
@@ -15,6 +16,17 @@ import {
   TenantNotFoundProblem,
 } from "../problems";
 
+const unauthorizedProblem = defineRouteProblem(UnauthorizedProblem, {
+  code: "UNAUTHORIZED",
+  category: ProblemCategory.Unauthorized,
+  description: "The request carries no credentials the selected auth provider accepts.",
+});
+const operatorRoleRequiredProblem = defineRouteProblem(ForbiddenProblem, {
+  code: "FORBIDDEN",
+  category: ProblemCategory.Forbidden,
+  description: "The authenticated principal does not hold the operator role.",
+});
+const operatorAccessProblems = [unauthorizedProblem, operatorRoleRequiredProblem] as const;
 const demoEndpointDisabledProblem = defineRouteProblem(DemoEndpointDisabledProblem, {
   code: "saas-demo/demo-endpoint-disabled",
   category: ProblemCategory.Forbidden,
@@ -280,7 +292,7 @@ export const diagnosticsRoute = defineRouteContract({
   path: "/ops/diagnostics",
   operationId: "getOperationsDiagnostics",
   response: diagnosticsSchema,
-  problems: [],
+  problems: [...operatorAccessProblems],
 });
 
 export const listJobsRoute = defineRouteContract({
@@ -290,7 +302,7 @@ export const listJobsRoute = defineRouteContract({
   operationId: "listJobs",
   query: jobsListQuerySchema,
   response: jobListReportSchema,
-  problems: [requestValidationProblem, invalidJobsQueryProblem],
+  problems: [...operatorAccessProblems, requestValidationProblem, invalidJobsQueryProblem],
 });
 
 export const showJobRoute = defineRouteContract({
@@ -300,7 +312,7 @@ export const showJobRoute = defineRouteContract({
   operationId: "showJob",
   params: jobIdParamsSchema,
   response: jobDetailsSchema,
-  problems: [jobNotFoundProblem],
+  problems: [...operatorAccessProblems, jobNotFoundProblem],
 });
 
 export const jobLogsRoute = defineRouteContract({
@@ -310,7 +322,7 @@ export const jobLogsRoute = defineRouteContract({
   operationId: "listJobLogs",
   params: jobIdParamsSchema,
   response: jobLogEntrySchema.array(),
-  problems: [jobNotFoundProblem],
+  problems: [...operatorAccessProblems, jobNotFoundProblem],
 });
 
 export const cancelJobRoute = defineRouteContract({
@@ -321,7 +333,7 @@ export const cancelJobRoute = defineRouteContract({
   params: jobIdParamsSchema,
   body: jobActionSchema,
   response: jobDetailsSchema,
-  problems: [jobNotFoundProblem],
+  problems: [...operatorAccessProblems, jobNotFoundProblem],
 });
 
 export const replayJobRoute = defineRouteContract({
@@ -332,7 +344,7 @@ export const replayJobRoute = defineRouteContract({
   params: jobIdParamsSchema,
   body: jobActionSchema,
   response: jobDetailsSchema,
-  problems: [jobNotFoundProblem],
+  problems: [...operatorAccessProblems, jobNotFoundProblem],
 });
 
 export const seedSaasDemoRoute = defineRouteContract({

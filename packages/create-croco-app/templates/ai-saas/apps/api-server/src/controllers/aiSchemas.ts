@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UnauthorizedProblem } from "@croco/auth-core";
 import { ProblemCategory } from "@croco/problems-core";
 import { defineRouteContract, defineRouteProblem, HttpMethod } from "@croco/protocols-rest";
 import {
@@ -11,6 +12,11 @@ import {
   AiTenantRequiredProblem,
 } from "../aiProblems";
 
+const unauthorizedProblem = defineRouteProblem(UnauthorizedProblem, {
+  code: "UNAUTHORIZED",
+  category: ProblemCategory.Unauthorized,
+  description: "The request carries no credentials the selected auth provider accepts.",
+});
 const tenantRequiredProblem = defineRouteProblem(AiTenantRequiredProblem, {
   code: "ai-saas/tenant-required",
   category: ProblemCategory.ValidationError,
@@ -145,6 +151,7 @@ export const generateAiRoute = defineRouteContract({
   body: aiGenerateRequestSchema,
   response: aiGenerateResponseSchema,
   problems: [
+    unauthorizedProblem,
     tenantRequiredProblem,
     tenantAccessDeniedProblem,
     tenantNotFoundProblem,
@@ -161,7 +168,12 @@ export const aiUsageRoute = defineRouteContract({
   path: "/ai/usage",
   operationId: "getAiUsage",
   response: aiUsageStateSchema,
-  problems: [tenantRequiredProblem, tenantAccessDeniedProblem, tenantNotFoundProblem],
+  problems: [
+    unauthorizedProblem,
+    tenantRequiredProblem,
+    tenantAccessDeniedProblem,
+    tenantNotFoundProblem,
+  ],
 });
 
 export const aiInvocationsRoute = defineRouteContract({
@@ -170,5 +182,10 @@ export const aiInvocationsRoute = defineRouteContract({
   path: "/ai/invocations",
   operationId: "listAiInvocations",
   response: aiInvocationLogListSchema,
-  problems: [tenantRequiredProblem, tenantAccessDeniedProblem, tenantNotFoundProblem],
+  problems: [
+    unauthorizedProblem,
+    tenantRequiredProblem,
+    tenantAccessDeniedProblem,
+    tenantNotFoundProblem,
+  ],
 });

@@ -2,6 +2,7 @@ import {
   AUTH_PROVIDER_TOKEN,
   AuthGuard,
   type AuthProvider,
+  ForbiddenProblem,
   type RouteExecutionContext,
 } from "@croco/auth-core";
 import { Component, type Guard, InjectOptional } from "@croco/framework-context";
@@ -31,12 +32,18 @@ export class ApplicationAuthGuard implements Guard<RouteExecutionContext> {
   }
 }
 
-/** Admits principals holding one of the `@Roles(...)` declared on the route; denial answers a 403 Problem. */
+/**
+ * Admits principals holding one of the `@Roles(...)` declared on the route. Denial throws `ForbiddenProblem` so
+ * route contracts can declare the 403 they answer.
+ */
 @Component()
 export class ApplicationRolesGuard implements Guard<ExecutionContext> {
   private readonly rolesGuard = new RolesGuard();
 
   canActivate(context: ExecutionContext): boolean {
-    return this.rolesGuard.canActivate(context);
+    if (!this.rolesGuard.canActivate(context)) {
+      throw new ForbiddenProblem();
+    }
+    return true;
   }
 }

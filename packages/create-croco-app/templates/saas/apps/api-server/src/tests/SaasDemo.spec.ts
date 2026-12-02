@@ -419,7 +419,7 @@ describe("SaaS golden path demo", () => {
           const member = await app.fetch(request(route, fixtureAuthorization(FIXTURE_MEMBER)));
           expect(member.status, `${route.method} ${route.path}`).toBe(403);
           expect(member.headers.get("content-type")).toContain("application/problem+json");
-          expect(await member.json()).toMatchObject({ code: "ACCESS_DENIED", status: 403 });
+          expect(await member.json()).toMatchObject({ code: "FORBIDDEN", status: 403 });
         }
 
         const list = await app.fetch(
