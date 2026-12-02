@@ -204,12 +204,20 @@ function assertReferralQueryText(values: readonly unknown[]): void {
   }
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  if (error instanceof Error) {
-    const code = (error as { code?: unknown }).code;
-    const message = error.message;
-    if (code === "23505") return true;
-    if (message.includes("duplicate key") || message.includes("unique constraint")) return true;
+function isFirstValidUniqueViolation(error: unknown): boolean {
+  const seen = new Set<object>();
+  let current = error;
+  while (typeof current === "object" && current !== null && !seen.has(current)) {
+    if (
+      "code" in current &&
+      current.code === "23505" &&
+      "constraint" in current &&
+      current.constraint === "croco_referral_attributions_first_valid"
+    ) {
+      return true;
+    }
+    seen.add(current);
+    current = "cause" in current ? current.cause : undefined;
   }
   return false;
 }
@@ -767,7 +775,7 @@ class PostgresReferralTx implements ReferralTx {
           return { created: true, attribution: reviveAttribution(attribution) };
         }
       } catch (error) {
-        if (isUniqueViolation(error)) {
+        if (isFirstValidUniqueViolation(error)) {
           throw new ReferralDuplicateClaimProblem(attribution.recipient?.id ?? attribution.id);
         }
         throw error;

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { PostgresReferralStore, ReferralPersistenceProblem } from "../index";
@@ -27,13 +28,8 @@ import type {
 const url = process.env.REFERRALS_TEST_DATABASE_URL;
 const dialect = new PgDialect();
 
-type Client = {
-  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
-};
-type Pool = Client & {
-  connect(): Promise<Client & { release(): void }>;
-  end(): Promise<void>;
-};
+type Pool = ReturnType<typeof drizzle>["$client"];
+type Client = Pick<Pool, "query">;
 
 function database(pool: Pool): ReferralPgDatabase {
   function executor(client: Client): ReferralPgExecutor {
@@ -79,6 +75,7 @@ function fulfillmentOk(): ReferralFulfillmentPort {
 
 async function withStores(
   work: (pool: Pool, a: PostgresReferralStore, b: PostgresReferralStore) => Promise<void>,
+  createDatabase: (pool: Pool) => ReferralPgDatabase = database,
 ): Promise<void> {
   const require = createRequire(import.meta.url);
   const { Pool: PgPool } = require("pg") as {
@@ -91,8 +88,8 @@ async function withStores(
     );
     await work(
       pool,
-      new PostgresReferralStore(database(pool)),
-      new PostgresReferralStore(database(pool)),
+      new PostgresReferralStore(createDatabase(pool)),
+      new PostgresReferralStore(createDatabase(pool)),
     );
   } finally {
     await pool.query(
@@ -1680,7 +1677,10 @@ describe.skipIf(!url)("PostgreSQL referral budgets and attribution recovery", ()
     });
   });
 
-  it("persists the competing held claim and replays it without replacing the first winner", async () => {
+  it.each([
+    { driver: "direct node-postgres", createDatabase: database },
+    { driver: "Drizzle node-postgres", createDatabase: (pool: Pool) => drizzle(pool) },
+  ])("persists and replays the competing held claim with $driver", async ({ createDatabase }) => {
     await withStores(async (pool, storeA, storeB) => {
       // Both callers must see no first claim before either inserts.
       let arrivals = 0;
@@ -1757,8 +1757,45 @@ describe.skipIf(!url)("PostgreSQL referral budgets and attribution recovery", ()
         [inputs[loser].attributionId],
       );
       expect(audits.rows).toHaveLength(1);
-    });
+    }, createDatabase);
   });
+
+  it.each([
+    { constraint: "UNIQUE (link_id)", code: "23505" },
+    { constraint: "CHECK (state <> 'claimed')", code: "23514" },
+  ])(
+    "reports a $constraint attribution failure as a persistence failure",
+    async ({ constraint, code }) => {
+      await withStores(
+        async (pool, store) => {
+          const service = serviceFor(store);
+          const { programId, token } = await seed(service);
+          if (code === "23505") {
+            await service.claimAttribution({ token, recipient: subject("first-recipient") });
+          }
+          await pool.query(
+            `ALTER TABLE croco_referral_attributions ADD CONSTRAINT unrelated_attribution_constraint ${constraint}`,
+          );
+
+          await expect(
+            service.claimAttribution({
+              token,
+              recipient: subject("second-recipient"),
+              attributionId: "failed-attribution",
+            }),
+          ).rejects.toMatchObject({
+            code: "referral-drizzle/persistence-failure",
+            cause: { cause: { code, constraint: "unrelated_attribution_constraint" } },
+          });
+          expect(await store.getAttribution("failed-attribution")).toBeNull();
+          expect(await store.transact((tx) => tx.readBudgetReserved(programId, 1))).toBe(
+            code === "23505" ? "10" : "0",
+          );
+        },
+        (pool) => drizzle(pool),
+      );
+    },
+  );
 
   it("rolls back rejected state and budget release when its SQL audit write fails", async () => {
     await withStores(async (pool, store) => {

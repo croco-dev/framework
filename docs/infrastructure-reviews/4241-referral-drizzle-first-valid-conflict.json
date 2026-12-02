@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "referral-drizzle",
+      "classification": "durable-provider",
+      "reason": "Recognize the existing first-valid PostgreSQL constraint through Drizzle's error cause so the referral service can commit the losing hold. The provider uses the existing schema, index and transaction boundary.",
+      "files": {
+        "packages/referral-drizzle/src/libs/PostgresReferralStore.ts": "f0e0dc71172dfdfeacefdcf7c5bc2bd2f496d1e3c834d2fe043eaa255b8730d1"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The Node provider uses the same PostgreSQL constraint through either direct node-postgres or Drizzle. Local PostgreSQL exercises both drivers.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Requires PostgreSQL and an application-owned connection pool. The Kubernetes host path was not exercised."
+          ],
+          "references": [
+            "packages/referral-drizzle/migrations/0001_referrals.up.sql",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The catalog's Lambda-compatible Node provider can use the same PostgreSQL error metadata and transaction handling.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Bound connection use and await the transaction before the invocation returns. Lambda execution was not exercised."
+          ],
+          "references": [
+            "packages/referral-drizzle/README.md",
+            "packages/referral-drizzle/src/libs/PostgresReferralStore.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The referral provider has no Workers runtime claim.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "This provider requires a PostgreSQL executor with transaction support and has no Workers profile."
+          ],
+          "references": ["docs/package-catalog.json", "packages/referral-drizzle/README.md"]
+        }
+      }
+    }
+  ]
+}
