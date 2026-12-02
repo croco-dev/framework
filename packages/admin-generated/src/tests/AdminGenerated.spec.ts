@@ -50,6 +50,41 @@ function typecheckSource(source: string): string[] {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 
+function checkGeneratedConsumer(graph: ContractGraph, source: string): void {
+  const outDir = mkdtempSync(join(tmpdir(), "croco-admin-consumer-"));
+  try {
+    generateAdminResourceFilesFromContractGraph(graph, outDir);
+    const consumerPath = join(outDir, "consumer.ts");
+    writeFileSync(consumerPath, source);
+    const program = ts.createProgram([consumerPath], {
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      paths: {
+        "@croco/admin-generated": [join(import.meta.dirname, "../../dist/index.d.ts")],
+        "@croco/protocols-core": [
+          join(import.meta.dirname, "../../../protocols-core/dist/index.d.ts"),
+        ],
+      },
+    });
+    expect(
+      program
+        .getSourceFiles()
+        .filter((file) => !file.isDeclarationFile && !file.fileName.startsWith(outDir + sep)),
+    ).toEqual([]);
+    expect(
+      ts
+        .getPreEmitDiagnostics(program)
+        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")),
+    ).toEqual([]);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
 const ENTITLEMENT_REQUIREMENTS_KEY = Symbol.for("croco:entitlements:requirements");
 
 type EntitlementRequirement = {
@@ -336,14 +371,160 @@ describe("admin-generated", () => {
       buildContractGraph([DefaultsController]),
     );
     expect(source).toContain(
-      "export type DefaultsControllerCreateDefaultsInput = { defaultOptional?: string | undefined; items: { size?: number; }[]; label?: string; legacyNullableItems: (string | null)[]; nested: { count?: number; }; nullable?: string | undefined | null; numbers: (number | undefined)[]; optional?: string; optionalDefault?: string | undefined; pageSize?: number; readonly?: number | undefined; refined?: string; settings?: { enabled?: boolean; }; values: Record<string, { size?: number; }>; variants: { size?: number; } | string; wrappedDefaultOptional?: string | undefined | undefined; wrappedOptional: string | undefined; };",
+      "export type DefaultsControllerCreateDefaultsInput = { defaultOptional?: string | undefined; items: { size?: number; }[]; label?: string; legacyNullableItems: (string | null)[]; nested: { count?: number; }; nullable?: string | undefined | null; numbers: (number | undefined)[]; optional?: string; optionalDefault?: string | undefined; pageSize?: number; readonly?: number | undefined; refined?: string; settings?: { enabled?: boolean; }; values: Record<string, { size?: number; }>; variants: { size?: number; } | string; wrappedDefaultOptional?: string | undefined | undefined; wrappedOptional?: string | undefined; };",
     );
     expect(source).toContain(
-      "export type DefaultsControllerCreateDefaultsOutput = { defaultOptional?: string; items: { size: number; }[]; label: string; legacyNullableItems: (string | null)[]; nested: { count: number; }; nullable: string | null; numbers: number[]; optional?: string; optionalDefault: string | undefined; pageSize: number; readonly: number; refined: string; settings: { enabled: boolean; }; values: Record<string, { size: number; }>; variants: { size: number; } | string; wrappedDefaultOptional: string | undefined; wrappedOptional: string | undefined; };",
+      "export type DefaultsControllerCreateDefaultsOutput = { defaultOptional?: string; items: { size: number; }[]; label: string; legacyNullableItems: (string | null)[]; nested: { count: number; }; nullable: string | null; numbers: number[]; optional?: string; optionalDefault: string | undefined; pageSize: number; readonly: number; refined: string; settings: { enabled: boolean; }; values: Record<string, { size: number; }>; variants: { size: number; } | string; wrappedDefaultOptional: string | undefined; wrappedOptional?: string | undefined; };",
     );
     expect(source).toContain(
       "readonly input: DefaultsControllerCreateDefaultsInput; readonly output: DefaultsControllerCreateDefaultsOutput;",
     );
+  });
+
+  it("keeps wrapped optional fields omittable in generated request and response types", () => {
+    const optionalFields = z.object({
+      readonlyOptional: z.string().optional().readonly(),
+      nullableOptional: z.number().optional().nullable(),
+      refinedOptional: z
+        .string()
+        .optional()
+        .refine((value) => value === undefined || value.length > 0)
+        .readonly(),
+      rejectedDefault: z
+        .string()
+        .default("x")
+        .optional()
+        .refine((value) => value === undefined || value.length > 1)
+        .readonly(),
+      bypassedDefault: z.union([z.string().optional(), z.number().default(5)]).readonly(),
+      checkedDefault: z.string().default("x").check(z.minLength(3)).optional().readonly(),
+      undefinedDefault: z.unknown().default(undefined).optional().readonly(),
+      overwrittenDefault: z
+        .union([
+          z
+            .number()
+            .default(5)
+            .check(z.overwrite<unknown>(() => undefined)),
+          z.number().default(10),
+          z.string().optional(),
+        ])
+        .readonly(),
+      checkedPayloadDefault: z
+        .union([
+          z
+            .number()
+            .default(5)
+            .check(
+              z.check<unknown>((payload) => {
+                payload.value = undefined;
+              }),
+            ),
+          z.number().default(10),
+          z.string().optional(),
+        ])
+        .readonly(),
+      guardedDefault: z
+        .union([
+          z.number().refine(() => true, {
+            when(payload) {
+              payload.issues.length = 0;
+              return false;
+            },
+          }),
+          z.number().default(10),
+          z.string().optional(),
+        ])
+        .readonly(),
+      overlappingDefaults: z.xor([z.number().default(5), z.string().optional()]).readonly(),
+    });
+    const defaultLabel = vi.fn(() => "all");
+    const requiredFields = z.object({
+      label: z
+        .string()
+        .default(defaultLabel)
+        .optional()
+        .check(z.meta({ description: "Default label" }), z.describe("Default label"))
+        .readonly(),
+      limit: z.number().default(10).optional().nullable(),
+      exactOptionalFallback: z
+        .union([z.string().exactOptional(), z.number().default(15)])
+        .readonly(),
+      selectedDefault: z
+        .union([
+          z
+            .string()
+            .default("x")
+            .refine((value) => value.length > 1),
+          z.number().default(5),
+          z.string().optional(),
+        ])
+        .optional()
+        .readonly(),
+      payload: z.unknown().readonly(),
+    });
+
+    @Controller("/field-presence")
+    class FieldPresenceController {
+      @Post("/")
+      @ResponseSchema(optionalFields)
+      create(
+        @Body(optionalFields) body: z.input<typeof optionalFields>,
+      ): z.output<typeof optionalFields> {
+        return optionalFields.parse(body);
+      }
+
+      @Post("/required")
+      @ResponseSchema(requiredFields)
+      createRequired(
+        @Body(requiredFields) body: z.input<typeof requiredFields>,
+      ): z.output<typeof requiredFields> {
+        return requiredFields.parse(body);
+      }
+    }
+
+    expect(optionalFields.parse({})).toStrictEqual({});
+    expect(optionalFields.parse({ nullableOptional: null })).toStrictEqual({
+      nullableOptional: null,
+    });
+    expect(requiredFields.safeParse({}).success).toBe(false);
+    expect(requiredFields.parse({ payload: undefined })).toStrictEqual({
+      label: "all",
+      limit: 10,
+      exactOptionalFallback: 15,
+      selectedDefault: 5,
+      payload: undefined,
+    });
+
+    const graph = buildContractGraph([FieldPresenceController]);
+    defaultLabel.mockClear();
+    checkGeneratedConsumer(
+      graph,
+      `
+import type { FieldPresenceControllerCreateAdminBinding, FieldPresenceControllerCreateRequiredAdminBinding } from './index';
+type Optional = FieldPresenceControllerCreateAdminBinding;
+type Required = FieldPresenceControllerCreateRequiredAdminBinding;
+const input: Optional['input'] = {};
+const output: Optional['output'] = {};
+const nullable: Optional['output'] = { nullableOptional: null };
+const defaultedInput: Required['input'] = { payload: undefined };
+const defaults = { label: 'all', limit: 10, exactOptionalFallback: 15, selectedDefault: 5 };
+const defaultedOutput: Required['output'] = { ...defaults, payload: undefined };
+// @ts-expect-error A required property can still accept undefined as its value.
+const missingPayload: Required['input'] = {};
+// @ts-expect-error The response also requires the payload key.
+const missingResponsePayload: Required['output'] = defaults;
+// @ts-expect-error The response includes the readonly defaulted field.
+const missingLabel: Required['output'] = { limit: 10, exactOptionalFallback: 15, selectedDefault: 5, payload: undefined };
+// @ts-expect-error The response includes the nullable defaulted field.
+const missingLimit: Required['output'] = { label: 'all', exactOptionalFallback: 15, selectedDefault: 5, payload: undefined };
+// @ts-expect-error The first accepting union branch supplies the default.
+const missingSelectedDefault: Required['output'] = { label: 'all', limit: 10, exactOptionalFallback: 15, payload: undefined };
+// @ts-expect-error The exact-optional branch rejects undefined and the next branch supplies a default.
+const missingExactOptionalFallback: Required['output'] = { label: 'all', limit: 10, selectedDefault: 5, payload: undefined };
+void [input, output, nullable, defaultedInput, defaultedOutput, missingPayload, missingResponsePayload, missingLabel, missingLimit, missingSelectedDefault, missingExactOptionalFallback];
+`,
+    );
+    expect(defaultLabel).not.toHaveBeenCalled();
   });
 
   it("should allow omitted union fields only when a branch has a default", () => {
@@ -917,12 +1098,9 @@ export const adminResources = [
           })),
         ),
       };
-      const outDir = mkdtempSync(join(tmpdir(), "croco-admin-consumer-"));
-      try {
-        generateAdminResourceFilesFromContractGraph(renamedGraph, outDir);
-        writeFileSync(
-          join(outDir, "consumer.ts"),
-          `
+      checkGeneratedConsumer(
+        renamedGraph,
+        `
 import { adminClientBindings, adminResources } from './index';
 import type { AdminResourcesAdminBinding } from './index';
 const input: AdminResourcesAdminBinding['input'] = { name: 'Ada' };
@@ -936,36 +1114,7 @@ const invalidOutput: AdminResourcesAdminBinding['output'] = { id: 42 };
 const invalidProblem: AdminResourcesAdminBinding['problem'] = { code: 'OTHER', category: 'Conflict', status: 409 };
 void [input, output, problem, invalidInput, invalidOutput, invalidProblem, adminClientBindings, adminResources];
 `,
-        );
-        const program = ts.createProgram([join(outDir, "consumer.ts")], {
-          strict: true,
-          noEmit: true,
-          skipLibCheck: true,
-          target: ts.ScriptTarget.ES2022,
-          module: ts.ModuleKind.ESNext,
-          moduleResolution: ts.ModuleResolutionKind.Bundler,
-          paths: {
-            "@croco/admin-generated": [join(import.meta.dirname, "../../dist/index.d.ts")],
-            "@croco/protocols-core": [
-              join(import.meta.dirname, "../../../protocols-core/dist/index.d.ts"),
-            ],
-          },
-        });
-        expect(
-          program
-            .getSourceFiles()
-            .filter(
-              (source) => !source.isDeclarationFile && !source.fileName.startsWith(outDir + sep),
-            ),
-        ).toEqual([]);
-        expect(
-          ts
-            .getPreEmitDiagnostics(program)
-            .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")),
-        ).toEqual([]);
-      } finally {
-        rmSync(outDir, { recursive: true, force: true });
-      }
+      );
     });
   });
 

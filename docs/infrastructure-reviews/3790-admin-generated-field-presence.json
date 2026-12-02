@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-generated",
+      "classification": "protocol-render",
+      "reason": "Preserve wrapped Zod field presence in generated admin TypeScript request and response types.",
+      "files": {
+        "packages/admin-generated/src/libs/generate.ts": "8a9323cae2f035094255dc1c7d234ab8f8ab34d60acb5bfc0bfc038a5696dec7"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Admin type generation runs at build time. Field presence in the emitted types requires no Node Host capability, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-generated/src/libs/generate.ts",
+            "packages/admin-generated/src/tests/AdminGenerated.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Admin type generation runs at build time. Field presence in the emitted types requires no Lambda Host capability, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-generated/src/libs/generate.ts",
+            "packages/admin-generated/src/tests/AdminGenerated.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Admin type generation runs at build time. Field presence in the emitted types requires no Workers or Node Container Host capability, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-generated/src/libs/generate.ts",
+            "packages/admin-generated/src/tests/AdminGenerated.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
