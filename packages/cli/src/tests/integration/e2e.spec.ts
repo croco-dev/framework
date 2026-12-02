@@ -383,6 +383,8 @@ declare module '@croco/auth-core' {
     constructor(authProvider?: AuthProvider);
     canActivate(context: RouteExecutionContext): Promise<boolean>;
   }
+  export class ForbiddenProblem extends Error {}
+  export class UnauthorizedProblem extends Error {}
 }
 
 declare module '@croco/transports-http' {
@@ -485,6 +487,8 @@ declare module '@croco/problems-core' {
 
   export enum ProblemCategory {
     ValidationError = 'ValidationError',
+    Unauthorized = 'Unauthorized',
+    Forbidden = 'Forbidden',
     NotFound = 'NotFound',
     InternalServerError = 'InternalServerError',
   }

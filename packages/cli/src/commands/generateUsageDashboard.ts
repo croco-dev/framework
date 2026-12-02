@@ -817,7 +817,7 @@ function formatRuntimeImportError(error: unknown): string {
 }
 
 function guardsTemplate(): string {
-  return `import { AUTH_PROVIDER_TOKEN, AuthGuard } from "@croco/auth-core";
+  return `import { AUTH_PROVIDER_TOKEN, AuthGuard, ForbiddenProblem } from "@croco/auth-core";
 import type { AuthProvider, RouteExecutionContext } from "@croco/auth-core";
 import { Component, InjectOptional } from "@croco/framework-context";
 import type { Guard } from "@croco/framework-context";
@@ -845,8 +845,12 @@ export class UsageDashboardAuthGuard implements Guard<RouteExecutionContext> {
 export class UsageDashboardRolesGuard implements Guard<ExecutionContext> {
   private readonly rolesGuard = new RolesGuard();
 
+  // Throwing the Problem class instead of returning false lets the route contract declare the 403.
   canActivate(context: ExecutionContext): boolean {
-    return this.rolesGuard.canActivate(context);
+    if (!this.rolesGuard.canActivate(context)) {
+      throw new ForbiddenProblem();
+    }
+    return true;
   }
 }
 `;
@@ -856,7 +860,8 @@ function controllerTemplate(route: RouteParts): string {
   const contractPath =
     route.methodPath === "/" ? route.controllerPath : `${route.controllerPath}${route.methodPath}`;
 
-  return `import { Component } from "@croco/framework-context";
+  return `import { ForbiddenProblem, UnauthorizedProblem } from "@croco/auth-core";
+import { Component } from "@croco/framework-context";
 import { ProblemCategory } from "@croco/problems-core";
 import {
   Controller,
@@ -965,6 +970,17 @@ const usageDashboardProviderUnavailableProblem = defineRouteProblem(UsageDashboa
   description: "Usage dashboard dependencies are unavailable.",
 });
 
+const usageDashboardUnauthorizedProblem = defineRouteProblem(UnauthorizedProblem, {
+  code: "UNAUTHORIZED",
+  category: ProblemCategory.Unauthorized,
+  description: "The request has no authenticated user.",
+});
+const usageDashboardForbiddenProblem = defineRouteProblem(ForbiddenProblem, {
+  code: "FORBIDDEN",
+  category: ProblemCategory.Forbidden,
+  description: "The authenticated user does not have the admin role.",
+});
+
 const usageDashboardSnapshotRoute = defineRouteContract({
   id: "usage-dashboard.snapshot",
   method: HttpMethod.GET,
@@ -976,6 +992,8 @@ const usageDashboardSnapshotRoute = defineRouteContract({
     usageDashboardTenantNotFoundProblem,
     usageDashboardMeterNotFoundProblem,
     usageDashboardProviderUnavailableProblem,
+    usageDashboardUnauthorizedProblem,
+    usageDashboardForbiddenProblem,
   ],
 });
 

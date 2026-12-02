@@ -4,9 +4,9 @@
     {
       "package": "cli",
       "classification": "pure-contract",
-      "reason": "The Node CLI generator writes an additional UsageDashboardGuards source file and adds UseGuards and Roles(\"admin\") to the generated controller. The generated guard components delegate to the existing auth-core AuthGuard, with the AuthProvider registered under AUTH_PROVIDER_TOKEN, and to the protocols-rest RolesGuard; they use only the REST guard pipeline and the AuthProvider contract, and add no Host API, storage, binding or lifecycle integration.",
+      "reason": "The Node CLI generator writes an additional UsageDashboardGuards source file and adds UseGuards and Roles(\"admin\") to the generated controller. The generated guard components delegate to the existing auth-core AuthGuard, with the AuthProvider registered under AUTH_PROVIDER_TOKEN, and to the protocols-rest RolesGuard, whose denial becomes the auth-core ForbiddenProblem so the route contract can declare the 401 and 403 Problems; they use only the REST guard pipeline and the AuthProvider contract, and add no Host API, storage, binding or lifecycle integration.",
       "files": {
-        "packages/cli/src/commands/generateUsageDashboard.ts": "53bcef527376660b983a22b11d96ee57b9bb46e608e94b20f50758054e90bb04"
+        "packages/cli/src/commands/generateUsageDashboard.ts": "27c54ba512705d6184ee49f9359f54c229d2cee8b2cb43f8fd662a93516f8d60"
       },
       "catalogRuntimes": [],
       "profiles": {

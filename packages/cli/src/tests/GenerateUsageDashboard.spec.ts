@@ -484,6 +484,7 @@ await app.listen(3000);
   describe("generated route access", () => {
     let cwd!: string;
     let requestUsage!: UsageDashboardRequest;
+    let readUsageProblemResponses!: () => readonly { code: string; status: number }[];
 
     beforeAll(async () => {
       cwd = await createWorkspace({
@@ -494,9 +495,10 @@ await app.listen(3000);
       const apiSrc = path.join(cwd, "apps", "api-server", "src");
       await fs.writeFile(path.join(apiSrc, "saasDemo.ts"), usageDashboardRuntimeFixture());
       await fs.writeFile(path.join(apiSrc, "usageDashboardHarness.ts"), usageDashboardHarness());
-      ({ requestUsage } = await importGeneratedModule<{ requestUsage: UsageDashboardRequest }>(
-        path.join(apiSrc, "usageDashboardHarness.ts"),
-      ));
+      ({ requestUsage, readUsageProblemResponses } = await importGeneratedModule<{
+        requestUsage: UsageDashboardRequest;
+        readUsageProblemResponses: () => readonly { code: string; status: number }[];
+      }>(path.join(apiSrc, "usageDashboardHarness.ts")));
     }, 60_000);
 
     afterAll(async () => {
@@ -505,9 +507,11 @@ await app.listen(3000);
 
     it("rejects requests without an authenticated user", async () => {
       const response = await requestUsage({ user: null, tenantId: "tenant_globex" });
+      const body = await response.text();
 
       expect(response.status).toBe(401);
-      expect(await response.text()).not.toContain("tenant_globex");
+      expect(JSON.parse(body)).toMatchObject({ code: "UNAUTHORIZED" });
+      expect(body).not.toContain("tenant_globex");
     });
 
     it("rejects requests when no auth provider is wired", async () => {
@@ -522,8 +526,11 @@ await app.listen(3000);
         tenantId: "tenant_globex",
       });
 
+      const body = await response.text();
+
       expect(response.status).toBe(403);
-      expect(await response.text()).not.toContain("tenant_globex");
+      expect(JSON.parse(body)).toMatchObject({ code: "FORBIDDEN" });
+      expect(body).not.toContain("tenant_globex");
     });
 
     it("returns the selected tenant snapshot to admins", async () => {
@@ -537,6 +544,15 @@ await app.listen(3000);
         tenantId: "tenant_globex",
         subscriptionStatus: "none",
       });
+    });
+
+    it("declares the guard rejections in the route contract", () => {
+      expect(readUsageProblemResponses()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: "UNAUTHORIZED", status: 401 }),
+          expect.objectContaining({ code: "FORBIDDEN", status: 403 }),
+        ]),
+      );
     });
   });
 
@@ -1129,9 +1145,14 @@ function usageDashboardRuntimeFixture(): string {
 
 function usageDashboardHarness(): string {
   return `import { Container } from "@croco/framework-context";
+import { buildContractGraph } from "@croco/protocols-core";
 import { createApp } from "@croco/transports-http";
 import { UsageDashboardController } from "./controllers/UsageDashboardController";
 import { UsageDashboardAuthGuard } from "./usage-dashboard/UsageDashboardGuards";
+
+export function readUsageProblemResponses() {
+  return buildContractGraph([UsageDashboardController]).routes.flatMap((route) => route.problemResponses ?? []);
+}
 
 export async function requestUsage(options: { readonly user?: unknown; readonly tenantId: string }) {
   Container.reset();
