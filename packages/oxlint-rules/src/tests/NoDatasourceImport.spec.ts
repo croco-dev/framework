@@ -14,6 +14,7 @@ function run(file: string, type: DeclarationType, value: string | null): unknown
   const reports: unknown[] = [];
   const node = { type, source: value === null ? null : { type: "Literal", value } };
   const context = {
+    cwd: path.resolve("/repo"),
     filename: path.resolve("/repo", file),
     report(descriptor: unknown) {
       reports.push(descriptor);
@@ -30,6 +31,10 @@ describe.each(declarationTypes)("no-datasource-import %s", (type) => {
   for (const layer of ["domain", "service", "application"]) {
     it.each([
       [`libs/orders/src/${layer}/index.ts`, "../datasource/repository"],
+      [
+        `libs/orders/src/${layer}/index.ts`,
+        "../../../../../repo/libs/orders/src/datasource/repository",
+      ],
       [`libs/orders/src/${layer}/index.ts`, "../datasource"],
       [`libs/orders/${layer}/src/index.ts`, "../../datasource/src/repository"],
       [`libs/orders/${layer}/src/index.ts`, "../../datasource"],
