@@ -344,6 +344,52 @@ describe("PostgresMetricsStore", () => {
     });
   });
 
+  const zeroUsdBaseline = {
+    date: "2026-03-01",
+    total_mrr_amount: "0",
+    total_mrr_currency: "USD",
+    activeCustomers: "0",
+  };
+
+  it.each(["USD", "KRW"])(
+    "returns neutral retention for %s movements after a stored 0 USD baseline",
+    async (currency) => {
+      vi.mocked(db.query)
+        .mockResolvedValueOnce({ rows: [zeroUsdBaseline] })
+        .mockResolvedValueOnce({ rows: [storedMovement(currency)] });
+
+      await expect(store.getRetentionMetrics("tenant-1", currencyPeriod)).resolves.toEqual({
+        logoChurn: null,
+        revenueChurn: 0,
+        grr: 100,
+        nrr: 100,
+      });
+    },
+  );
+
+  it("rejects mixed-currency movement history even after a zero baseline", async () => {
+    vi.mocked(db.query)
+      .mockResolvedValueOnce({ rows: [zeroUsdBaseline] })
+      .mockResolvedValueOnce({ rows: [storedMovement(), storedMovement("KRW")] });
+
+    await expect(store.getRetentionMetrics("tenant-1", currencyPeriod)).rejects.toMatchObject({
+      ...currencyFailure,
+      extensions: { ...currencyFailure.extensions, movementIndex: 1, field: "new" },
+    });
+  });
+
+  it("rejects negative churn in non-USD movement history after a zero baseline", async () => {
+    vi.mocked(db.query)
+      .mockResolvedValueOnce({ rows: [zeroUsdBaseline] })
+      .mockResolvedValueOnce({
+        rows: [{ ...storedMovement("KRW"), churned_mrr_amount: "-1" }],
+      });
+
+    await expect(store.getRetentionMetrics("tenant-1", currencyPeriod)).rejects.toMatchObject({
+      code: "metrics-core/invalid-retention-movement",
+    });
+  });
+
   it("preserves non-USD baseline retention for an empty movement period", async () => {
     vi.mocked(db.query)
       .mockResolvedValueOnce({

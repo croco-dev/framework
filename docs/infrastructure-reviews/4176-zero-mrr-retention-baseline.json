@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "warehouse-postgres",
+      "classification": "durable-provider",
+      "reason": "Use the movement currency for retention when the starting MRR is zero. Existing PostgreSQL and TimescaleDB rows are read through the same client and queries.",
+      "files": {
+        "packages/warehouse-postgres/src/metrics/PostgresMetricsStore.ts": "b89eac7992277e4d40cb9b93fdabd44d49624e7728f849e03d40a6ffc1fd6588"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The retention read uses the existing Node PostgreSQL provider and caller-managed connection.",
+          "providers": ["@croco/warehouse-postgres/metrics"],
+          "constraints": [
+            "The Node Host must be able to reach the PostgreSQL database. Kubernetes deployment was not exercised."
+          ],
+          "references": [
+            "packages/warehouse-postgres/src/metrics/PostgresMetricsStore.ts",
+            "packages/warehouse-postgres/README.md",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda runtime uses the same PostgreSQL read and currency validation.",
+          "providers": ["@croco/warehouse-postgres/metrics"],
+          "constraints": [
+            "The caller manages connections and awaits database reads before returning from the invocation.",
+            "A deployed Lambda invocation was not exercised."
+          ],
+          "references": [
+            "packages/warehouse-postgres/src/metrics/PostgresMetricsStore.ts",
+            "packages/warehouse-postgres/README.md",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "reason": "The provider catalog lists Node and Lambda for the PostgreSQL metrics provider.",
+          "providers": ["@croco/warehouse-postgres/metrics"],
+          "constraints": [
+            "Workers require a compatible PostgreSQL provider and Cloudflare Containers require an explicit Node Container profile."
+          ],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/warehouse-postgres/README.md",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        }
+      }
+    }
+  ]
+}
