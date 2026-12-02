@@ -519,10 +519,11 @@ everything to the left of those entries is whatever the client sent. The policy 
 entry `trustedProxyHops` positions from the right (default `1`, a single load balancer or reverse
 proxy) and ignores the entries further left. Set it to the number of proxies in front of the service
 that append to the header: with a CDN in front of a load balancer use `2`, because with the default
-`1` every client behind the same CDN edge shares the CDN address as its key. A hop count above `1`
-is only safe when each of those proxies accepts requests only from the proxy in front of it: with
-`2`, a client that reaches the load balancer directly, without the CDN, chooses the entry the policy
-selects. The header is not used
+`1` every client behind the same CDN edge shares the CDN address as its key. Trusting the header
+is only safe when the service and each of those proxies accept requests only from the proxy in front
+of them, whatever the hop count: a client that reaches the service directly, or reaches the load
+balancer without the CDN when the value is `2`, chooses the entry the policy selects. Block direct
+access with a network policy or security group. The header is not used
 when it contains an empty entry, has fewer entries than `trustedProxyHops`, or any of the trusted
 entries is not an IP address; the policy then falls back to the next configured header, the existing
 context identity, the Node socket peer address, or the shared `unknown` key, in that order. The
