@@ -20,6 +20,28 @@ auth, or request data across concurrent requests.
 
 ## Methods
 
+### \[readPlacedRegion\]()?
+
+> `optional` **\[readPlacedRegion\]**\<`Value`\>(`definition`): `Promise`\<`PlacedRegionResult`\<`Value`\>\>
+
+#### Type Parameters
+
+##### Value
+
+`Value`
+
+#### Parameters
+
+##### definition
+
+[`DeferredRegionDefinition`](/api/meta-vite/src/type-aliases/deferredregiondefinition/)\<`Value`\>
+
+#### Returns
+
+`Promise`\<`PlacedRegionResult`\<`Value`\>\>
+
+---
+
 ### readRegion()
 
 > **readRegion**(`id`): `Promise`\<`unknown`\>

@@ -190,6 +190,8 @@ complete HTML before returning. The `x-croco-delivery` header reports the delive
 mode and host. After headers commit, a region error keeps the fallback in the
 body and is reported through `console.error`.
 
+See [Place a typed region inside the page](#place-a-typed-region-inside-the-page) for a page-defined layout and fallback.
+
 For shell-first routes, `Server-Timing` reports `shell;dur=<milliseconds>, regions`.
 The shell measurement starts before `resolveShell` and ends when React's shell
 is ready. It includes the shell decision and component loader on all three hosts.
@@ -761,3 +763,58 @@ process. Custom and distributed adapters must implement their own atomic fencing
 and invalidation semantics; neither Redis fencing nor cross-process guarantees
 are inferred from the fragment interface. Cache key revision, representation and
 variant separation, private request data and final response cache policy are unchanged.
+
+## Place a typed region inside the page
+
+Register the result of `defineDeferredRegion()` in the route and render its
+`Outlet` where the content belongs. The outlet's render callback infers its
+argument from the loader's return type.
+
+```tsx typecheck
+import { defineDeferredRegion, defineRoute } from "@croco/meta-vite";
+
+const recommendations = defineDeferredRegion({
+  id: "recommendations",
+  loader: async () => [{ id: "trail-shoe", title: "Trail shoe" }],
+});
+
+export const productRoute = defineRoute({
+  path: "/pdp",
+  regions: [recommendations],
+  component: ({ regions }) => (
+    <main>
+      <h1>Running shoe</h1>
+      <section aria-label="Recommendations">
+        <recommendations.Outlet
+          reader={regions}
+          fallback={<p>Loading recommendations</p>}
+          errorFallback={<p>Recommendations unavailable</p>}
+        >
+          {(products) => (
+            <ul>
+              {products.map(({ id, title }) => (
+                <li key={id}>{title}</li>
+              ))}
+            </ul>
+          )}
+        </recommendations.Outlet>
+      </section>
+    </main>
+  ),
+});
+```
+
+Pass the route's request-scoped `regions` reader to the outlet. Each request
+starts an outlet region on its first read and shares that result across every
+outlet for the same declaration. A region with no reads skips its loader.
+Use the same declaration object for registration and rendering. Route
+registration rejects blank or duplicate IDs, and an unregistered declaration
+raises `meta-vite/deferred-region-unknown`.
+
+The outlet uses `fallback` while the loader runs. A loader error or region
+timeout renders `errorFallback` (defaulting to `fallback`) and reports the
+failure server-side. Loaders receive the same request context and abort signal
+as automatic regions. Plain region objects retain automatic placement after the
+page and can coexist with outlets. Outlets are for SSR. Keep them outside any
+client-hydrated React subtree, since the request reader and loader data live on
+the server.

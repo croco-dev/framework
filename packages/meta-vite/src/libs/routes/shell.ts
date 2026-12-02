@@ -43,7 +43,9 @@ export type DeferredRegionLoaderInput = {
   readonly context?: ShellRuntimeContext;
 };
 
-export type DeferredRegionLoader = (input?: DeferredRegionLoaderInput) => Promise<unknown>;
+export type DeferredRegionLoader<Value = unknown> = (
+  input?: DeferredRegionLoaderInput,
+) => Promise<Value>;
 
 /**
  * Deferred (non-critical) region declared by a page route.
@@ -51,9 +53,9 @@ export type DeferredRegionLoader = (input?: DeferredRegionLoaderInput) => Promis
  * Loaders run with the request AbortSignal so client disconnect, region
  * timeout, or overall deadline cancels upstream work.
  */
-export type DeferredRegionDefinition = {
+export type DeferredRegionDefinition<Value = unknown> = {
   readonly id: string;
-  readonly loader: DeferredRegionLoader;
+  readonly loader: DeferredRegionLoader<Value>;
   /** Per-region timeout in milliseconds. Defaults to the render deadline. */
   readonly timeoutMs?: number;
 };

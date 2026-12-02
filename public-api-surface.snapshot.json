@@ -28273,6 +28273,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "defineDeferredRegion",
+              "exportKind": "named",
+              "source": "./libs/render/defineDeferredRegion",
+              "declarationKind": "function"
+            },
+            {
               "name": "defineRoute",
               "exportKind": "named",
               "source": "./libs/routes/defineRoute",
@@ -28467,6 +28473,11 @@
               "name": "DeferredRegionLoaderInput",
               "exportKind": "named",
               "source": "./libs/routes/shell"
+            },
+            {
+              "name": "DeferredRegionOutletProps",
+              "exportKind": "named",
+              "source": "./libs/render/defineDeferredRegion"
             },
             {
               "name": "DeferredRegionReader",
@@ -28707,6 +28718,11 @@
               "name": "PersonalizedRenderInput",
               "exportKind": "named",
               "source": "./libs/isr/personalizedFragments"
+            },
+            {
+              "name": "PlacedDeferredRegion",
+              "exportKind": "named",
+              "source": "./libs/render/defineDeferredRegion"
             },
             {
               "name": "RenderMode",

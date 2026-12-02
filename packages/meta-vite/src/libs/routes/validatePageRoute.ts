@@ -1,9 +1,12 @@
 import type { PageRouteDefinition } from "./types";
+import type { DeferredRegionDefinition } from "./shell";
 
 type PageRouteValidationCode =
   | "CROCO_META_VITE_ROUTE_REVALIDATE_INVALID"
   | "CROCO_META_VITE_ROUTE_MODE_UNSUPPORTED"
-  | "CROCO_META_VITE_ROUTE_COMPONENT_REQUIRED";
+  | "CROCO_META_VITE_ROUTE_COMPONENT_REQUIRED"
+  | "CROCO_META_VITE_ROUTE_REGION_ID_INVALID"
+  | "CROCO_META_VITE_ROUTE_REGION_ID_DUPLICATE";
 
 export class PageRouteValidationError extends Error {
   constructor(
@@ -43,6 +46,31 @@ export function validatePageRoute(definition: PageRouteDefinition): void {
   if (definition.revalidate !== undefined) {
     validatePageRevalidate(definition.path, definition.revalidate);
     validatePageRevalidate(definition.path, definition.revalidate * 1000);
+  }
+  validateDeferredRegionIds(definition.path, definition.regions ?? []);
+}
+
+export function validateDeferredRegionIds(
+  path: string,
+  regions: readonly DeferredRegionDefinition[],
+): void {
+  const ids = new Set<string>();
+  for (const { id } of regions) {
+    if (typeof id !== "string" || id.trim() === "") {
+      throw new PageRouteValidationError(
+        path,
+        "CROCO_META_VITE_ROUTE_REGION_ID_INVALID",
+        "deferred region IDs must be nonblank strings",
+      );
+    }
+    if (ids.has(id)) {
+      throw new PageRouteValidationError(
+        path,
+        "CROCO_META_VITE_ROUTE_REGION_ID_DUPLICATE",
+        `duplicate deferred region ID '${id}'`,
+      );
+    }
+    ids.add(id);
   }
 }
 

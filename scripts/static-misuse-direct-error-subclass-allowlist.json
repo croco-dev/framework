@@ -195,7 +195,7 @@
     {
       "package": "@croco/meta-vite",
       "file": "packages/meta-vite/src/libs/routes/validatePageRoute.ts",
-      "line": 8,
+      "line": 11,
       "excerpt": "export class PageRouteValidationError extends Error {",
       "reason": "Issue #3043 explicitly requires route definition-time diagnostics following MetaViteRouteManifestError; internal validation errors report stable codes and paths before registration or manifest creation, outside request Problem responses.",
       "owner": "framework-error-handling",
@@ -285,7 +285,7 @@
     {
       "package": "@croco/meta-vite",
       "file": "packages/meta-vite/src/libs/render/deferredRegions.ts",
-      "line": 86,
+      "line": 149,
       "excerpt": "export class DeferredRegionUnknownError extends Error {",
       "reason": "SSR deferred-region settlement boundary exposes meta-vite/deferred-region-unknown diagnostic code; request-scoped loader failure accounting.",
       "owner": "framework-error-handling",
@@ -294,7 +294,7 @@
     {
       "package": "@croco/meta-vite",
       "file": "packages/meta-vite/src/libs/render/deferredRegions.ts",
-      "line": 95,
+      "line": 158,
       "excerpt": "export class DeferredRegionTimeoutError extends Error {",
       "reason": "SSR deferred-region timeout boundary exposes meta-vite/deferred-region-timeout diagnostic code; region-timeout accounting instead of stack leak.",
       "owner": "framework-error-handling",
@@ -303,7 +303,7 @@
     {
       "package": "@croco/meta-vite",
       "file": "packages/meta-vite/src/libs/render/deferredRegions.ts",
-      "line": 104,
+      "line": 167,
       "excerpt": "export class DeferredRegionCancelledError extends Error {",
       "reason": "SSR deferred-region cancellation boundary exposes meta-vite/deferred-region-cancelled diagnostic code; client-abort propagation without mixing tenant state.",
       "owner": "framework-error-handling",

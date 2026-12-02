@@ -23,7 +23,7 @@ readonly [`DeferredRegionDefinition`](/api/meta-vite/src/type-aliases/deferredre
 
 ### input?
 
-`Omit`\<[`DeferredRegionLoaderInput`](/api/meta-vite/src/type-aliases/deferredregionloaderinput/), `"signal"`\>
+`Omit`\<[`DeferredRegionLoaderInput`](/api/meta-vite/src/type-aliases/deferredregionloaderinput/), `"signal"`\> & `object`
 
 ## Returns
 
