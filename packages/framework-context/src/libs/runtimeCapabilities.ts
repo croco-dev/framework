@@ -241,8 +241,8 @@ function normalizeRuntimeCompositionManifest(
       .map((transport) => ({ ...transport }))
       .sort(
         (left, right) =>
-          left.protocol.localeCompare(right.protocol) ||
-          (left.packageName ?? "").localeCompare(right.packageName ?? ""),
+          left.protocol.localeCompare(right.protocol, "en-US") ||
+          (left.packageName ?? "").localeCompare(right.packageName ?? "", "en-US"),
       ),
     buildTarget: {
       ...composition.buildTarget,
@@ -264,10 +264,11 @@ function compareRuntimeCapabilityDiagnostics(
   right: RuntimeCapabilityDiagnostic,
 ): number {
   return (
-    left.platform.localeCompare(right.platform) ||
-    left.capability.localeCompare(right.capability) ||
+    left.platform.localeCompare(right.platform, "en-US") ||
+    left.capability.localeCompare(right.capability, "en-US") ||
     formatRuntimeCapabilityDiagnosticSource(left.source).localeCompare(
       formatRuntimeCapabilityDiagnosticSource(right.source),
+      "en-US",
     )
   );
 }

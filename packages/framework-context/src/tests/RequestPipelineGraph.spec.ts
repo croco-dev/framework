@@ -128,21 +128,28 @@ describe("RequestPipelineGraph", () => {
 
   it("should use kind and id tie breakers for same phase and order nodes", () => {
     const graph = compileRequestPipelineGraph([
-      node("guard:z", "guard", "before", 10, "terminal"),
+      node("guard:csrf", "guard", "before", 10, "terminal"),
       node("middleware:z", "middleware", "before", 10, "short-circuit"),
-      node("guard:a", "guard", "before", 10, "terminal"),
+      node("guard:checkout", "guard", "before", 10, "terminal"),
+      node("guard:Admin", "guard", "before", 10, "terminal"),
+      node("guard:access", "guard", "before", 10, "terminal"),
+      node("guard:auth", "guard", "before", 20, "terminal"),
       node("handler:orders.create", "handler", "handler", 10, "terminal"),
     ]);
 
     expect(graph.successOrder).toEqual([
       "middleware:z",
-      "guard:a",
-      "guard:z",
+      "guard:access",
+      "guard:Admin",
+      "guard:checkout",
+      "guard:csrf",
+      "guard:auth",
       "handler:orders.create",
     ]);
+    expect(graph.errorOrder).toEqual(graph.successOrder);
     expect(graph.edges).toContainEqual({
       from: "middleware:z",
-      to: "guard:a",
+      to: "guard:access",
       reason: "success-order",
     });
   });

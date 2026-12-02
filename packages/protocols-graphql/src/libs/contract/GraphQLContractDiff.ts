@@ -1,4 +1,6 @@
 import { buildSchema, findBreakingChanges, findDangerousChanges } from "graphql";
+import { compareStrings as compareIdentifiers } from "../../../../../tooling/compareStrings.mjs";
+import { compareStrings } from "./GraphQLContractSnapshot";
 import type {
   GraphQLContractSnapshot,
   GraphQLContractSnapshotOperation,
@@ -243,7 +245,11 @@ function diffStringList(
   baseline: readonly string[],
   current: readonly string[],
 ): GraphQLContractDiffChange[] {
-  if (fingerprint(baseline) === fingerprint(current)) {
+  const baselineOrder =
+    fieldName === "interceptors" ? baseline : [...baseline].sort(compareIdentifiers);
+  const currentOrder =
+    fieldName === "interceptors" ? current : [...current].sort(compareIdentifiers);
+  if (fingerprint(baselineOrder) === fingerprint(currentOrder)) {
     return [];
   }
 
@@ -265,7 +271,10 @@ function diffProblems(
   baseline: readonly GraphQLContractSnapshotProblemResponse[],
   current: readonly GraphQLContractSnapshotProblemResponse[],
 ): GraphQLContractDiffChange[] {
-  if (fingerprint(baseline) === fingerprint(current)) {
+  if (
+    fingerprint([...baseline].sort(compareProblemResponseKeys)) ===
+    fingerprint([...current].sort(compareProblemResponseKeys))
+  ) {
     return [];
   }
 
@@ -279,6 +288,13 @@ function diffProblems(
       message: `Resolver '${resolverName}' method '${methodName}' changed declared GraphQL Problem mappings.`,
     },
   ];
+}
+
+function compareProblemResponseKeys(
+  left: GraphQLContractSnapshotProblemResponse,
+  right: GraphQLContractSnapshotProblemResponse,
+): number {
+  return compareIdentifiers(left.code, right.code) || left.status - right.status;
 }
 
 function operationKey(operation: GraphQLContractSnapshotOperation): string {
@@ -298,8 +314,4 @@ function compareChanges(left: GraphQLContractDiffChange, right: GraphQLContractD
     compareStrings(left.operationName ?? "", right.operationName ?? "") ||
     compareStrings(left.message, right.message)
   );
-}
-
-function compareStrings(left: string, right: string): number {
-  return left.localeCompare(right);
 }

@@ -438,7 +438,7 @@ function compareResolvedNodes(
     PHASE_ORDER[left.phase] - PHASE_ORDER[right.phase] ||
     left.order - right.order ||
     KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
-    left.id.localeCompare(right.id)
+    left.id.localeCompare(right.id, "en-US")
   );
 }
 
@@ -451,7 +451,7 @@ function comparePathNodes(
     getPathPhaseOrder(left, path) - getPathPhaseOrder(right, path) ||
     left.order - right.order ||
     KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
-    left.id.localeCompare(right.id)
+    left.id.localeCompare(right.id, "en-US")
   );
 }
 

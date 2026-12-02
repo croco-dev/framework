@@ -23,6 +23,7 @@ import {
 } from "@croco/protocols-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import {
+  All,
   type ArgumentMetadata,
   Body,
   Controller,
@@ -2037,6 +2038,57 @@ describe("CrocoApp", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ discovered: true });
+  });
+
+  it("preserves English route registration precedence across generated graphs", async () => {
+    @Controller("/generated-precedence")
+    class CheckoutController {
+      @All()
+      read() {
+        return { controller: "checkout" };
+      }
+    }
+
+    @Controller("/generated-precedence")
+    class CouponController {
+      @Get()
+      read() {
+        return { controller: "coupon" };
+      }
+    }
+
+    for (const [graphId, token] of [
+      ["generated:Coupon", CouponController],
+      ["generated:checkout", CheckoutController],
+    ] as const) {
+      Container.installGeneratedGraph(
+        defineGeneratedDiGraph({
+          version: GENERATED_DI_GRAPH_VERSION,
+          graphId,
+          compilerVersion: "test",
+          inputHash: graphId,
+          roots: [token],
+          providers: [
+            {
+              token,
+              tokenId: token.name,
+              debugName: token.name,
+              kind: "rest-controller",
+              scope: "singleton",
+              dependencies: [],
+              factory: () => new token(),
+              sourceLocation: { file: "CrocoApp.spec.ts", line: 1, column: 1 },
+            },
+          ],
+        }),
+      );
+    }
+
+    const app = createApp({ controllers: [], diValidation: "enforce" });
+    const response = await app.fetch(new Request("http://localhost/generated-precedence"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ controller: "checkout" });
   });
 
   it("should fail bootstrap for circular DI graphs when diValidation is enforce", () => {

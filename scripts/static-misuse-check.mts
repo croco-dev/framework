@@ -317,6 +317,11 @@ const deterministicPackageNames = new Set([
   "esbuild-plugin",
   "admin-generated",
   "framework-module",
+  "framework-context",
+  "architecture-policy",
+  "protocols-graphql",
+  "problems-core",
+  "warehouse-tooling",
 ]);
 
 const deterministicLocaleCompareRule: StaticMisuseRule = {
@@ -334,7 +339,7 @@ const deterministicLocaleCompareRule: StaticMisuseRule = {
   limitation:
     "This syntax-aware rule detects direct localeCompare calls, including literal computed properties and optional calls, with an omitted or explicitly undefined locale. Aliased methods and dynamic property names are not resolved.",
   recovery:
-    "Use the shared compareStrings helper for deterministic ordering, or record an intentional locale-sensitive exception in scripts/static-misuse-locale-compare-allowlist.json.",
+    "Use the shared compareStrings helper or pin the locale when an existing contract requires a particular collation. Record intentional default-locale ordering in scripts/static-misuse-locale-compare-allowlist.json.",
   detectors: [],
   syntaxDetectors: [{ detect: detectDefaultLocaleCompare }],
   includeFile: isDeterministicGenerationSourceFile,

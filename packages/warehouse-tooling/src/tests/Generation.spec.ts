@@ -62,6 +62,22 @@ async function interruption(output: string, pid = spawnSync(process.execPath, ["
   return { ...metadata, lock };
 }
 describe("generated ownership", () => {
+  it("orders newly generated and retained ownership entries independently of the host locale", async () => {
+    const output = await fixture();
+    await generateDataArtifacts(output, first, { migrationId: "cohort_members" });
+    await generateDataArtifacts(output, first, { migrationId: "churn_events" });
+
+    const ownership = JSON.parse(
+      await readFile(join(output, ".croco-data-ownership.json"), "utf8"),
+    );
+    expect(Object.keys(ownership.files)).toEqual([
+      "manifest.json",
+      "migrations/churn_events.sql",
+      "migrations/cohort_members.sql",
+      "schema.ts",
+    ]);
+  });
+
   it("is deterministic and retains manual files and old migration candidates", async () => {
     const output = await fixture();
     await generateDataArtifacts(output, first, { migrationId: "one" });

@@ -457,18 +457,21 @@ function comparePackageProblemRegistryEntries(
   left: PackageProblemRegistryEntry,
   right: PackageProblemRegistryEntry,
 ): number {
-  return left.code.localeCompare(right.code) || left.package.localeCompare(right.package);
+  return (
+    left.code.localeCompare(right.code, "en-US") ||
+    left.package.localeCompare(right.package, "en-US")
+  );
 }
 
 function compareProblemRegistrySnapshotPackages(
   left: ProblemRegistrySnapshotPackage,
   right: ProblemRegistrySnapshotPackage,
 ): number {
-  return left.package.localeCompare(right.package);
+  return left.package.localeCompare(right.package, "en-US");
 }
 
 function compareStrings(left: string, right: string): number {
-  return left.localeCompare(right);
+  return left.localeCompare(right, "en-US");
 }
 
 const PROBLEM_TELEMETRY_ATTRIBUTES = [
@@ -821,7 +824,7 @@ function groupDiscoveriesByCode(
   }
 
   return new Map(
-    [...discoveriesByCode.entries()].sort(([left], [right]) => left.localeCompare(right)),
+    [...discoveriesByCode.entries()].sort(([left], [right]) => left.localeCompare(right, "en-US")),
   );
 }
 
@@ -839,15 +842,15 @@ function compareProblemRegistryEntries(
   left: ProblemCodeRegistryEntry,
   right: ProblemCodeRegistryEntry,
 ): number {
-  return left.code.localeCompare(right.code);
+  return left.code.localeCompare(right.code, "en-US");
 }
 
 function compareProblemCodeSources(left: ProblemCodeSource, right: ProblemCodeSource): number {
   return (
-    left.file.localeCompare(right.file) ||
+    left.file.localeCompare(right.file, "en-US") ||
     left.line - right.line ||
     left.column - right.column ||
-    left.kind.localeCompare(right.kind)
+    left.kind.localeCompare(right.kind, "en-US")
   );
 }
 
