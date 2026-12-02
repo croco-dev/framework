@@ -28,8 +28,8 @@ describe("httpTransport", () => {
         { id: "first", order: 10, controller: FirstController },
       ],
       middlewares: [
-        { id: "second", order: 20, middleware: secondMiddleware },
-        { id: "first", order: 10, middleware: firstMiddleware },
+        { id: "ctx-logger", middleware: secondMiddleware },
+        { id: "csrf-protection", middleware: firstMiddleware },
       ],
       securityValidation: "off",
     });

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "framework-module",
+      "classification": "pure-contract",
+      "reason": "Module composition compares identifiers by UTF-16 code unit when resolving contributions and ordering the module and application graph manifest entries.",
+      "files": {
+        "packages/framework-module/src/ApplicationRuntime.ts": "708e8d2727b6280175905093f9d599da4396710dccaa934543e0d5ff22c0d818",
+        "packages/framework-module/src/ModuleRegistry.ts": "678e9b2d3c74e0040f788d22de92062c1d43cc118283da553764529bdb6bebf9"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Ordering declared identifiers in memory requires no Kubernetes API, storage, or Pod lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/framework-module/src/tests/PluginComposition.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The string comparison requires no Lambda event, invocation lifecycle, or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/framework-module/src/tests/PluginComposition.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The comparison uses JavaScript string semantics and requires no bindings, storage, or Worker or Container lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/framework-module/src/tests/PluginComposition.spec.ts"]
+        }
+      }
+    }
+  ]
+}

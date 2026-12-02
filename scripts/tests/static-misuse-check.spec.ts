@@ -270,6 +270,7 @@ describe("static-misuse-check.mts", () => {
         "framework-routes",
         "esbuild-plugin",
         "admin-generated",
+        "framework-module",
       ].map((name) => `packages/${name}/src/generate.ts`),
       "tooling/generate.mts",
     ];
