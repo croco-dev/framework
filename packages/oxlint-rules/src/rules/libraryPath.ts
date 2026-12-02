@@ -1157,6 +1157,14 @@ function resolveUnmarkedWorkspace(
     const [sourceDomain, sourcePath] = source;
     const domainDirectory = path.join(ancestor, sourceDomain);
     const nestedLibraryDirectory = path.join(domainDirectory, "libs");
+    if (
+      hasSourcePolicy &&
+      domainDirectory === directory &&
+      libraryDirectory === nestedLibraryDirectory &&
+      isNamedPackage(directory)
+    ) {
+      break;
+    }
     const sourceSegments = sourcePath.split("/");
     const [sourceLayer, nestedLayer] = sourceSegments;
     const policyPath = getLibPathParts(parent, directory)?.[1];
@@ -2469,10 +2477,11 @@ function resolveGitWorkspace(
     return sourceProject;
   }
   // An ordinary library can keep its own source beside a private collection.
-  const [sourceLayer] = path.relative(sourceProject, filename).split(path.sep, 1);
-  const hasDirectLayers =
-    DIRECT_LIBRARY_LAYERS.includes(sourceLayer) &&
-    hasSiblingLibraryLayer(sourceProject, sourceLayer);
+  const hasDirectLayers = DIRECT_LIBRARY_LAYERS.some(
+    (layer) =>
+      hasLibraryLayoutDirectory(sourceProject, layer) &&
+      hasSiblingLibraryLayer(sourceProject, layer),
+  );
   const canBeSourceExport =
     !hasDirectLayers &&
     !existsSync(path.join(sourceProject, "src")) &&

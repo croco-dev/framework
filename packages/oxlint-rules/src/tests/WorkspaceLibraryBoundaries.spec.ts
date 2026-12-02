@@ -15,6 +15,22 @@ const oxlintPath = fileURLToPath(
 
 it.each([
   {
+    case: "an adjacent package cannot claim a checkout with its own lint policy",
+    checkout: "libs/project",
+    source: "libs/orders/src/index.ts",
+    imported: "../../billing/src/index",
+    files: [
+      "package.json",
+      "libs/billing/src/index.ts",
+      "../peer/package.json",
+      "../peer/src/index.ts",
+    ],
+    policyPackage: ".",
+    defaultPolicy: true,
+    nestedCwd: "libs/orders/src",
+    ruleNames: ["no-cross-domain-import"],
+  },
+  {
     case: "checkout named src with a sibling policy",
     checkout: "libs/worktrees/src",
     source: "libs/orders/src/ui/entry.ts",
@@ -1203,6 +1219,23 @@ it.each([
     files: ["libs/orders/package.json", "libs/orders/datasource/repository.ts"],
     nestedCwd: "libs/orders/service",
     ruleNames: ["no-datasource-import"],
+  },
+  {
+    case: "direct layers keep a sole Git library's private collection in its domain",
+    checkout: ".",
+    source: "libs/catalog/libs/orders/src/index.ts",
+    imported: "../../billing/src/index",
+    files: [
+      "libs/catalog/package.json",
+      "libs/catalog/domain/index.ts",
+      "libs/catalog/service/index.ts",
+      "libs/catalog/datasource/index.ts",
+      "libs/catalog/libs/billing/src/index.ts",
+    ],
+    enclosingGit: true,
+    policyPackage: ".",
+    nestedCwd: "libs/catalog/libs/orders/src",
+    ruleNames: [],
   },
   {
     case: "direct layer with a peer library and no sibling layers",
