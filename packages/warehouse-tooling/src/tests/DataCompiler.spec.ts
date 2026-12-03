@@ -1884,6 +1884,36 @@ describe("data change plan", () => {
       });
       expect(replacement.schemaState).toBe("matches-reviewed-target");
       expect(replacement.nativeOperations).toEqual(origin.nativeOperations);
+      const outgoing = relation("payments").objects.find((object) => object.table === "payments");
+      if (outgoing?.state !== "present") throw new Error("Missing outgoing payments fixture");
+      const {
+        '["columns","amount"]': _removed,
+        '["column-type","amount"]': _type,
+        '["column-nullable","amount"]': _nullable,
+        '["column-without-default","amount"]': _default,
+        ...oldTableAttributes
+      } = outgoing.attributes;
+      const replacementSnapshot = {
+        ...relation("payments_v2"),
+        objects: relation("payments_v2").objects.map((object) =>
+          object.table === "payments"
+            ? {
+                ...outgoing,
+                attributes: { ...oldTableAttributes, '["columns","other"]': hash("other") },
+              }
+            : object,
+        ),
+      };
+      const lostMapping = createDataChangePlan({
+        baseline,
+        desired: replaced,
+        connection: "primary",
+        baselineSnapshot: relation("payments"),
+        actualSnapshot: replacementSnapshot,
+        desiredSnapshot: replacementSnapshot,
+      });
+      expect(lostMapping.schemaState).toBe("matches-reviewed-target");
+      expect(lostMapping.nativeOperations).toEqual(origin.nativeOperations);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

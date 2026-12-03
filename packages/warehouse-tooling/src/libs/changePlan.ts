@@ -629,13 +629,21 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       next.definition.owner !== previous.definition.owner
     )
       return true;
-    const retained = relationFor(target ?? actual, previous);
-    return (
-      previous.kind === "source" &&
-      (previous.definition.schema !== next.definition.schema ||
-        previous.definition.table !== next.definition.table) &&
-      (retained?.state !== "present" || !isApplicationTable(retained.attributes))
-    );
+    if (
+      previous.kind !== "source" ||
+      (previous.definition.schema === next.definition.schema &&
+        previous.definition.table === next.definition.table)
+    )
+      return false;
+    const oldColumns = Object.values(sourceColumns(previous));
+    return [actual, ...(target ? [target] : [])].some((snapshot) => {
+      const retained = relationFor(snapshot, previous);
+      return (
+        retained?.state !== "present" ||
+        !isApplicationTable(retained.attributes) ||
+        !oldColumns.every((column) => observedColumnMatches(retained.attributes, column))
+      );
+    });
   });
   const bindingChanges = changes.filter(({ node: id, kind, field }) => {
     const node = byId.get(id);
