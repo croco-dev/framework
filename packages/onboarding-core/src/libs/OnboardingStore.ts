@@ -243,6 +243,6 @@ export class InMemoryOnboardingStore extends OnboardingStore {
   }
 
   private getKey(tenantId: string, userId: string, onboardingId: string): string {
-    return `${tenantId}:${userId}:${onboardingId}`;
+    return JSON.stringify([tenantId, userId, onboardingId]);
   }
 }

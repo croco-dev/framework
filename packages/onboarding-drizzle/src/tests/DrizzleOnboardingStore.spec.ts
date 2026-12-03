@@ -278,19 +278,32 @@ describe("DrizzleOnboardingStore conformance", () => {
 });
 
 function createStatefulStore(): DrizzleOnboardingStore {
-  let row: Record<string, unknown> | undefined;
+  const rows = new Map<string, Record<string, unknown>>();
+  const dialect = new PgDialect();
   const db = {
     select: vi.fn().mockReturnValue({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn(async () => (row ? [row] : [])),
+        where: vi.fn((condition: SQL) => {
+          const { sql, params } = dialect.sqlToQuery(condition);
+          const identity = ["tenant_id", "user_id", "onboarding_id"].map((column) => {
+            const parameter = sql.match(new RegExp(`"${column}" = \\$(\\d+)\\b`))?.[1];
+            return parameter === undefined ? undefined : params[Number(parameter) - 1];
+          });
+          const row = rows.get(JSON.stringify(identity));
+          return { limit: vi.fn(async () => (row ? [row] : [])) };
         }),
       }),
     }),
     insert: vi.fn().mockReturnValue({
       values: vi.fn((values: Record<string, unknown>) => ({
         onConflictDoUpdate: vi.fn(async ({ set }: { set: Record<string, unknown> }) => {
-          row = row ? { ...row, ...set } : { ...values };
+          const key = JSON.stringify([
+            values["tenantId"],
+            values["userId"],
+            values["onboardingId"],
+          ]);
+          const row = rows.get(key);
+          rows.set(key, row ? { ...row, ...set } : { ...values });
         }),
       })),
     }),
