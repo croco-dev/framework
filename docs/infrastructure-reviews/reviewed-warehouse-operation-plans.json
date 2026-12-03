@@ -7,7 +7,7 @@
       "reason": "Operators can apply approved PostgreSQL warehouse operations through a dedicated CLI command.",
       "files": {
         "packages/cli/src/commands/data.ts": "5aace5cc467637e934e25672d034d15d6042c7083359432f2e5f165f592fc7b2",
-        "packages/cli/src/commands/dataPlan.ts": "c00dfef093551d75d86d17434a60a50984f3ff7f1846149f7fd9fed06b8826bd"
+        "packages/cli/src/commands/dataPlan.ts": "b8f6238bedd932d45c8f75463f81ccbf223066e2e1ef215052cbc8cacc333c3f"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -130,7 +130,7 @@
         "packages/warehouse-tooling/src/libs/changePlan.ts": "0ff6e63e07b94be1e643f1fdde593cac6319e207afea04e19f71dcce24e8a4c4",
         "packages/warehouse-tooling/src/libs/planArtifacts.ts": "68fe60c10520e363843887eae0ae60c447de7f9d3f64b890f7e94b631169eaf3",
         "packages/warehouse-tooling/src/libs/postgresInspection.ts": "954fc59df65bc2a0505c2593d62a53daed121b0a4f499a30a5c885e722686fb8",
-        "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts": "1be5cb9aa9675783a6865fde0945983484d1afb5d4a2138297af97cf050f4c2f",
+        "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts": "fa1239640aac514da45fb9319908dfaeb89ef85c22c7d49fda956560a1a3aa4c",
         "packages/warehouse-tooling/src/libs/postgresOperationPlan.ts": "9d571e61b79ab5542df33dcdd58605fe635e6ee4af6239ea06579c3fa088896a",
         "packages/warehouse-tooling/src/planning.ts": "e80fa51e0b315627a502230727febfefd0963a50ba0c1a8cb565a0038a95ef49"
       },

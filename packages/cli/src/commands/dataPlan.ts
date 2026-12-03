@@ -1,6 +1,5 @@
 import { basename, dirname, resolve } from "node:path";
 import { defineCommand } from "citty";
-import { OperationPlanProblem } from "@croco/migration-runner";
 import { DataConfigProblem } from "@croco/warehouse-tooling";
 import { applyPostgresDataPlan } from "@croco/warehouse-tooling/apply";
 import {
@@ -292,9 +291,7 @@ export const dataApplyAction = defineCommand({
         JSON.stringify({
           code: "DATA_APPLY_FAILED",
           reason:
-            error instanceof DataConfigProblem || error instanceof OperationPlanProblem
-              ? error.reason
-              : "operation-result-unavailable",
+            error instanceof DataConfigProblem ? error.reason : "operation-result-unavailable",
         }),
       );
       runtime.setExitCode(1);

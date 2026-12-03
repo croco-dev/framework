@@ -502,6 +502,29 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
             state: "verified",
             receipts: [{ state: "verified", attempt: 1 }],
           });
+          await target.query(
+            `ALTER TABLE public.croco_data_operation_receipts
+             DROP CONSTRAINT croco_data_operation_receipts_attempt_check`,
+          );
+          try {
+            await target.query(
+              "UPDATE public.croco_data_operation_receipts SET attempt = 0 WHERE plan_id = $1",
+              [corrected.approvedHash],
+            );
+            await expect(apply(corrected)).rejects.toMatchObject({
+              code: "warehouse-tooling/invalid-config",
+              reason: "invalid-operation-receipt",
+            });
+          } finally {
+            await target.query(
+              "UPDATE public.croco_data_operation_receipts SET attempt = 1 WHERE plan_id = $1",
+              [corrected.approvedHash],
+            );
+            await target.query(
+              `ALTER TABLE public.croco_data_operation_receipts
+               ADD CONSTRAINT croco_data_operation_receipts_attempt_check CHECK (attempt > 0)`,
+            );
+          }
           expect(
             (
               await target.query(

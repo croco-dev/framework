@@ -1,4 +1,4 @@
-import { applyOperationPlan } from "@croco/migration-runner";
+import { applyOperationPlan, OperationPlanProblem } from "@croco/migration-runner";
 import { hash } from "./artifactHash";
 import { checkedSnapshot } from "./changePlan";
 import { DataConfigProblem } from "./DataConfigProblem";
@@ -424,7 +424,13 @@ export async function applyPostgresOperationPlan(
       requirePlanInput(!signal?.aborted, "apply-cancelled");
       const driver = new PostgresOperationDriver(client, plan);
       await driver.prepare();
-      return applyOperationPlan(plan, driver, signal);
+      try {
+        return await applyOperationPlan(plan, driver, signal);
+      } catch (error) {
+        if (error instanceof OperationPlanProblem)
+          throw new DataConfigProblem(error.reason, error.message);
+        throw error;
+      }
     },
   );
 }
