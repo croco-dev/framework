@@ -35501,6 +35501,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "OfferRecoveryPagingUnsupportedProblem",
+              "exportKind": "named",
+              "source": "./libs/problems",
+              "declarationKind": "class"
+            },
+            {
               "name": "OfferService",
               "exportKind": "named",
               "source": "./libs/OfferService",
@@ -35625,6 +35631,11 @@
             },
             {
               "name": "ListClaimsFilter",
+              "exportKind": "named",
+              "source": "./libs/types"
+            },
+            {
+              "name": "ListClaimsPageFilter",
               "exportKind": "named",
               "source": "./libs/types"
             },
