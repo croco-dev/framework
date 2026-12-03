@@ -264,6 +264,10 @@ function opaqueSourceDefault(column: SourceColumn): boolean {
   return column.hasDatabaseDefault === true && column.defaultHash === undefined;
 }
 
+function defaultEvidenceMissing(before: SourceColumn, after: SourceColumn): boolean {
+  return (before.hasDatabaseDefault === undefined) !== (after.hasDatabaseDefault === undefined);
+}
+
 function differentSourceStorage(before: SourceColumn, after: SourceColumn): boolean {
   return (
     differentSourceType(before, after) ||
@@ -337,7 +341,11 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     compared.add(column.name);
     const previous = beforeByName.get(column.name);
     if (!previous) continue;
-    if (opaqueSourceDefault(previous) || opaqueSourceDefault(column))
+    if (
+      opaqueSourceDefault(previous) ||
+      opaqueSourceDefault(column) ||
+      defaultEvidenceMissing(previous, column)
+    )
       add("source-default-unverified", field);
     if (enumEvidenceMissing(previous, column)) add("source-type-unverified", field);
     if (differentSourceStorage(previous, column)) add("physical-binding", field);
@@ -647,6 +655,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         (old) =>
           differentSourceStorage(old, column) ||
           enumEvidenceMissing(old, column) ||
+          defaultEvidenceMissing(old, column) ||
           opaqueSourceDefault(old),
       ) ||
         previous?.state !== "present" ||
@@ -733,7 +742,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         return typedPreimage && !Object.hasOwn(reviewed.attributes, key);
       }
       if (
-        oldColumns.some((old) => enumEvidenceMissing(old, column)) ||
+        oldColumns.some(
+          (old) => enumEvidenceMissing(old, column) || defaultEvidenceMissing(old, column),
+        ) ||
         ((kind === "physical-binding" || oldColumns.length > 0) && !typedPreimage) ||
         (previous?.state === "present" && !previousTable)
       )
@@ -802,7 +813,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       ? "unknown"
       : reviewedTargetMatches
         ? "matches-reviewed-target"
-        : drift.length
+        : drift.length || (target && hash(target) !== hash(actual))
           ? "drift"
           : "matches-baseline";
   const destructiveChanges = changes.filter(({ kind }) => DESTRUCTIVE.has(kind));
@@ -852,6 +863,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     desiredCompiler: desired.manifest.compilerVersion,
     desiredProvider: desired.manifest.providerVersion,
   };
+  const warehouseArtifacts = Object.keys(desired.manifest.artifacts)
+    .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
+    .sort();
   if (applicationMigration) {
     requirePlanInput(
       /^[A-Za-z0-9_-][A-Za-z0-9_./-]*\.sql$/.test(applicationMigration.artifact) &&
@@ -861,9 +875,12 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(applicationMigration.drizzleKitVersion),
       "invalid-application-migration",
     );
-    artifactHashes[`application/${applicationMigration.artifact}`] = hashText(
-      applicationMigration.sql,
+    const digest = hashText(applicationMigration.sql);
+    requirePlanInput(
+      !warehouseArtifacts.some((path) => desired.manifest.artifacts[path] === digest),
+      "conflicting-migration-owners",
     );
+    artifactHashes[`application/${applicationMigration.artifact}`] = digest;
     toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
   }
   if (applicationMigration)
@@ -875,9 +892,6 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
   else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
     nativeOperations.push({ owner: "application", disposition: "manual" });
   if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
-    const files = Object.keys(desired.manifest.artifacts)
-      .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
-      .sort();
     const transitions = backfillRequirements.filter(({ node }) => {
       const definition = byId.get(node)?.definition;
       return (
@@ -891,7 +905,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         const definition = byId.get(node)?.definition;
         return definition?.owner === "warehouse" && definition.connection === connection;
       }) ||
-      files.length !== 1
+      warehouseArtifacts.length !== 1
     )
       nativeOperations.push({
         owner: "warehouse",
@@ -902,7 +916,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       nativeOperations.push({
         owner: "warehouse",
         disposition: "review-generated-sql",
-        artifact: `desired/${files[0]}`,
+        artifact: `desired/${warehouseArtifacts[0]}`,
       });
       if (transitions.length)
         nativeOperations.push({

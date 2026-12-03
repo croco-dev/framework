@@ -1,10 +1,13 @@
-import { stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 import { Socket } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import { parseIntoClientConfig } from "pg-connection-string";
 import { hash } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import { requirePlanInput } from "./planArtifacts";
 import type { Client } from "pg";
+import type { PeerCertificate } from "node:tls";
 import type { DataManifest } from "./types";
 
 export type ManagedPostgresObject = {
@@ -114,8 +117,11 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
           (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder)
             FROM pg_enum e WHERE e.enumtypid = coalesce(element_enum.oid, typ.oid)),
           element_enum.oid IS NOT NULL) END,
-        coalesce(owned_sequence.name IS NOT NULL AND pg_get_expr(d.adbin, d.adrelid) =
-          format('nextval(%L::regclass)', owned_sequence.name::regclass::text), false)
+        coalesce(a.attidentity = '' AND owned_sequence.name IS NOT NULL AND pg_get_expr(d.adbin, d.adrelid) =
+          format('nextval(%L::regclass)', owned_sequence.name::regclass::text), false),
+        CASE WHEN seq.seqrelid IS NOT NULL THEN jsonb_build_array(
+          seq.seqtypid::regtype::text, seq.seqstart::text, seq.seqincrement::text,
+          seq.seqmax::text, seq.seqmin::text, seq.seqcache::text, seq.seqcycle) END
       )), '{}')
       FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
       LEFT JOIN pg_collation coll ON coll.oid = a.attcollation
@@ -124,8 +130,9 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
       LEFT JOIN pg_type element_enum ON element_enum.oid = typ.typelem AND element_enum.typtype = 'e'
       JOIN pg_namespace type_namespace ON type_namespace.oid = coalesce(element_enum.typnamespace, typ.typnamespace)
       LEFT JOIN LATERAL (SELECT pg_get_serial_sequence(format('%I.%I', n.nspname, r.relname), a.attname) AS name
-        WHERE d.oid IS NOT NULL AND a.attidentity = ''
-          AND a.atttypid IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)) owned_sequence ON true
+        WHERE a.attidentity <> '' OR (d.oid IS NOT NULL
+          AND a.atttypid IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype))) owned_sequence ON true
+      LEFT JOIN pg_sequence seq ON seq.seqrelid = owned_sequence.name::regclass
       WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
         AND (requested.columns IS NULL OR a.attname::text = ANY(requested.columns))
     ),
@@ -306,20 +313,39 @@ export async function inspectPostgresDataSchema(
       /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535,
       "invalid-inspection-connection",
     );
-    for (const name of ["sslkey", "sslcert", "sslrootcert"]) {
+    requirePlanInput(
+      params.getAll("uselibpqcompat").at(-1) !== "true",
+      "invalid-inspection-connection",
+    );
+    const tlsFiles: Partial<Record<"key" | "cert" | "ca", Buffer>> = {};
+    for (const [name, field] of [
+      ["sslkey", "key"],
+      ["sslcert", "cert"],
+      ["sslrootcert", "ca"],
+    ] as const) {
       const path = params.getAll(name).at(-1);
-      if (path) requirePlanInput((await stat(path)).isFile(), "inspection-connection-failed");
+      if (path) {
+        const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+          requirePlanInput((await file.stat()).isFile(), "inspection-connection-failed");
+          tlsFiles[field] = await file.readFile();
+        } finally {
+          await file.close();
+        }
+      }
+      params.delete(name);
     }
     const connectionConfig = parseIntoClientConfig(url.href);
     requirePlanInput(
       connectionConfig.user && connectionConfig.host && connectionConfig.database,
       "invalid-inspection-connection",
     );
+    const host = connectionConfig.host;
     const { default: pg } = await import("pg");
     // Passing a callback without a URL password prevents pg's ambient password lookup.
     const options = {
       user: connectionConfig.user,
-      host: connectionConfig.host,
+      host,
       database: connectionConfig.database,
       port: Number(port),
       password:
@@ -330,8 +356,21 @@ export async function inspectPostgresDataSchema(
             "PostgreSQL schema inspection did not complete.",
           );
         }),
-      ssl: connectionConfig.ssl ?? false,
-      sslnegotiation: params.getAll("sslnegotiation").at(-1),
+      ssl:
+        connectionConfig.ssl === false ||
+        (connectionConfig.ssl === undefined && !Object.keys(tlsFiles).length)
+          ? false
+          : {
+              rejectUnauthorized: true,
+              checkServerIdentity: (_hostname: string, certificate: PeerCertificate) =>
+                checkServerIdentity(host, certificate),
+              ...(typeof connectionConfig.ssl === "object" ? connectionConfig.ssl : {}),
+              ...tlsFiles,
+            },
+      sslnegotiation: params.getAll("sslnegotiation").at(-1) || "postgres",
+      replication: "false",
+      client_encoding: "UTF8",
+      application_name: "croco-data-inspect",
       connectionTimeoutMillis: 5000,
       query_timeout: 10000,
       options: "-c default_transaction_read_only=on",

@@ -128,6 +128,13 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         { schema: "reviewed", table: "payments", state: "unknown", attributes: {} },
       ]);
       await db.query(`GRANT USAGE ON SCHEMA reviewed TO "${role}"`);
+      vi.stubEnv("PGSSLNEGOTIATION", "direct");
+      vi.stubEnv("PGREPLICATION", "true");
+      try {
+        expect((await capture()).objects[0]?.state).toBe("unknown");
+      } finally {
+        vi.unstubAllEnvs();
+      }
       expect((await capture()).objects[0]?.state).toBe("unknown");
       await db.query(`GRANT SELECT ON reviewed.payments TO "${role}"`);
       const reader = new Pool({ connectionString: url.href, max: 1 });
@@ -183,6 +190,19 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       const targetMatch = createDataChangePlan({ ...input, desiredSnapshot: actualSnapshot });
       expect(targetMatch.schemaState).toBe("matches-reviewed-target");
       expect(targetMatch.drift).toEqual(plan.drift);
+      await db.query(
+        "ALTER TABLE reviewed.payments ADD COLUMN seq integer GENERATED ALWAYS AS IDENTITY",
+      );
+      const identityBaseline = await capture();
+      await db.query("ALTER TABLE reviewed.payments ALTER COLUMN seq SET INCREMENT BY 10");
+      const identityActual = await capture();
+      expect(
+        createDataChangePlan({
+          ...input,
+          baselineSnapshot: identityBaseline,
+          actualSnapshot: identityActual,
+        }).drift[0]?.attributes,
+      ).toEqual(['["columns","seq"]']);
       expect((await db.query("SELECT id FROM reviewed.unmanaged")).rows).toEqual([
         { id: "preserve-me" },
       ]);

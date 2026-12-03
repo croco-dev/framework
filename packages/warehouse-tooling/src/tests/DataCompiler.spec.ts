@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -631,6 +631,20 @@ describe("data change plan", () => {
       });
       expect(installed.schemaState).toBe("matches-reviewed-target");
       expect(installed.nativeOperations).toEqual(plan.nativeOperations);
+      const generatedSql = await readFile(
+        join(directory, "desired/migrations/001_reviewed.sql"),
+        "utf8",
+      );
+      expect(() =>
+        createDataChangePlan({
+          ...input,
+          applicationMigration: {
+            artifact: "copied.sql",
+            drizzleKitVersion: "0.31.0",
+            sql: generatedSql,
+          },
+        }),
+      ).toThrow(expect.objectContaining({ reason: "conflicting-migration-owners" }));
 
       const unversionedSnapshot = emptyScope(baseline.manifest, unversioned.manifest);
       expect(() =>
@@ -1142,6 +1156,18 @@ describe("data change plan", () => {
       });
       expect(indexOnlyMigration.nativeOperations).toEqual(unsafeMatch.nativeOperations);
       expect(indexOnlyMigration.compatibility).toBe("requires-review");
+      const outstandingIndex = createDataChangePlan({
+        ...input,
+        baseline: expanded,
+        desired: expanded,
+        applicationMigration: undefined,
+        baselineSnapshot: confirmed,
+        actualSnapshot: confirmed,
+        desiredSnapshot: snapshot("3", true, true),
+      });
+      expect(outstandingIndex.drift).toEqual([]);
+      expect(outstandingIndex.schemaState).toBe("drift");
+      expect(outstandingIndex.validationSteps).toContain("reconcile-managed-schema");
 
       const withAlias = await review(
         {
@@ -1407,6 +1433,25 @@ describe("data change plan", () => {
     });
     expect(generated.validationSteps).toContain("review-source-default-evidence");
     expect(generated.nativeOperations).toEqual(plan.nativeOperations);
+    const legacyManifest = {
+      ...baseline.manifest,
+      nodes: baseline.manifest.nodes.map((node) => {
+        const definition = {
+          ...node.definition,
+          columns: {
+            amount: { name: "amount", sqlType: "integer", dataType: "number", nullable: false },
+          },
+        };
+        return { ...node, definition, physicalHash: hash(definition) };
+      }),
+    };
+    const legacy = createDataChangePlan({
+      ...input,
+      baseline: { ...baseline, manifest: legacyManifest },
+      desired: unversioned,
+    });
+    expect(legacy.validationSteps).toContain("review-source-default-evidence");
+    expect(legacy.nativeOperations).toEqual(plan.nativeOperations);
   });
 
   it("distinguishes missing legacy enum evidence from a versioned label change", async () => {
@@ -1455,6 +1500,7 @@ describe("data change plan", () => {
     };
     const plan = createDataChangePlan(input);
     expect(plan.changes).toEqual([
+      { node: "source:payments", field: "status", kind: "source-default-unverified", location },
       { node: "source:payments", field: "status", kind: "source-type-unverified", location },
     ]);
     expect(plan.validationSteps).toContain("review-source-type-evidence");
