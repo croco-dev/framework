@@ -4910,6 +4910,16 @@ const recoveryMetadataByCode = {
     redactionPolicy: "public",
     severity: "error",
   }),
+  "migration-runner/operation-plan": recovery({
+    cause:
+      "The operation order, provider support, or returned receipt could not verify the reviewed plan.",
+    userAction: "Check the operation plan and provider before attempting another apply.",
+    operatorAction:
+      "Compare dependencies, supported operation modes, and recorded receipt identities with the reviewed plan. Reconcile the provider state before resubmitting an operation.",
+    retryability: "not-retryable",
+    redactionPolicy: "public",
+    severity: "error",
+  }),
   "tx-drizzle/rls-configuration-invalid": recovery({
     cause:
       "A PostgreSQL RLS helper received malformed static identifier or setting-key configuration.",

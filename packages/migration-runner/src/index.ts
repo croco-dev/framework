@@ -2,6 +2,15 @@ export type { DatabaseClient } from "./libs/db-types";
 export { MigrationRunner } from "./libs/MigrationRunner";
 export { MigrationScanner } from "./libs/MigrationScanner";
 export { MigrationStore } from "./libs/MigrationStore";
+export { applyOperationPlan, OperationPlanProblem } from "./libs/OperationDriver";
+export type {
+  MigrationOperation,
+  OperationDriver,
+  OperationMode,
+  OperationPlan,
+  OperationPlanResult,
+  OperationReceipt,
+} from "./libs/OperationDriver";
 export { DatabaseUrlRequiredProblem } from "./libs/problems/DatabaseUrlRequiredProblem";
 export { InvalidMigrationCountProblem } from "./libs/problems/InvalidMigrationCountProblem";
 export { InvalidMigrationTargetProblem } from "./libs/problems/InvalidMigrationTargetProblem";

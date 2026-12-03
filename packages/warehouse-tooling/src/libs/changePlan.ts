@@ -509,7 +509,7 @@ function collectImpact(
   };
 }
 
-function checkedSnapshot(
+export function checkedSnapshot(
   snapshot: PostgresSchemaSnapshot,
   connection: string,
   scope: readonly ManagedPostgresObject[],

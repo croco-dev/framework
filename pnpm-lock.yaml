@@ -7001,6 +7001,9 @@ importers:
       '@croco/etl-core':
         specifier: workspace:*
         version: link:../etl-core
+      '@croco/migration-runner':
+        specifier: workspace:*
+        version: link:../migration-runner
       '@croco/problems-core':
         specifier: workspace:*
         version: link:../problems-core

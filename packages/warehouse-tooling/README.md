@@ -40,7 +40,7 @@ The example supplies explicit project-relative file, line, and column locations.
 | External models   | Records explicit schema/table references and descriptors. Generates no native DDL for those models.                                                               |
 | Pipelines         | Validates actual `PipelineDefinition` source partitions, projections, target facts, and declared dependencies. Does not open partitions or execute transforms.    |
 | Dependencies      | Rejects missing references, duplicate identifiers, ownership conflicts, and cycles before writing artifacts.                                                      |
-| Backend support   | Native DDL is limited to the existing PostgreSQL fact provider. No BigQuery, ClickHouse, or DuckDB DDL, scheduler, IaC, or database apply command.                |
+| Backend support   | Native DDL and reviewed apply operations use the PostgreSQL fact provider. See [Apply reviewed warehouse operations](#apply-reviewed-warehouse-operations).       |
 
 ## Artifacts and migration ownership
 
@@ -88,7 +88,67 @@ The plan distinguishes changes to declarations from changes observed in the targ
 
 Add `--desired-snapshot` to compare against a reviewed snapshot from a database that already has the expected target schema. A match covers the catalog scope and can confirm declared application column changes. SQL review, data backfill and cutover each need their own evidence. Warehouse installation stays in review because its SQL also establishes descriptor bindings in warehouse metadata. A new external binding that is missing from the observed database requires review by its owner. `--format markdown` produces a review summary. Save the JSON artifact for verification with `--reviewed-plan change-plan.json` and the same inputs. A changed snapshot, manifest, toolchain version, or referenced SQL invalidates the saved plan.
 
-For application-owned SQL, use the existing [Drizzle Kit generate](https://orm.drizzle.team/docs/drizzle-kit-generate) workflow and pass the reviewed SQL path with `--application-sql` and its version with `--drizzle-kit-version`. The plan lists the external migration before any referenced warehouse SQL, including when the catalog already matches the reviewed target. The application owner reviews the complete file. Arbitrary database defaults, generated expressions and identity options require review when involved in a source change. Croco does not execute either artifact. Changes requiring a rename, rewrite, or unavailable native SQL remain manual.
+For application-owned SQL, use the existing [Drizzle Kit generate](https://orm.drizzle.team/docs/drizzle-kit-generate) workflow and pass the reviewed SQL path with `--application-sql` and its version with `--drizzle-kit-version`. The plan lists the external migration before any referenced warehouse SQL, including when the catalog already matches the reviewed target. The application owner reviews and applies that file through its original migration mechanism. Arbitrary database defaults, generated expressions and identity options require review when involved in a source change. Changes requiring a rename, rewrite, or unavailable native SQL remain manual.
+
+## Apply reviewed warehouse operations
+
+Use `croco data apply` for PostgreSQL warehouse tables whose migration history starts with this command. A database with warehouse tables installed by Drizzle, handwritten scripts, or older tooling keeps its original migration owner. A schema match alone cannot establish the provenance of an old migration. Application migrations, backfills, cutovers, destructive changes, and missing review evidence stop an apply plan before any SQL runs.
+
+Review a change plan with both the baseline and desired catalog snapshots. Capture those snapshots against the same declared relation scope, with PostgreSQL roles that give matching object-owner names. For each operation, rehearse its exact SQL against an isolated database and capture the resulting catalog snapshot. The initial and final conditions use `baselineFingerprints.schema` and `desiredSchemaHash` from the change plan. For an intermediate condition, run `croco data plan` with the corresponding `--desired-snapshot` and take its `desiredSchemaHash`.
+
+Capture the target database identity through the same endpoint the migration role will use. The inspection login can remain read-only. Specify the intended apply login when capturing the identity:
+
+```sh
+croco data inspect --baseline reviewed/baseline --desired reviewed/desired \
+  --connection primary --connection-env READ_ONLY_WAREHOUSE_URL \
+  --format apply-target --apply-role warehouse_migrator > reviewed/target.json
+```
+
+Save an execution plan alongside the unchanged change plan and generated artifact directories. Copy the object from `target.json` into the plan's `target` field. Use a staging workspace that other users and jobs cannot write to. Keep the files and directories unchanged while apply reads them. File paths are relative to that root. The `changePlanId` is the `id` from the reviewed change plan. An initial warehouse installation with one generated artifact has this shape:
+
+```json
+{
+  "formatVersion": 1,
+  "changePlan": "reviewed/change-plan.json",
+  "changePlanId": "<reviewed change-plan id>",
+  "baseline": "reviewed/baseline",
+  "desired": "reviewed/desired",
+  "target": {
+    "endpoint": "<captured endpoint fingerprint>",
+    "database": "<captured PostgreSQL database fingerprint>",
+    "owner": "<captured migration role fingerprint>"
+  },
+  "history": [],
+  "operations": [
+    {
+      "id": "install",
+      "artifact": "desired/migrations/install.sql",
+      "artifactHash": "<SHA-256 of the exact SQL file>",
+      "target": "primary",
+      "owner": "warehouse",
+      "dependencies": [],
+      "mode": "transactional",
+      "preconditions": "<baseline schema hash>",
+      "postconditions": "<desired schema hash>",
+      "recovery": "rollback"
+    }
+  ]
+}
+```
+
+- A transactional operation consumes warehouse SQL listed by the change plan. Set its ID to the migration file stem. PostgreSQL commits the SQL and verified receipt together.
+- A nontransactional operation uses `mode: "nonTransactional"`, `recovery: "manual-reconcile"`, and `operations/<id>.sql`. The file may contain one schema-qualified `CREATE [UNIQUE] INDEX CONCURRENTLY` on a declared warehouse table with ordinary unquoted columns. The expected snapshot must include the resulting index. List operations in execution order, link dependencies by ID, and carry each postcondition into the next precondition.
+- For a subsequent plan, `history` lists the earlier terminal receipts as `{ "planId", "operationId", "expectedHash", "artifact", "state" }`. Use the workspace-relative path of each original SQL file. Keep those files and their digests available for history reconciliation. A corrected approval can carry a previous `failed` receipt from a confirmed rollback and reuse its operation and SQL. A `submitted` receipt still requires reconciliation under its original approval.
+
+Approve the SHA-256 of the **execution plan file** as part of review. Pass that approved digest from the review record when applying. The command resolves the PostgreSQL URL through the logical connection's environment variable in the manifests. Use the reviewed warehouse migration role and a direct, session-affine PostgreSQL connection. Use `sslmode=verify-full` for remote TCP endpoints. Unix sockets and loopback addresses can use local transport. Configure private CA certificates through Node's trusted certificates, for example `NODE_EXTRA_CA_CERTS`. This lets operators rotate CAs while retaining the same approved target and its pending receipts.
+
+The inspection and apply roles need permission to read `pg_control_system()` to identify the database. The apply role must own the warehouse relations and be able to create the receipt table. The ledger uses owner-only access and row-level security with no policies. The migration owner, superusers, and roles with both ledger access and `BYPASSRLS` are trusted to preserve its records. Apply sessions have a 60-second server statement deadline.
+
+```sh
+croco data apply --plan reviewed/execution.json --approved-sha256 "$APPROVED_PLAN_SHA256"
+```
+
+The command serializes operations with a PostgreSQL session lock and reports receipts for the attempted operations. After an interrupted session, run the same approved plan to reconcile. A transactional retry requires the same baseline. A submitted concurrent index verifies only when the catalog matches the reviewed shape and PostgreSQL reports the index valid. If the result is `indeterminate`, inspect the target and let the existing migration owner review and perform any required repair after the previous session exits. A repaired target is reconciled by running the same approval. Inspect and plan continue to use the read-only connection.
 
 ## Offline execution boundary
 

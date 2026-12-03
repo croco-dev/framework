@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { parseDescriptor } from "@croco/warehouse-core";
-import { hashText } from "./artifactHash";
+import { hash, hashText } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import type { FactDescriptor } from "@croco/warehouse-core";
 import type { DataManifest } from "./types";
@@ -74,10 +74,27 @@ export function parsePlanJson(text: string): unknown {
   }
 }
 
-export async function readReviewedDataArtifacts(directory: string): Promise<ReviewedDataArtifacts> {
-  const manifest = parsePlanJson(
-    await readPlanArtifact(directory, "manifest.json"),
-  ) as DataManifest;
+export function readReviewedDataArtifacts(directory: string): Promise<ReviewedDataArtifacts> {
+  return readDataArtifacts((file) => readPlanArtifact(directory, file));
+}
+
+export function readWorkspaceDataArtifacts(
+  workspace: string,
+  directory: string,
+  approvedManifest: string,
+): Promise<ReviewedDataArtifacts> {
+  requirePlanInput(relativePath(directory), "invalid-artifact-path");
+  return readDataArtifacts(
+    (file) => readPlanArtifact(workspace, `${directory}/${file}`),
+    approvedManifest,
+  );
+}
+
+async function readDataArtifacts(
+  read: (file: string) => Promise<string>,
+  approvedManifest?: string,
+): Promise<ReviewedDataArtifacts> {
+  const manifest = parsePlanJson(await read("manifest.json")) as DataManifest;
   requirePlanInput(
     manifest?.formatVersion === 1 &&
       manifest.compilerVersion === "1" &&
@@ -89,10 +106,15 @@ export async function readReviewedDataArtifacts(directory: string): Promise<Revi
       !Array.isArray(manifest.artifacts),
     "invalid-data-manifest",
   );
+  requirePlanInput(
+    approvedManifest === undefined || hash(manifest) === approvedManifest,
+    "execution-manifest-mismatch",
+  );
   const verified = new Map<string, string>();
   for (const [file, digest] of Object.entries(manifest.artifacts)) {
     requirePlanInput(typeof digest === "string" && DIGEST.test(digest), "invalid-artifact-digest");
-    const contents = await readPlanArtifact(directory, file);
+    requirePlanInput(relativePath(file), "invalid-artifact-path");
+    const contents = await read(file);
     requirePlanInput(hashText(contents) === digest, "artifact-hash-mismatch");
     if (file.startsWith("descriptors/")) verified.set(file, contents);
   }

@@ -31886,6 +31886,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "OperationPlanProblem",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver",
+              "declarationKind": "class"
+            },
+            {
               "name": "UnsupportedDialectProblem",
               "exportKind": "named",
               "source": "./libs/problems/UnsupportedDialectProblem",
@@ -31896,6 +31902,12 @@
               "exportKind": "named",
               "source": "./libs/problems/UnsupportedMigrationQueryResultProblem",
               "declarationKind": "class"
+            },
+            {
+              "name": "applyOperationPlan",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver",
+              "declarationKind": "function"
             }
           ],
           "typeExports": [
@@ -31925,6 +31937,11 @@
               "source": "./libs/problems/MigrationHistoryDriftProblem"
             },
             {
+              "name": "MigrationOperation",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
+            },
+            {
               "name": "MigrationQueryResultField",
               "exportKind": "named",
               "source": "./libs/problems/UnsupportedMigrationQueryResultProblem"
@@ -31943,6 +31960,31 @@
               "name": "MigrationStatus",
               "exportKind": "named",
               "source": "./libs/types"
+            },
+            {
+              "name": "OperationDriver",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
+            },
+            {
+              "name": "OperationMode",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
+            },
+            {
+              "name": "OperationPlan",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
+            },
+            {
+              "name": "OperationPlanResult",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
+            },
+            {
+              "name": "OperationReceipt",
+              "exportKind": "named",
+              "source": "./libs/OperationDriver"
             },
             {
               "name": "UnsupportedMigrationQueryResultContext",
@@ -48527,6 +48569,30 @@
           ]
         },
         {
+          "exportPath": "./apply",
+          "kind": "code",
+          "targets": [
+            {
+              "conditions": ["types"],
+              "target": "./dist/apply.d.ts"
+            },
+            {
+              "conditions": ["import"],
+              "target": "./dist/apply.js"
+            }
+          ],
+          "sourceEntrypoint": "packages/warehouse-tooling/src/apply.ts",
+          "runtimeExports": [
+            {
+              "name": "applyPostgresDataPlan",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "function"
+            }
+          ],
+          "typeExports": []
+        },
+        {
           "exportPath": "./offline",
           "kind": "code",
           "targets": [
@@ -48675,6 +48741,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "inspectPostgresApplyTarget",
+              "exportKind": "named",
+              "source": "./libs/postgresInspection",
+              "declarationKind": "function"
+            },
+            {
               "name": "inspectPostgresDataSchema",
               "exportKind": "named",
               "source": "./libs/postgresInspection",
@@ -48718,6 +48790,11 @@
             },
             {
               "name": "ManagedPostgresObject",
+              "exportKind": "named",
+              "source": "./libs/postgresInspection"
+            },
+            {
+              "name": "PostgresApplyTarget",
               "exportKind": "named",
               "source": "./libs/postgresInspection"
             },

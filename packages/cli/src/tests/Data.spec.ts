@@ -38,6 +38,20 @@ async function invoke(cwd: string, action = "validate", extra: string[] = []) {
 }
 
 describe("data CLI", () => {
+  it("requires an independently approved digest before reading a data apply plan", async () => {
+    const cwd = fixture(valid);
+    writeFileSync(join(cwd, "plan.json"), '{"formatVersion":1}');
+    const stderr: string[] = [];
+    const result = await runCroco(
+      ["data", "apply", "--plan", "plan.json", "--approved-sha256", "0".repeat(64)],
+      { cwd, stderr: (text) => stderr.push(text) },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(stderr.map((item) => JSON.parse(item))).toEqual([
+      { code: "DATA_APPLY_FAILED", reason: "approval-hash-mismatch" },
+    ]);
+  });
+
   it("loads TypeScript config without credentials or config console output", async () => {
     const key = "CROCO_DATA_TEST_SECRET";
     process.env[key] = "secret-that-must-not-leak";
@@ -413,6 +427,31 @@ describe("data CLI", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+    const identityErrors: string[] = [];
+    const undeclared = await runCroco(
+      [
+        "data",
+        "inspect",
+        ...options.map((value, index) =>
+          options[index - 1] === "--connection" ? "undeclared" : value,
+        ),
+        "--connection-env",
+        "CROCO_DATA_TEST_READ_ONLY",
+        "--format",
+        "apply-target",
+        "--apply-role",
+        "warehouse_owner",
+      ],
+      {
+        cwd,
+        env: { CROCO_DATA_TEST_READ_ONLY: "not-a-postgres-url" },
+        stderr: (message) => identityErrors.push(message),
+      },
+    );
+    expect(undeclared.exitCode).toBe(1);
+    expect(identityErrors.map((message) => JSON.parse(message))).toEqual([
+      { code: "DATA_PLANNING_FAILED", reason: "invalid-plan-connection" },
+    ]);
     for (const [connection, reason] of [
       ["postgresql:///db", "invalid-inspection-connection"],
       [

@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1199,
+  "problemCount": 1200,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -24614,6 +24614,36 @@
         {
           "file": "packages/migration-runner/src/libs/problems/MissingUpFunctionProblem.ts",
           "line": 3,
+          "column": 1,
+          "kind": "problem-class"
+        }
+      ]
+    },
+    {
+      "code": "migration-runner/operation-plan",
+      "category": "Conflict",
+      "status": 409,
+      "title": "Conflict",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#migration-runner-operation-plan",
+      "recovery": {
+        "cause": "The operation order, provider support, or returned receipt could not verify the reviewed plan.",
+        "userAction": "Check the operation plan and provider before attempting another apply.",
+        "operatorAction": "Compare dependencies, supported operation modes, and recorded receipt identities with the reviewed plan. Reconcile the provider state before resubmitting an operation.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/migration-runner/src/libs/OperationDriver.ts",
+          "line": 50,
           "column": 1,
           "kind": "problem-class"
         }

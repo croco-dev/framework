@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { char, integer, numeric, pgSchema, serial, text } from "drizzle-orm/pg-core";
 
 import { postgresResource } from "@croco/testing-resources";
@@ -9,16 +12,22 @@ import {
   PostgresWarehouseReader,
   PostgresWarehouseWriter,
 } from "@croco/warehouse-postgres/facts";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { compileDataConfig } from "../libs/compiler";
 import { createDataChangePlan } from "../libs/changePlan";
+import { hash, hashText } from "../libs/artifactHash";
 import { oltpSourceRef } from "../libs/config";
-import { inspectPostgresDataSchema } from "../libs/postgresInspection";
+import { generateDataArtifacts } from "../libs/generate";
+import { inspectPostgresApplyTarget, inspectPostgresDataSchema } from "../libs/postgresInspection";
+import { applyPostgresDataPlan } from "../apply";
 
 import type { PostgresTestConnection } from "@croco/testing-resources";
 import type { WarehouseAccess, WarehouseQuality } from "@croco/warehouse-core/runtime";
+import type { ChangePlan } from "../libs/changePlan";
+import type { PostgresApplyTarget } from "../libs/postgresInspection";
+import type { CompiledDataConfig } from "../libs/types";
 
 const fact = defineFact("compiler_payments", {
   version: 1,
@@ -53,6 +62,191 @@ const quality: WarehouseQuality = {
   ],
 };
 
+async function withApplyFixture(
+  connection: PostgresTestConnection,
+  run: (fixture: {
+    workspace: string;
+    target: Pool;
+    reviewed: Pool;
+    targetUrl: string;
+    reviewedUrl: string;
+    identity: PostgresApplyTarget;
+  }) => Promise<void>,
+): Promise<void> {
+  const workspace = await mkdtemp(join(tmpdir(), "croco-apply-"));
+  const dbNames = [
+    `apply_${randomUUID().replaceAll("-", "")}`,
+    `review_${randomUUID().replaceAll("-", "")}`,
+  ];
+  const pools: Pool[] = [];
+  try {
+    const urls: string[] = [];
+    for (const name of dbNames) {
+      await connection.pool.query(`CREATE DATABASE ${name}`);
+      const url = new URL(connection.connectionString);
+      url.pathname = name;
+      urls.push(url.href);
+      pools.push(new Pool({ connectionString: url.href }));
+    }
+    const [target, reviewed] = pools;
+    const [targetUrl, reviewedUrl] = urls;
+    const owner = decodeURIComponent(new URL(targetUrl).username);
+    const identity = await inspectPostgresApplyTarget(targetUrl, owner);
+    await run({ workspace, target, reviewed, targetUrl, reviewedUrl, identity });
+  } finally {
+    for (const pool of pools) await pool.end();
+    for (const name of dbNames) await connection.pool.query(`DROP DATABASE IF EXISTS ${name}`);
+    await rm(workspace, { recursive: true, force: true });
+  }
+}
+
+async function writeCompiledData(
+  workspace: string,
+  path: string,
+  compiled: CompiledDataConfig,
+): Promise<void> {
+  for (const [file, content] of Object.entries(compiled.files)) {
+    const output = join(workspace, path, file);
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, content);
+  }
+}
+
+async function authorizeOperations(
+  workspace: string,
+  name: string,
+  target: PostgresApplyTarget,
+  changePlan: ChangePlan,
+  baseline: string,
+  desired: string,
+  operations: readonly object[],
+  history: readonly object[] = [],
+): Promise<{ plan: string; approvedHash: string }> {
+  const plan = `${name}.json`;
+  const changePlanPath = `${name}-change.json`;
+  const source = JSON.stringify({
+    formatVersion: 1,
+    target,
+    changePlan: changePlanPath,
+    changePlanId: changePlan.id,
+    baseline,
+    desired,
+    operations,
+    history,
+  });
+  await writeFile(join(workspace, changePlanPath), JSON.stringify(changePlan));
+  await writeFile(join(workspace, plan), source);
+  return { plan, approvedHash: hashText(source) };
+}
+
+async function loseIndexReceipt(
+  target: Pool,
+  table: string,
+  planId: string,
+  apply: (signal?: AbortSignal) => Promise<unknown>,
+  testSignal: AbortSignal,
+): Promise<string> {
+  testSignal.throwIfAborted();
+  const tableLock = await target.connect();
+  const cancelled = new AbortController();
+  let active: Promise<unknown> | undefined;
+  let backend: number | undefined;
+  let completed = false;
+  let rejectInterrupted: ((reason: unknown) => void) | undefined;
+  const interrupt = () => {
+    cancelled.abort();
+    rejectInterrupted?.(testSignal.reason);
+  };
+  testSignal.addEventListener("abort", interrupt, { once: true });
+  let notifyDispatched!: () => void;
+  const dispatched = new Promise<void>((resolve) => {
+    notifyDispatched = resolve;
+  });
+  const query = Client.prototype.query;
+  const querySpy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
+    this: Client,
+    ...args: Parameters<typeof query>
+  ) {
+    const result = Reflect.apply(query, this, args);
+    if (
+      typeof args[0] === "string" &&
+      args[0].startsWith("CREATE INDEX CONCURRENTLY observed_index")
+    )
+      notifyDispatched();
+    return result;
+  });
+  try {
+    testSignal.throwIfAborted();
+    await tableLock.query("BEGIN");
+    await tableLock.query(`LOCK TABLE public.${table} IN SHARE ROW EXCLUSIVE MODE`);
+    testSignal.throwIfAborted();
+    const interrupted = new Promise<never>((_, reject) => {
+      rejectInterrupted = reject;
+    });
+    active = apply(cancelled.signal).catch((error: unknown) => error);
+    await Promise.race([
+      dispatched,
+      interrupted,
+      active.then((outcome) => {
+        if (outcome instanceof Error) throw outcome;
+        throw new Error("Apply finished before dispatching the reviewed index.");
+      }),
+    ]);
+    querySpy.mockRestore();
+    backend = await vi.waitFor(async () => {
+      const { rows } = await target.query<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+         AND application_name = 'croco-data-apply' AND wait_event_type = 'Lock'
+         AND query LIKE 'CREATE INDEX CONCURRENTLY observed_index%'`,
+      );
+      expect(rows).toHaveLength(1);
+      return rows[0].pid;
+    });
+    // Disconnect while the backend holds the runner lock and waits on the
+    // table. It can still commit the native command after the table is free.
+    cancelled.abort();
+    expect(await active).toMatchObject({ reason: "apply-session-interrupted" });
+    await expect(apply()).rejects.toMatchObject({ reason: "target-migration-in-progress" });
+    await tableLock.query("COMMIT");
+    const committedIndex = await vi.waitFor(async () => {
+      const { rows } = await target.query<{ oid: string }>(
+        `SELECT i.indexrelid::text AS oid FROM pg_index i
+         WHERE i.indexrelid = to_regclass('public.observed_index') AND i.indisvalid`,
+      );
+      expect(rows).toHaveLength(1);
+      return rows[0].oid;
+    });
+    const { rows } = await target.query(
+      `SELECT state FROM public.croco_data_operation_receipts
+       WHERE plan_id = $1 AND operation_id = 'observed-index'`,
+      [planId],
+    );
+    expect(rows).toEqual([{ state: "submitted" }]);
+    completed = true;
+    return committedIndex;
+  } finally {
+    testSignal.removeEventListener("abort", interrupt);
+    querySpy.mockRestore();
+    cancelled.abort();
+    if (!completed && backend !== undefined)
+      await target.query("SELECT pg_cancel_backend($1)", [backend]);
+    try {
+      await tableLock.query("ROLLBACK");
+    } finally {
+      tableLock.release();
+    }
+    await active;
+    if (backend !== undefined) {
+      await vi.waitFor(async () => {
+        const { rows } = await target.query("SELECT pid FROM pg_stat_activity WHERE pid = $1", [
+          backend,
+        ]);
+        expect(rows).toHaveLength(0);
+      });
+    }
+  }
+}
+
 describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
   "compiler PostgreSQL artifact",
   () => {
@@ -76,6 +270,611 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       await cancellationPool?.end();
       await dispose?.();
     });
+
+    it("applies the exact approved artifact and rejects forged receipts and competing sessions", async ({
+      signal,
+    }) => {
+      await withApplyFixture(
+        connection,
+        async ({ workspace, target, reviewed, targetUrl, reviewedUrl, identity }) => {
+          const config = {
+            connections: [{ id: "warehouse", env: "DATA_MIGRATION_URL" }],
+            sources: [],
+            pipelines: [],
+            models: [],
+          };
+          const baseline = await compileDataConfig(config);
+          const desired = await compileDataConfig({
+            ...config,
+            models: [
+              {
+                backend: "postgres",
+                fact,
+                connection: "warehouse",
+                location: { file: "declarations.ts", line: 3, column: 1 },
+              },
+            ],
+          });
+          await writeCompiledData(workspace, "before", baseline);
+          await writeCompiledData(workspace, "after", desired);
+          const model = await compileFact(fact);
+          const { tableName, columns } = await generatePostgresFactSchema(model);
+          const manifests = [baseline.manifest, desired.manifest];
+          const inspect = () => inspectPostgresDataSchema(manifests, "warehouse", reviewedUrl);
+          const empty = await inspect();
+          const sql = desired.files["migrations/candidate.sql"];
+          await reviewed.query(sql);
+          const installed = await inspect();
+          const planningInput = {
+            baseline: { manifest: baseline.manifest, descriptors: new Map() },
+            desired: {
+              manifest: desired.manifest,
+              descriptors: new Map([[`model:${fact.name}`, model]]),
+            },
+            connection: "warehouse",
+            baselineSnapshot: empty,
+            actualSnapshot: empty,
+          };
+          const change = createDataChangePlan({ ...planningInput, desiredSnapshot: installed });
+          const operation = {
+            id: "candidate",
+            artifactHash: hashText(sql),
+            target: "warehouse",
+            owner: "warehouse",
+            dependencies: [],
+            mode: "transactional",
+            preconditions: change.baselineFingerprints.schema,
+            postconditions: change.desiredSchemaHash,
+            recovery: "rollback",
+            artifact: "desired/migrations/candidate.sql",
+          };
+          const approval = await authorizeOperations(
+            workspace,
+            "install",
+            identity,
+            change,
+            "before",
+            "after",
+            [operation],
+          );
+          const apply = (selected = approval) =>
+            applyPostgresDataPlan({
+              workspace,
+              ...selected,
+              connection: ({ env }) => (env === "DATA_MIGRATION_URL" ? targetUrl : undefined),
+            });
+          const indexSql = `CREATE UNIQUE INDEX CONCURRENTLY payload_reviewed ON public.${tableName} (_payload);`;
+          await reviewed.query(indexSql);
+          const indexed = await inspect();
+          const wrongChange = createDataChangePlan({ ...planningInput, desiredSnapshot: indexed });
+          const wrong = await authorizeOperations(
+            workspace,
+            "wrong",
+            identity,
+            wrongChange,
+            "before",
+            "after",
+            [{ ...operation, postconditions: wrongChange.desiredSchemaHash }],
+          );
+          const wrongLogin = new URL(targetUrl);
+          wrongLogin.username = "different_login";
+          for (const wrongUrl of [wrongLogin.href, reviewedUrl]) {
+            await expect(
+              applyPostgresDataPlan({ workspace, ...approval, connection: () => wrongUrl }),
+            ).rejects.toMatchObject({ reason: "postgres-target-mismatch" });
+          }
+          const plaintext = new URL(targetUrl);
+          plaintext.hostname = "warehouse.invalid";
+          await expect(
+            applyPostgresDataPlan({ workspace, ...approval, connection: () => plaintext.href }),
+          ).rejects.toMatchObject({ reason: "unverified-apply-tls" });
+          const wrongDatabase = await authorizeOperations(
+            workspace,
+            "wrong-database",
+            { ...identity, database: "d".repeat(64) },
+            change,
+            "before",
+            "after",
+            [operation],
+          );
+          await expect(apply(wrongDatabase)).rejects.toMatchObject({
+            reason: "postgres-target-mismatch",
+          });
+          const incompatible = {
+            ...change,
+            toolchainRefs: { ...change.toolchainRefs, planner: "2" },
+          };
+          const { id: _unusedId, ...incompatibleBody } = incompatible;
+          const wrongToolchain = await authorizeOperations(
+            workspace,
+            "wrong-toolchain",
+            identity,
+            { ...incompatible, id: hash(incompatibleBody) },
+            "before",
+            "after",
+            [operation],
+          );
+          await expect(apply(wrongToolchain)).rejects.toMatchObject({
+            reason: "unverified-change-plan",
+          });
+          await writeFile(
+            join(workspace, "after/manifest.json"),
+            JSON.stringify({
+              ...desired.manifest,
+              budgets: { ...desired.manifest.budgets, "different-limit": 100 },
+            }),
+          );
+          await expect(apply()).rejects.toMatchObject({ reason: "execution-manifest-mismatch" });
+          await writeFile(join(workspace, "after/manifest.json"), desired.files["manifest.json"]);
+          expect(
+            (
+              await target.query(
+                "SELECT to_regclass('public.croco_data_operation_receipts') AS ledger",
+              )
+            ).rows,
+          ).toEqual([{ ledger: null }]);
+          expect(await inspectPostgresDataSchema(manifests, "warehouse", targetUrl)).toEqual(empty);
+          const runtimeRole = `runtime_${randomUUID().replaceAll("-", "")}`;
+          await target.query(`CREATE ROLE ${runtimeRole}`);
+          await target.query(`ALTER DEFAULT PRIVILEGES GRANT UPDATE ON TABLES TO ${runtimeRole}`);
+          const rejected = await applyPostgresDataPlan({
+            workspace,
+            ...wrong,
+            connection: () => targetUrl,
+          });
+          expect(rejected).toMatchObject({
+            state: "incomplete",
+            receipts: [{ state: "failed", attempt: 1 }],
+          });
+          expect(await inspectPostgresDataSchema(manifests, "warehouse", targetUrl)).toEqual(empty);
+          // The rejected approval remains durable and cannot be silently replaced.
+          await expect(apply()).rejects.toMatchObject({ reason: "operation-history-drift" });
+          expect(
+            (
+              await target.query(
+                "SELECT has_table_privilege($1, 'public.croco_data_operation_receipts', 'UPDATE') AS can_write",
+                [runtimeRole],
+              )
+            ).rows,
+          ).toEqual([{ can_write: false }]);
+          await target.query(`GRANT pg_write_all_data TO ${runtimeRole}`);
+          const runtime = await target.connect();
+          try {
+            await runtime.query("BEGIN");
+            await runtime.query(`SET LOCAL ROLE ${runtimeRole}`);
+            const changed = await runtime.query(
+              "UPDATE public.croco_data_operation_receipts SET attempt = 100",
+            );
+            expect(changed.rowCount).toBe(0);
+          } finally {
+            await runtime.query("ROLLBACK");
+            runtime.release();
+          }
+          const failedHistory = {
+            planId: wrong.approvedHash,
+            operationId: "candidate",
+            state: "failed",
+            expectedHash: operation.artifactHash,
+            artifact: "after/migrations/candidate.sql",
+          };
+          const corrected = await authorizeOperations(
+            workspace,
+            "corrected",
+            identity,
+            change,
+            "before",
+            "after",
+            [operation],
+            [failedHistory],
+          );
+
+          const holding = await target.connect();
+          try {
+            await holding.query("SELECT pg_advisory_lock(246180243, 2861)");
+            await expect(apply(corrected)).rejects.toMatchObject({
+              reason: "target-migration-in-progress",
+            });
+          } finally {
+            await holding.query("SELECT pg_advisory_unlock(246180243, 2861)");
+            holding.release();
+          }
+          await writeFile(join(workspace, "after/migrations/candidate.sql"), sql + "\n");
+          await expect(apply(corrected)).rejects.toMatchObject({
+            reason: "artifact-hash-mismatch",
+          });
+          await writeFile(join(workspace, "after/migrations/candidate.sql"), sql);
+          expect(await apply(corrected)).toMatchObject({
+            state: "verified",
+            receipts: [{ state: "verified", attempt: 1 }],
+          });
+          expect(await apply(corrected)).toMatchObject({
+            state: "verified",
+            receipts: [{ state: "verified", attempt: 1 }],
+          });
+          expect(
+            (
+              await target.query(
+                "SELECT state FROM public.croco_data_operation_receipts ORDER BY state",
+              )
+            ).rows,
+          ).toEqual([{ state: "failed" }, { state: "verified" }]);
+
+          const maintain = createDataChangePlan({
+            baseline: planningInput.desired,
+            desired: planningInput.desired,
+            connection: "warehouse",
+            baselineSnapshot: installed,
+            actualSnapshot: installed,
+            desiredSnapshot: indexed,
+          });
+          await mkdir(join(workspace, "operations"));
+          await writeFile(join(workspace, "operations/payload-index.sql"), indexSql);
+          const indexOperation = {
+            id: "payload-index",
+            artifactHash: hashText(indexSql),
+            target: "warehouse",
+            owner: "warehouse",
+            dependencies: [],
+            mode: "nonTransactional",
+            preconditions: maintain.baselineFingerprints.schema,
+            postconditions: maintain.desiredSchemaHash,
+            recovery: "manual-reconcile",
+            artifact: "operations/payload-index.sql",
+          };
+          const history = [
+            failedHistory,
+            {
+              planId: corrected.approvedHash,
+              operationId: "candidate",
+              state: "verified",
+              expectedHash: operation.artifactHash,
+              artifact: "after/migrations/candidate.sql",
+            },
+          ];
+          const indexApproval = await authorizeOperations(
+            workspace,
+            "index",
+            identity,
+            maintain,
+            "after",
+            "after",
+            [indexOperation],
+            history,
+          );
+          const applyIndex = () =>
+            applyPostgresDataPlan({
+              workspace,
+              ...indexApproval,
+              connection: () => targetUrl,
+            });
+          await target.query(`ALTER TABLE public.${tableName} OWNER TO ${runtimeRole}`);
+          const wrongOwnerBaseline = await inspectPostgresDataSchema(
+            manifests,
+            "warehouse",
+            targetUrl,
+          );
+          await target.query(indexSql);
+          const wrongOwnerExpected = await inspectPostgresDataSchema(
+            manifests,
+            "warehouse",
+            targetUrl,
+          );
+          await target.query("DROP INDEX public.payload_reviewed");
+          const wrongOwnerChange = createDataChangePlan({
+            baseline: planningInput.desired,
+            desired: planningInput.desired,
+            connection: "warehouse",
+            baselineSnapshot: wrongOwnerBaseline,
+            actualSnapshot: wrongOwnerBaseline,
+            desiredSnapshot: wrongOwnerExpected,
+          });
+          const wrongOwnerApproval = await authorizeOperations(
+            workspace,
+            "wrong-owner",
+            identity,
+            wrongOwnerChange,
+            "after",
+            "after",
+            [
+              {
+                ...indexOperation,
+                preconditions: wrongOwnerChange.baselineFingerprints.schema,
+                postconditions: wrongOwnerChange.desiredSchemaHash,
+              },
+            ],
+            history,
+          );
+          await expect(
+            applyPostgresDataPlan({
+              workspace,
+              ...wrongOwnerApproval,
+              connection: () => targetUrl,
+            }),
+          ).rejects.toMatchObject({ reason: "warehouse-owner-mismatch" });
+          expect(
+            (
+              await target.query(
+                "SELECT plan_id FROM public.croco_data_operation_receipts WHERE plan_id = $1",
+                [wrongOwnerApproval.approvedHash],
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(await inspectPostgresDataSchema(manifests, "warehouse", targetUrl)).toEqual(
+            wrongOwnerBaseline,
+          );
+          await target.query(`ALTER TABLE public.${tableName} OWNER TO CURRENT_USER`);
+          await target.query(
+            "UPDATE public.croco_data_operation_receipts SET expected_hash = repeat('a', 64) WHERE state = 'verified'",
+          );
+          await expect(applyIndex()).rejects.toMatchObject({ reason: "operation-history-drift" });
+          await target.query(
+            "UPDATE public.croco_data_operation_receipts SET expected_hash = $1 WHERE state = 'verified'",
+            [operation.artifactHash],
+          );
+          await target.query(
+            `GRANT UPDATE ON public.croco_data_operation_receipts TO ${runtimeRole}`,
+          );
+          await expect(applyIndex()).rejects.toMatchObject({
+            reason: "invalid-operation-history-access",
+          });
+          await target.query(
+            `REVOKE UPDATE ON public.croco_data_operation_receipts FROM ${runtimeRole}`,
+          );
+          await target.query(`CREATE INDEX unreviewed_over_id ON public.${tableName} (_identity)`);
+          await expect(applyIndex()).rejects.toMatchObject({
+            reason: "operation-baseline-mismatch",
+          });
+          await target.query("DROP INDEX public.unreviewed_over_id");
+          await reviewed.query("DROP INDEX public.payload_reviewed");
+          expect(await inspect()).toEqual(installed);
+          const legacyTarget = await inspectPostgresApplyTarget(
+            reviewedUrl,
+            decodeURIComponent(new URL(reviewedUrl).username),
+          );
+          const legacy = await authorizeOperations(
+            workspace,
+            "legacy",
+            legacyTarget,
+            maintain,
+            "after",
+            "after",
+            [indexOperation],
+          );
+          await expect(
+            applyPostgresDataPlan({ workspace, ...legacy, connection: () => reviewedUrl }),
+          ).rejects.toMatchObject({
+            reason: "warehouse-history-adoption-required",
+          });
+          await reviewed.query(indexSql);
+          await target.query(
+            "INSERT INTO public.warehouse_candidates(id, scope_key, model_version, fence, state, data) VALUES ($1, $2, $3, 1, 'staged', '{}')",
+            ["candidate", "scope", model.semanticHash],
+          );
+          const payload = { id: "payment", amount: 100, at: "2026-12-03T00:00:00Z", note: null };
+          for (const identity of ["first", "second"]) {
+            const values = [
+              identity,
+              ...columns.map(({ key }) => payload[key as keyof typeof payload]),
+            ];
+            await target.query(
+              `INSERT INTO public.${tableName} (_identity, ${columns.map(({ name }) => name).join(", ")}, _scope, _candidate, _payload)
+             VALUES (${values.map((_, index) => "$" + (index + 1)).join(", ")}, 'scope', 'candidate', 'duplicate')`,
+              values,
+            );
+          }
+          expect(await applyIndex()).toMatchObject({
+            state: "incomplete",
+            receipts: [
+              { state: "indeterminate", attempt: 1, reason: "index-submission-unconfirmed" },
+            ],
+          });
+          expect(
+            (
+              await target.query(
+                "SELECT indisvalid FROM pg_index WHERE indexrelid = 'public.payload_reviewed'::regclass",
+              )
+            ).rows,
+          ).toEqual([{ indisvalid: false }]);
+          expect(await applyIndex()).toMatchObject({
+            state: "incomplete",
+            receipts: [{ state: "indeterminate", attempt: 1 }],
+          });
+          await target.query("DROP INDEX public.payload_reviewed");
+          await target.query(`DELETE FROM public.${tableName} WHERE _identity = 'second'`);
+          await target.query(indexSql);
+          expect(await applyIndex()).toMatchObject({
+            state: "verified",
+            receipts: [{ state: "verified", attempt: 1 }],
+          });
+          expect(await inspectPostgresDataSchema(manifests, "warehouse", targetUrl)).toEqual(
+            indexed,
+          );
+
+          const { name: _firstName, ...factOptions } = fact;
+          const nextFact = defineFact("compiler_followup", factOptions);
+          const nextModel = await compileFact(nextFact);
+          const nextTable = (await generatePostgresFactSchema(nextModel)).tableName;
+          const next = await compileDataConfig({
+            ...config,
+            models: [fact, nextFact].map((declared) => ({
+              backend: "postgres",
+              fact: declared,
+              connection: "warehouse",
+              location: { file: "declarations.ts", line: 3, column: 1 },
+            })),
+          });
+          const nextManifest = await generateDataArtifacts(join(workspace, "next"), next, {
+            migrationId: "next",
+          });
+          const nextSql = await readFile(join(workspace, "next/migrations/next.sql"), "utf8");
+          const inspectNext = () =>
+            inspectPostgresDataSchema([desired.manifest, nextManifest], "warehouse", reviewedUrl);
+          const prior = await inspectNext();
+          const observedIndexSql = `CREATE INDEX CONCURRENTLY observed_index ON public.${tableName} (_identity);`;
+          await writeFile(join(workspace, "operations/observed-index.sql"), observedIndexSql);
+          await reviewed.query(observedIndexSql);
+          const afterIndex = await inspectNext();
+          await reviewed.query(nextSql);
+          await reviewed.query(
+            `CREATE INDEX missing_from_reviewed_sql ON public.${nextTable} (_identity)`,
+          );
+          const afterBoth = await inspectNext();
+          const followupInput = {
+            baseline: planningInput.desired,
+            desired: {
+              manifest: nextManifest,
+              descriptors: new Map([
+                ...planningInput.desired.descriptors,
+                [`model:${nextFact.name}`, nextModel],
+              ]),
+            },
+            connection: "warehouse",
+            baselineSnapshot: prior,
+            actualSnapshot: prior,
+          };
+          const followupChange = createDataChangePlan({
+            ...followupInput,
+            desiredSnapshot: afterBoth,
+          });
+          const afterIndexHash = createDataChangePlan({
+            ...followupInput,
+            desiredSnapshot: afterIndex,
+          }).desiredSchemaHash;
+          const followup = await authorizeOperations(
+            workspace,
+            "followup",
+            identity,
+            followupChange,
+            "after",
+            "next",
+            [
+              {
+                ...indexOperation,
+                id: "observed-index",
+                artifact: "operations/observed-index.sql",
+                artifactHash: hashText(observedIndexSql),
+                preconditions: followupChange.baselineFingerprints.schema,
+                postconditions: afterIndexHash,
+              },
+              {
+                ...operation,
+                id: "next",
+                artifact: "desired/migrations/next.sql",
+                artifactHash: hashText(nextSql),
+                dependencies: ["observed-index"],
+                preconditions: afterIndexHash,
+                postconditions: followupChange.desiredSchemaHash,
+              },
+            ],
+            [
+              ...history,
+              {
+                planId: indexApproval.approvedHash,
+                operationId: "payload-index",
+                state: "verified",
+                expectedHash: indexOperation.artifactHash,
+                artifact: indexOperation.artifact,
+              },
+            ],
+          );
+          const applyFollowup = (signal?: AbortSignal) =>
+            applyPostgresDataPlan({
+              workspace,
+              ...followup,
+              connection: () => targetUrl,
+              ...(signal ? { signal } : {}),
+            });
+          const nativeIndexOid = await loseIndexReceipt(
+            target,
+            tableName,
+            followup.approvedHash,
+            applyFollowup,
+            signal,
+          );
+          expect(await applyFollowup()).toMatchObject({
+            state: "incomplete",
+            receipts: [
+              {
+                operationId: "observed-index",
+                state: "verified",
+                attempt: 1,
+              },
+              {
+                operationId: "next",
+                state: "failed",
+                reason: "operation-postcondition-mismatch",
+              },
+            ],
+          });
+          expect(
+            (
+              await target.query(
+                `SELECT to_regclass('public.observed_index')::oid::text AS surviving,
+                    to_regclass($1) AS rolled_back`,
+                [`public.${nextTable}`],
+              )
+            ).rows,
+          ).toEqual([{ surviving: nativeIndexOid, rolled_back: null }]);
+          expect(
+            (
+              await target.query(
+                `SELECT operation_id, state FROM public.croco_data_operation_receipts
+             WHERE plan_id = $1 ORDER BY operation_id`,
+                [followup.approvedHash],
+              )
+            ).rows,
+          ).toEqual([
+            { operation_id: "next", state: "failed" },
+            { operation_id: "observed-index", state: "verified" },
+          ]);
+          // Reconstruct the durable state left by a transactional disconnect.
+          // The attempted SQL and verified receipt never committed.
+          await target.query(
+            "UPDATE public.croco_data_operation_receipts SET state = 'planned' WHERE plan_id = $1 AND operation_id = 'next'",
+            [followup.approvedHash],
+          );
+          await target.query(
+            `CREATE INDEX later_catalog_change ON public.${tableName} (_identity)`,
+          );
+          expect(await applyFollowup()).toMatchObject({
+            state: "incomplete",
+            receipts: [
+              { state: "verified", attempt: 1 },
+              {
+                operationId: "next",
+                state: "failed",
+                attempt: 1,
+                reason: "operation-baseline-mismatch",
+              },
+            ],
+          });
+          expect(
+            (
+              await target.query(
+                "SELECT state, attempt FROM public.croco_data_operation_receipts WHERE plan_id = $1 AND operation_id = 'next'",
+                [followup.approvedHash],
+              )
+            ).rows,
+          ).toEqual([{ state: "failed", attempt: 1 }]);
+          await target.query("DROP INDEX public.later_catalog_change");
+
+          await target.query(`DROP TABLE public.${tableName}`);
+          await target.query(sql);
+          await target.query(indexSql);
+          await target.query(observedIndexSql);
+          expect(
+            await inspectPostgresDataSchema(
+              [desired.manifest, nextManifest],
+              "warehouse",
+              targetUrl,
+            ),
+          ).toEqual(afterIndex);
+          await expect(applyFollowup()).rejects.toMatchObject({
+            reason: "warehouse-relation-identity-drift",
+          });
+        },
+      );
+    }, 30_000);
 
     it("inspects managed PostgreSQL drift with a read-only role", async () => {
       const compiled = await compileDataConfig({
@@ -137,6 +936,12 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       }
       expect((await capture()).objects[0]?.state).toBe("unknown");
       await db.query(`GRANT SELECT ON reviewed.payments TO "${role}"`);
+      const defaultRole = `${role}_default`;
+      await db.query(`CREATE ROLE "${defaultRole}"`);
+      await db.query(`GRANT "${defaultRole}" TO "${role}"`);
+      await db.query(`ALTER ROLE "${role}" SET role TO "${defaultRole}"`);
+      expect((await capture()).objects[0]?.state).toBe("present");
+      await db.query(`ALTER ROLE "${role}" RESET role`);
       const reader = new Pool({ connectionString: url.href, max: 1 });
       try {
         expect(

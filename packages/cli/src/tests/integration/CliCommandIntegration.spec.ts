@@ -466,6 +466,23 @@ for (const entry of entries) { const schema = await entry.schema; if (!schema.sq
     `);
   });
 
+  it("rejects an unapproved plan through the installed data apply command", () => {
+    const harness = getHarness();
+    const plan = "unapproved-apply-plan.json";
+    writeFileSync(join(harness.consumerRoot, plan), '{"formatVersion":1}');
+    const result = runInstalledCommand(
+      harness,
+      "croco",
+      ["data", "apply", "--plan", plan, "--approved-sha256", "0".repeat(64)],
+      harness.consumerRoot,
+      1,
+    );
+    expect(result.json ?? JSON.parse(result.stderr)).toMatchObject({
+      code: "DATA_APPLY_FAILED",
+      reason: "approval-hash-mismatch",
+    });
+  });
+
   it("imports and runs the packed CLI API without import side effects", () => {
     const harness = getHarness();
     const scriptPath = join(harness.consumerRoot, "run-packed-cli-api.mjs");
