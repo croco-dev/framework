@@ -653,6 +653,7 @@ describe("data change plan", () => {
                   '["columns","net"]': hash("net"),
                   '["column-type","net"]': hash("text"),
                   '["column-nullable","net"]': hash(false),
+                  '["column-without-default","net"]': hash(true),
                   '["columns","occurred_at"]': hash("at"),
                 },
               }
@@ -941,14 +942,17 @@ describe("data change plan", () => {
               '["columns","id"]': hash("test_id"),
               '["column-type","id"]': hash("text"),
               '["column-nullable","id"]': hash(false),
+              '["column-without-default","id"]': hash(true),
               '["columns","paid_at"]': hash(`test-paid-at-${precision}`),
               '["column-type","paid_at"]': hash(["timestamp", precision, "with time zone"]),
               '["column-nullable","paid_at"]': hash(false),
+              '["column-without-default","paid_at"]': hash(true),
               ...(memo
                 ? {
                     '["columns","memo"]': hash("test_memo"),
                     '["column-type","memo"]': hash("text"),
                     '["column-nullable","memo"]': hash(true),
+                    '["column-without-default","memo"]': hash(true),
                   }
                 : {}),
               ...(index ? { '["indexes","unrelated"]': hash("test_index") } : {}),
@@ -989,7 +993,19 @@ describe("data change plan", () => {
         desiredSnapshot: confirmed,
       });
       expect(completed.schemaState).toBe("matches-reviewed-target");
-      expect(completed.nativeOperations).toEqual([]);
+      expect(completed.nativeOperations).toEqual(unsafeMatch.nativeOperations);
+      const sqlWithUnobservedIndex = createDataChangePlan({
+        ...input,
+        actualSnapshot: confirmed,
+        desiredSnapshot: confirmed,
+        applicationMigration: {
+          ...applicationMigration,
+          sql: `${applicationMigration.sql} CREATE INDEX scoped_memo ON payments (memo);`,
+        },
+      });
+      expect(sqlWithUnobservedIndex.schemaState).toBe("matches-reviewed-target");
+      expect(sqlWithUnobservedIndex.nativeOperations).toEqual(unsafeMatch.nativeOperations);
+      expect(sqlWithUnobservedIndex.id).not.toBe(completed.id);
 
       const preexistingPrecision = createDataChangePlan({
         ...input,
@@ -997,7 +1013,7 @@ describe("data change plan", () => {
         actualSnapshot: confirmed,
         desiredSnapshot: confirmed,
       });
-      expect(preexistingPrecision.nativeOperations).toEqual(unsafeMatch.nativeOperations);
+      expect(preexistingPrecision.schemaState).toBe("drift");
 
       const view = snapshot("3", true, false, "v");
       const viewReplacement = createDataChangePlan({
@@ -1053,7 +1069,7 @@ describe("data change plan", () => {
           sql: "ALTER TABLE payments DROP COLUMN memo;",
         },
       };
-      expect(createDataChangePlan(removal).nativeOperations).toEqual([]);
+      expect(createDataChangePlan(removal).schemaState).toBe("matches-reviewed-target");
       for (const incorrectPreimage of [
         view,
         {
@@ -1065,9 +1081,8 @@ describe("data change plan", () => {
         },
       ]) {
         expect(
-          createDataChangePlan({ ...removal, baselineSnapshot: incorrectPreimage })
-            .nativeOperations,
-        ).toEqual(unsafeMatch.nativeOperations);
+          createDataChangePlan({ ...removal, baselineSnapshot: incorrectPreimage }).schemaState,
+        ).toBe("drift");
       }
       const indexOnlyMigration = createDataChangePlan({
         ...input,
@@ -1133,6 +1148,7 @@ describe("data change plan", () => {
         desiredSnapshot: installedApplication,
       });
       expect(outstandingWarehouse.nativeOperations).toEqual([
+        unsafeMatch.nativeOperations[0],
         {
           owner: "warehouse",
           disposition: "review-generated-sql",
@@ -1229,6 +1245,69 @@ describe("data change plan", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("checks the old catalog shape when a physical column moves between source mappings", async () => {
+    const declarations = async (version: number, precision: 3 | 6) => {
+      const payments = pgTable("payments", {
+        id: text("id").notNull(),
+        at: timestamp("paid_at", { withTimezone: true, precision }).notNull(),
+      });
+      const options = { version, location, connection: "primary" } as const;
+      const { manifest } = await compileDataConfig({
+        ...fixture(),
+        models: [],
+        pipelines: [],
+        sources: [
+          oltpSourceRef("left", payments, {
+            ...options,
+            columns: { id: "id", ...(version === 1 ? { at: "at" as const } : {}) },
+          }),
+          oltpSourceRef("right", payments, {
+            ...options,
+            columns: { id: "id", ...(version === 2 ? { at: "at" as const } : {}) },
+          }),
+        ],
+      });
+      return { manifest, descriptors: new Map() };
+    };
+    const baseline = await declarations(1, 6);
+    const desired = await declarations(2, 3);
+    const scope = emptyScope(baseline.manifest, desired.manifest);
+    const snapshot = {
+      ...scope,
+      objects: [
+        {
+          schema: "public",
+          table: "payments",
+          state: "present" as const,
+          attributes: {
+            '["kind"]': hash("r"),
+            '["owner"]': hash("test"),
+            '["partitioning"]': hash(null),
+            '["view"]': hash(null),
+            '["columns","id"]': hash("id"),
+            '["column-type","id"]': hash("text"),
+            '["column-nullable","id"]': hash(false),
+            '["column-without-default","id"]': hash(true),
+            '["columns","paid_at"]': hash("paid-at-3"),
+            '["column-type","paid_at"]': hash(["timestamp", "3", "with time zone"]),
+            '["column-nullable","paid_at"]': hash(false),
+            '["column-without-default","paid_at"]': hash(true),
+          },
+        },
+      ],
+    };
+    const plan = createDataChangePlan({
+      baseline,
+      desired,
+      connection: "primary",
+      baselineSnapshot: snapshot,
+      actualSnapshot: snapshot,
+      desiredSnapshot: snapshot,
+    });
+    expect(plan.schemaState).toBe("matches-baseline");
+    expect(plan.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
   });
 
   it("distinguishes missing legacy enum evidence from a versioned label change", async () => {

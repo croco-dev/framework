@@ -410,7 +410,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         desiredSnapshot: withoutDefault,
       });
       expect(confirmed.schemaState).toBe("matches-reviewed-target");
-      expect(confirmed.nativeOperations).toEqual([]);
+      expect(confirmed.nativeOperations).toEqual(pending.nativeOperations);
       const withoutSerialWithDefault = await config(3, fields, explicitDefault);
       const expectConstantDefault = createDataChangePlan({
         ...keepMigration,
@@ -426,6 +426,31 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(expectConstantDefault.nativeOperations).toEqual(
         createDataChangePlan(keepMigration).nativeOperations,
       );
+      await connection.pool.query(
+        "ALTER TABLE shape_proof.payments ALTER COLUMN id SET DEFAULT 99",
+      );
+      const wrongConstantDefault = await capture();
+      const noConstantDefault = await config(4, fields, plain);
+      const ordinary = createDataChangePlan({
+        ...keepMigration,
+        baseline: { manifest: withoutSerialWithDefault.manifest, descriptors: new Map() },
+        desired: { manifest: noConstantDefault.manifest, descriptors: new Map() },
+        baselineSnapshot: differentDefault,
+        actualSnapshot: wrongConstantDefault,
+        desiredSnapshot: wrongConstantDefault,
+      });
+      expect(ordinary.schemaState).toBe("drift");
+      expect(ordinary.nativeOperations).toEqual(confirmed.nativeOperations);
+      expect(
+        createDataChangePlan({
+          ...keepMigration,
+          baseline: { manifest: withoutSerialWithDefault.manifest, descriptors: new Map() },
+          desired: { manifest: noConstantDefault.manifest, descriptors: new Map() },
+          baselineSnapshot: differentDefault,
+          actualSnapshot: withoutDefault,
+          desiredSnapshot: withoutDefault,
+        }).schemaState,
+      ).toBe("matches-reviewed-target");
     }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {

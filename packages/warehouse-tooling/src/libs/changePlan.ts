@@ -253,6 +253,14 @@ function differentDatabaseDefault(before: SourceColumn, after: SourceColumn): bo
   );
 }
 
+function differentSourceStorage(before: SourceColumn, after: SourceColumn): boolean {
+  return (
+    differentSourceType(before, after) ||
+    before.nullable !== after.nullable ||
+    differentDatabaseDefault(before, after)
+  );
+}
+
 function observedColumnMatches(
   attributes: Readonly<Record<string, string>>,
   column: Pick<SourceColumn, "name" | "sqlType" | "nullable" | "enumType">,
@@ -272,6 +280,18 @@ function observedColumnMatches(
 
 function usesSerialDefault(column: Pick<SourceColumn, "sqlType" | "enumType">): boolean {
   return column.enumType === undefined && /^(?:small|big)?serial$/i.test(column.sqlType);
+}
+
+function provesSourceColumn(
+  attributes: Readonly<Record<string, string>>,
+  column: SourceColumn,
+): boolean {
+  return (
+    observedColumnMatches(attributes, column) &&
+    (usesSerialDefault(column) ||
+      (column.hasDatabaseDefault === false &&
+        attributes[JSON.stringify(["column-without-default", column.name])] === hash(true)))
+  );
 }
 
 function compareSources(before: DataNode, after: DataNode, add: AddChange): void {
@@ -306,12 +326,7 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     const previous = beforeByName.get(column.name);
     if (!previous) continue;
     if (enumEvidenceMissing(previous, column)) add("source-type-unverified", field);
-    if (
-      differentSourceType(previous, column) ||
-      previous.nullable !== column.nullable ||
-      differentDatabaseDefault(previous, column)
-    )
-      add("physical-binding", field);
+    if (differentSourceStorage(previous, column)) add("physical-binding", field);
   }
 }
 
@@ -610,12 +625,15 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     const observed = relationFor(actual, node);
     return (
       column &&
-      (previous?.state !== "present" ||
+      (baselineColumns(node, column.name).some(
+        (old) => differentSourceStorage(old, column) || enumEvidenceMissing(old, column),
+      ) ||
+        previous?.state !== "present" ||
         !isApplicationTable(previous.attributes) ||
-        !observedColumnMatches(previous.attributes, column) ||
+        !provesSourceColumn(previous.attributes, column) ||
         observed?.state !== "present" ||
         !isApplicationTable(observed.attributes) ||
-        !observedColumnMatches(observed.attributes, column))
+        !provesSourceColumn(observed.attributes, column))
     );
   });
   const containsDeclaration = (
@@ -654,7 +672,18 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       node.definition.owner === "warehouse"
     )
       return false;
-    if (node.kind === "source" && field !== undefined) {
+    if (node.kind === "source") {
+      if (field === undefined) {
+        const reviewed = relationFor(snapshot, node);
+        return (
+          relationFor(expected, node)?.state === "missing" &&
+          reviewed?.state === "present" &&
+          isApplicationTable(reviewed.attributes) &&
+          Object.values(sourceColumns(node)).every((column) =>
+            provesSourceColumn(reviewed.attributes, column),
+          )
+        );
+      }
       const previousNode = previousById.get(id);
       const relation = kind === "column-removed" ? previousNode : node;
       if (!relation) return false;
@@ -670,40 +699,33 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       const typedPreimage =
         previousTable &&
         oldColumns.length > 0 &&
-        oldColumns.every((old) => observedColumnMatches(previous.attributes, old));
+        oldColumns.every(
+          (old) =>
+            observedColumnMatches(previous.attributes, old) &&
+            (old.hasDatabaseDefault === undefined ||
+              usesSerialDefault(old) ||
+              previous.attributes[JSON.stringify(["column-without-default", old.name])] ===
+                hash(!old.hasDatabaseDefault)),
+        );
       if (kind === "column-removed") {
         return typedPreimage && !Object.hasOwn(reviewed.attributes, key);
       }
       if (
-        column.hasDatabaseDefault ||
         oldColumns.some((old) => enumEvidenceMissing(old, column)) ||
         ((kind === "physical-binding" || oldColumns.length > 0) && !typedPreimage) ||
         (previous?.state === "present" && !previousTable)
       )
         return false;
-      if (
-        oldColumns.some(usesSerialDefault) &&
-        !usesSerialDefault(column) &&
-        (column.hasDatabaseDefault !== false ||
-          reviewed.attributes[JSON.stringify(["column-without-default", column.name])] !==
-            hash(true))
-      )
-        return false;
       const restored =
         kind !== "physical-binding" &&
         previous?.state === "present" &&
-        observedColumnMatches(previous.attributes, column);
+        provesSourceColumn(previous.attributes, column);
       return (
-        observedColumnMatches(reviewed.attributes, column) &&
+        provesSourceColumn(reviewed.attributes, column) &&
         (restored || previous?.attributes[key] !== reviewed.attributes[key])
       );
     }
     const { definition } = node;
-    if (
-      node.kind === "source" &&
-      Object.values(sourceColumns(node)).some((column) => column.hasDatabaseDefault)
-    )
-      return false;
     return drift.some(
       ({ owner, schema, table, state }) =>
         state !== "unknown" &&
@@ -819,7 +841,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     );
     toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
   }
-  if (applicationMigration && (!applicationBindings.length || !applicationTargetMatches))
+  if (applicationMigration)
     nativeOperations.push({
       owner: "application",
       disposition: "external-migration",

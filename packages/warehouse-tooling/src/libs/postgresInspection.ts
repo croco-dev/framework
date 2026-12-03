@@ -262,8 +262,10 @@ function attributeHashes(definition: CatalogObject["definition"]): Record<string
             ]);
           if (entry[8] === true)
             entries.push([JSON.stringify(["column-serial", name]), hash(true)]);
-          if (entry[2] === "" && entry[3] === "" && entry[4] === null)
-            entries.push([JSON.stringify(["column-without-default", name]), hash(true)]);
+          entries.push([
+            JSON.stringify(["column-without-default", name]),
+            hash(entry[2] === "" && entry[3] === "" && entry[4] === null),
+          ]);
         }
       }
     } else {
