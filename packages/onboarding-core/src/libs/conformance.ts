@@ -71,6 +71,36 @@ export function createOnboardingStoreConformanceSuite(
           );
         },
       },
+      {
+        name: "isolates state for distinct onboarding identities containing colons",
+        run: async () => {
+          const store = await options.createStore();
+          const first = ["region:org", "member", "setup"] as const;
+          const second = ["region", "org:member", "setup"] as const;
+          const third = ["region", "org", "member:setup"] as const;
+          const state: OnboardingState = {
+            steps: { profile: { completed: false } },
+            isCompleted: false,
+            completedAt: undefined,
+            status: "in_progress",
+            startedAt: undefined,
+            currentStepId: "profile",
+          };
+
+          await store.saveState(...first, state);
+          assert.equal(await store.getState(...second), null);
+          assert.equal(await store.getState(...third), null);
+
+          const secondState = { ...state, currentStepId: "invite" };
+          const thirdState = { ...state, currentStepId: "review" };
+          await store.saveState(...second, secondState);
+          await store.saveState(...third, thirdState);
+
+          assertStateEqual(await store.getState(...first), state);
+          assertStateEqual(await store.getState(...second), secondState);
+          assertStateEqual(await store.getState(...third), thirdState);
+        },
+      },
     ],
   };
 }

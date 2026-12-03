@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "onboarding-core",
+      "classification": "pure-contract",
+      "reason": "Keep onboarding state separate for distinct tenant, user, and onboarding identifiers in one store instance. The conformance suite checks this isolation through the public store methods.",
+      "files": {
+        "packages/onboarding-core/src/libs/OnboardingStore.ts": "daa0e1ea64e9d4581d916dec58973bb1b7bc5b23fec2b39f8eda14fb9ef4cc95",
+        "packages/onboarding-core/src/libs/conformance.ts": "e85ee31d9727d2777b4eafa33e1802beb99faeeca85c943e96ec5c4aa1c0c252"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Encoding a process-local key uses JavaScript and requires no Kubernetes capability, storage, or Node Host lifecycle hook.",
+          "providers": [],
+          "constraints": [
+            "State is process-local and does not persist across restarts or share state across instances."
+          ],
+          "references": [
+            "packages/onboarding-core/src/libs/OnboardingStore.ts",
+            "packages/onboarding-core/src/libs/conformance.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Encoding a process-local key requires no Lambda capability, storage, or invocation lifecycle hook.",
+          "providers": [],
+          "constraints": [
+            "State is process-local and does not persist across restarts or share state across instances."
+          ],
+          "references": [
+            "packages/onboarding-core/src/libs/OnboardingStore.ts",
+            "packages/onboarding-core/src/libs/conformance.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Encoding a process-local key requires no Worker or Node Container API, storage binding, or lifecycle hook.",
+          "providers": [],
+          "constraints": [
+            "State is process-local and does not persist across restarts or share state across instances."
+          ],
+          "references": [
+            "packages/onboarding-core/src/libs/OnboardingStore.ts",
+            "packages/onboarding-core/src/libs/conformance.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

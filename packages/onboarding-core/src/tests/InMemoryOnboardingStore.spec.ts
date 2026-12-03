@@ -154,6 +154,27 @@ describe("InMemoryOnboardingStore snapshot ownership", () => {
     Container.reset();
   });
 
+  it("should complete the same step independently for distinct onboarding identities", async () => {
+    const store = new InMemoryOnboardingStore();
+    const first = ["tenant", "member:billing", "setup"] as const;
+    const second = ["tenant", "member", "billing:setup"] as const;
+    const firstCompletedAt = new Date("2026-01-01T00:00:00.000Z");
+    const secondCompletedAt = new Date("2026-01-02T00:00:00.000Z");
+    const step = { stepId: "profile", requiredStepIds: ["profile"] };
+
+    await store.completeStep(...first, { ...step, completedAt: firstCompletedAt });
+    await expect(
+      store.completeStep(...second, { ...step, completedAt: secondCompletedAt }),
+    ).resolves.toMatchObject({ status: "completed", onboardingCompleted: true });
+
+    await expect(store.getState(...first)).resolves.toMatchObject({
+      completedAt: firstCompletedAt,
+    });
+    await expect(store.getState(...second)).resolves.toMatchObject({
+      completedAt: secondCompletedAt,
+    });
+  });
+
   it.each(unsupportedSnapshotCases)(
     "should reject %s metadata that cannot become an independent snapshot",
     async (onboardingId, createValue) => {
