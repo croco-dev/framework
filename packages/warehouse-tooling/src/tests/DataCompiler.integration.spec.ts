@@ -239,15 +239,18 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
 
     it("recognizes equivalent Drizzle and PostgreSQL column shapes for source mappings", async () => {
       const location = { file: "src/tests/DataCompiler.integration.spec.ts", line: 20, column: 1 };
-      const table = pgSchema("shape_proof").table("payments", {
+      const schema = pgSchema("shape_proof");
+      const paymentStatus = schema.enum("payment_status", ["paid", "pending"]);
+      const table = schema.table("payments", {
         label: text("label"),
         id: serial("id"),
         amount: numeric("amount", { precision: 8 }),
         currency: char("currency", { length: 3 }),
+        status: paymentStatus("status"),
       });
       const config = (
         version: number,
-        columns: Readonly<Record<string, "label" | "id" | "amount" | "currency">>,
+        columns: Readonly<Record<string, "label" | "id" | "amount" | "currency" | "status">>,
       ) =>
         compileDataConfig({
           connections: [{ id: "warehouse", env: "DATABASE_URL" }],
@@ -268,6 +271,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         id: "id",
         amount: "amount",
         currency: "currency",
+        status: "status",
       });
       const capture = () =>
         inspectPostgresDataSchema(
@@ -277,7 +281,10 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         );
       await connection.pool.query("CREATE SCHEMA shape_proof");
       await connection.pool.query(
-        "CREATE TABLE shape_proof.payments (label text, id serial, amount numeric(8), currency char(3))",
+        "CREATE TYPE shape_proof.payment_status AS ENUM ('paid', 'pending')",
+      );
+      await connection.pool.query(
+        "CREATE TABLE shape_proof.payments (label text, id serial, amount numeric(8), currency char(3), status shape_proof.payment_status)",
       );
       const snapshot = await capture();
       const input = {
@@ -302,6 +309,20 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       });
       expect(mismatch.schemaState).toBe("drift");
       expect(mismatch.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
+      await connection.pool.query(
+        "ALTER TABLE shape_proof.payments ALTER COLUMN amount TYPE numeric(8,0), ALTER COLUMN id DROP DEFAULT",
+      );
+      const withoutDefault = await capture();
+      const unprovedSerial = createDataChangePlan({
+        ...input,
+        baselineSnapshot: withoutDefault,
+        actualSnapshot: withoutDefault,
+        desiredSnapshot: withoutDefault,
+      });
+      expect(unprovedSerial.schemaState).toBe("matches-baseline");
+      expect(unprovedSerial.nativeOperations).toEqual([
+        { owner: "application", disposition: "manual" },
+      ]);
     }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {

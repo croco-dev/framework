@@ -513,6 +513,31 @@ describe("data change plan", () => {
         },
         { owner: "warehouse", disposition: "manual", changes: plan.backfillRequirements },
       ]);
+      const nullableColumns = { ...baseColumns, memo: c.nullable(c.string()) };
+      const nullableOnly = await readFact(
+        defineFact<typeof nullableColumns>("payments", {
+          ...payment,
+          version: 2,
+          columns: nullableColumns,
+        }),
+        "nullable-only",
+      );
+      const nullableScope = emptyScope(baseline.manifest, nullableOnly.manifest);
+      const nullablePlan = createDataChangePlan({
+        ...input,
+        desired: nullableOnly,
+        baselineSnapshot: nullableScope,
+        actualSnapshot: nullableScope,
+      });
+      expect(nullablePlan.compatibility).toBe("requires-review");
+      expect(nullablePlan.backfillRequirements).toEqual([
+        { node: "model:payments", kind: "physical-binding", location },
+      ]);
+      expect(nullablePlan.nativeOperations).toContainEqual({
+        owner: "warehouse",
+        disposition: "manual",
+        changes: nullablePlan.backfillRequirements,
+      });
       const nameOnly = {
         ...snapshot,
         objects: snapshot.objects.map((object) => ({ ...object, state: "present" as const })),
@@ -1262,6 +1287,46 @@ describe("data change plan", () => {
           expect.objectContaining({ reason: "change-plan-mismatch" }),
         );
       }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("requires a version for processor dependencies already implied by the graph", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = fixture();
+      const revision = (version: number, dependencies: readonly string[]): DataConfig => ({
+        ...config,
+        pipelines: config.pipelines.map((entry) => ({
+          ...entry,
+          definition: {
+            ...entry.definition,
+            version,
+            processor: { artifactHash: "d".repeat(64), dependencies, process: (row) => row },
+          },
+        })),
+      });
+      const baseline = await review(revision(1, []), join(directory, "baseline"));
+      const unversioned = await review(
+        revision(1, ["source:payments"]),
+        join(directory, "unversioned"),
+      );
+      const desired = await review(revision(2, ["source:payments"]), join(directory, "desired"));
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const input = {
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      };
+      expect(() => createDataChangePlan({ ...input, desired: unversioned })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      expect(createDataChangePlan(input).changes).toEqual([
+        { node: "pipeline:load_payments", kind: "projection", location },
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

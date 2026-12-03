@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
-import { getTableColumns } from "drizzle-orm";
-import { getTableConfig } from "drizzle-orm/pg-core";
+import { getTableColumns, is } from "drizzle-orm";
+import { getTableConfig, PgEnumColumn, PgEnumObjectColumn } from "drizzle-orm/pg-core";
 import { Problem } from "@croco/problems-core";
 import { decodeSource } from "@croco/etl-core/source";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
@@ -151,6 +151,10 @@ export async function compileDataConfig(
             "missing-oltp-column",
             `Source '${source.id}' maps '${field}' to missing Drizzle column '${key}'.`,
           );
+          const enumType =
+            is(column, PgEnumColumn) || is(column, PgEnumObjectColumn)
+              ? [column.enum.schema ?? "public", column.enum.enumName]
+              : undefined;
           return [
             field,
             {
@@ -158,6 +162,7 @@ export async function compileDataConfig(
               sqlType: column.getSQLType(),
               dataType: column.dataType,
               nullable: !column.notNull,
+              ...(enumType ? { enumType } : {}),
             },
           ];
         }),
@@ -445,10 +450,11 @@ export async function compileDataConfig(
         "external-write",
         `Pipeline '${pipeline.id}' cannot load a read-only external model.`,
       );
+      const processorDependencies = pipeline.processor?.dependencies ?? [];
       const transformHash = hash([
         await projection.artifactHash(),
         pipeline.processor?.artifactHash ?? null,
-        pipeline.processor?.dependencies ?? [],
+        processorDependencies,
         pipeline.load,
       ]);
       const definition = {
@@ -463,6 +469,7 @@ export async function compileDataConfig(
         partitionPolicyHash: hash(
           pipeline.source.partitions.map(({ id, replayability }) => [id, replayability]),
         ),
+        processorDependenciesHash: hash(processorDependencies),
       };
       add({
         id: `pipeline:${pipeline.id}`,

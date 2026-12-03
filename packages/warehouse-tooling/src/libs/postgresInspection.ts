@@ -1,3 +1,4 @@
+import { Socket } from "node:net";
 import { hash } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import { requirePlanInput } from "./planArtifacts";
@@ -105,11 +106,19 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
     'columns', (
       SELECT coalesce(jsonb_object_agg(a.attname, jsonb_build_array(
         format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
-        pg_get_expr(d.adbin, d.adrelid), collation_namespace.nspname, coll.collname
+        pg_get_expr(d.adbin, d.adrelid), collation_namespace.nspname, coll.collname,
+        CASE WHEN typ.typtype = 'e' THEN jsonb_build_array(type_namespace.nspname, typ.typname) END,
+        coalesce(owned_sequence.name IS NOT NULL AND pg_get_expr(d.adbin, d.adrelid) =
+          format('nextval(%L::regclass)', owned_sequence.name::regclass::text), false)
       )), '{}')
       FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
       LEFT JOIN pg_collation coll ON coll.oid = a.attcollation
       LEFT JOIN pg_namespace collation_namespace ON collation_namespace.oid = coll.collnamespace
+      JOIN pg_type typ ON typ.oid = a.atttypid
+      JOIN pg_namespace type_namespace ON type_namespace.oid = typ.typnamespace
+      LEFT JOIN LATERAL (SELECT pg_get_serial_sequence(format('%I.%I', n.nspname, r.relname), a.attname) AS name
+        WHERE d.oid IS NOT NULL AND a.attidentity = ''
+          AND a.atttypid IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)) owned_sequence ON true
       WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
         AND (requested.columns IS NULL OR a.attname::text = ANY(requested.columns))
     ),
@@ -152,7 +161,7 @@ type CatalogObject = {
 
 const RELATION_ATTRIBUTES = ["kind", "owner", "view", "partitioning"];
 const NAMED_ATTRIBUTES = ["columns", "constraints", "indexes"];
-const COLUMN_SHAPE_ATTRIBUTES = ["column-type", "column-nullable"];
+const COLUMN_SHAPE_ATTRIBUTES = ["column-type", "column-nullable", "column-enum", "column-serial"];
 
 export function postgresColumnTypeHash(type: string): string {
   // Normalize built-in spellings used by the compiler and by PostgreSQL's format_type.
@@ -229,6 +238,10 @@ function attributeHashes(definition: CatalogObject["definition"]): Record<string
         ) {
           entries.push([JSON.stringify(["column-type", name]), postgresColumnTypeHash(entry[0])]);
           entries.push([JSON.stringify(["column-nullable", name]), hash(!entry[1])]);
+          if (Array.isArray(entry[7]))
+            entries.push([JSON.stringify(["column-enum", name]), hash(entry[7])]);
+          if (entry[8] === true)
+            entries.push([JSON.stringify(["column-serial", name]), hash(true)]);
         }
       }
     } else {
@@ -250,6 +263,7 @@ export async function inspectPostgresDataSchema(
   requirePlanInput(/^postgres(?:ql)?:\/\//.test(connectionString), "invalid-inspection-connection");
   const objects = managedPostgresObjects(manifests, connection);
   requirePlanInput(objects.length > 0, "empty-inspection-scope");
+  const socket = new Socket();
   let client: Client | undefined;
   let transportError: Error | undefined;
   let connected = false;
@@ -270,12 +284,15 @@ export async function inspectPostgresDataSchema(
     params.set("port", port);
     params.delete("connectionTimeoutMillis");
     params.delete("query_timeout");
+    params.delete("options");
+    params.delete("stream");
     const { default: pg } = await import("pg");
     client = new pg.Client({
       connectionString: url.href,
       connectionTimeoutMillis: 5000,
       query_timeout: 10000,
       options: "-c default_transaction_read_only=on",
+      stream: () => socket,
     });
     // The driver also emits transport failures outside the query promise.
     client.on("error", (error: Error) => {
@@ -284,6 +301,7 @@ export async function inspectPostgresDataSchema(
     await client.connect();
     connected = true;
     await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL ROLE NONE");
     await client.query("SET LOCAL search_path TO pg_catalog");
     await client.query("SET LOCAL DateStyle TO 'ISO, YMD'");
     await client.query("SET LOCAL TimeZone TO 'UTC'");
@@ -320,6 +338,19 @@ export async function inspectPostgresDataSchema(
       reason = "inspection-timed-out";
     throw new DataConfigProblem(reason, "PostgreSQL schema inspection did not complete.");
   } finally {
-    await client?.end().catch(() => undefined);
+    let cleanupDeadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (client) {
+        await Promise.race([
+          client.end().catch(() => undefined),
+          new Promise<void>((resolve) => {
+            cleanupDeadline = setTimeout(resolve, 1000);
+          }),
+        ]);
+      }
+    } finally {
+      clearTimeout(cleanupDeadline);
+      socket.destroy();
+    }
   }
 }

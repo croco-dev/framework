@@ -203,6 +203,7 @@ type SourceColumn = {
   readonly sqlType: string;
   readonly dataType: string;
   readonly nullable: boolean;
+  readonly enumType?: readonly string[];
 };
 
 function sourceColumn(
@@ -216,13 +217,19 @@ function sourceColumn(
 
 function observedColumnMatches(
   attributes: Readonly<Record<string, string>>,
-  column: Pick<SourceColumn, "name" | "sqlType" | "nullable">,
+  column: Pick<SourceColumn, "name" | "sqlType" | "nullable" | "enumType">,
 ): boolean {
+  const typeMatches = column.enumType
+    ? attributes[JSON.stringify(["column-enum", column.name])] === hash(column.enumType)
+    : attributes[JSON.stringify(["column-type", column.name])] ===
+      postgresColumnTypeHash(column.sqlType);
   return (
     Object.hasOwn(attributes, JSON.stringify(["columns", column.name])) &&
-    attributes[JSON.stringify(["column-type", column.name])] ===
-      postgresColumnTypeHash(column.sqlType) &&
-    attributes[JSON.stringify(["column-nullable", column.name])] === hash(column.nullable)
+    typeMatches &&
+    attributes[JSON.stringify(["column-nullable", column.name])] === hash(column.nullable) &&
+    (column.enumType !== undefined ||
+      !/^(?:small|big)?serial$/i.test(column.sqlType) ||
+      attributes[JSON.stringify(["column-serial", column.name])] === hash(true))
   );
 }
 
@@ -239,12 +246,12 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     (column) => column.nullable,
     (a, b) => {
       const changes: ChangeKind[] = [];
+      const typeChanged = a.sqlType !== b.sqlType || different(a.enumType, b.enumType);
       if (a.nullable !== b.nullable)
         changes.push(b.nullable ? "nullable-column" : "required-column");
-      if (a.sqlType !== b.sqlType || a.dataType !== b.dataType) changes.push("type-or-precision");
+      if (typeChanged || a.dataType !== b.dataType) changes.push("type-or-precision");
       if (a.name !== b.name) changes.push("source-mapping");
-      else if (a.sqlType !== b.sqlType || a.nullable !== b.nullable)
-        changes.push("physical-binding");
+      else if (typeChanged || a.nullable !== b.nullable) changes.push("physical-binding");
       return changes;
     },
     add,
@@ -300,6 +307,7 @@ function compareDeclarations(
         transformVersion: _oldVersion,
         partitionSelection: oldPartition,
         partitionPolicyHash: oldPolicy,
+        processorDependenciesHash: oldProcessorDependencies,
         ...oldDefinition
       } = previous.definition;
       const {
@@ -307,6 +315,7 @@ function compareDeclarations(
         transformVersion: _newVersion,
         partitionSelection: newPartition,
         partitionPolicyHash: newPolicy,
+        processorDependenciesHash: newProcessorDependencies,
         ...newDefinition
       } = next.definition;
       const hasProcessorEvidence =
@@ -315,6 +324,9 @@ function compareDeclarations(
         different(oldDefinition, newDefinition) ||
         different(previous.dependencies, next.dependencies) ||
         targetChanged(previous, next) ||
+        (oldProcessorDependencies !== undefined &&
+          newProcessorDependencies !== undefined &&
+          different(oldProcessorDependencies, newProcessorDependencies)) ||
         (hasProcessorEvidence && previous.processorHash !== next.processorHash)
       )
         add("projection");
@@ -579,9 +591,23 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
           ? "drift"
           : "matches-baseline";
   const destructiveChanges = changes.filter(({ kind }) => DESTRUCTIVE.has(kind));
-  const backfillRequirements = changes.filter(
+  const semanticBackfills = changes.filter(
     ({ kind }) => BREAKING.has(kind) && !DESTRUCTIVE.has(kind),
   );
+  const backfillNodes = new Set(semanticBackfills.map(({ node }) => node));
+  const warehouseRebindings = bindingChanges.filter(({ node, kind }) => {
+    const previous = previousById.get(node)?.definition;
+    const next = byId.get(node)?.definition;
+    return (
+      kind === "physical-binding" &&
+      !backfillNodes.has(node) &&
+      previous?.owner === "warehouse" &&
+      next?.owner === "warehouse" &&
+      previous.connection === connection &&
+      (different(previous.schema, next.schema) || different(previous.table, next.table))
+    );
+  });
+  const backfillRequirements = [...semanticBackfills, ...warehouseRebindings];
   const nativeOperations: NativeOperation[] = [];
   for (const owner of ["application", "warehouse"] as const) {
     const retired = retiredBindings.filter(
