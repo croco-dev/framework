@@ -273,10 +273,24 @@ export class DrizzleBillingStore extends BillingStore {
       return commandDates(saved);
     });
   }
-  async listPendingLifecycleCommands(limit: number): Promise<BillingLifecycleCommand[]> {
+  async listPendingLifecycleCommands(
+    limit: number,
+    retryFailuresThrough?: Date,
+  ): Promise<BillingLifecycleCommand[]> {
     if (!Number.isInteger(limit) || limit <= 0) return [];
+    const eligibility = retryFailuresThrough
+      ? sql`and coalesce((data->'lastFailure'->>'occurredAt')::timestamptz, '-infinity')
+                <= ${retryFailuresThrough.toISOString()}::timestamptz
+            and (state <> 'pending_event' or
+                 coalesce((data->>'eventDeliveryLeaseUntil')::timestamptz, '-infinity') <= statement_timestamp())`
+      : sql``;
+    const order = retryFailuresThrough
+      ? sql`(data->>'updatedAt')::timestamptz, (data->>'createdAt')::timestamptz, convert_to(id, 'UTF8')`
+      : sql`(data->>'createdAt')::timestamptz, id`;
     const result = await this.db.execute<{ data: BillingLifecycleCommand }>(
-      sql`select data from croco_billing_commands where namespace = ${this.namespace} and state <> 'completed' order by (data->>'createdAt')::timestamptz, id limit ${limit}`,
+      sql`select data from croco_billing_commands
+          where namespace = ${this.namespace} and state <> 'completed' ${eligibility}
+          order by ${order} limit ${limit}`,
     );
     return result.rows.map((row) => commandDates(row.data));
   }

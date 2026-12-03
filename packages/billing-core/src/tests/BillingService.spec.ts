@@ -763,6 +763,84 @@ describe("BillingService", () => {
     });
   });
 
+  describe("reconcilePendingLifecycleCommands", () => {
+    beforeEach(async () => {
+      vi.mocked(mockGateway.cancelSubscription).mockImplementation(async (subscriptionId) => {
+        if (subscriptionId === "sub-first") throw new Error("Provider unavailable");
+      });
+
+      for (const tenantId of ["first", "second"]) {
+        await saveBillingAccount(tenantId);
+        const subscription: Subscription = {
+          id: `sub-${tenantId}`,
+          billingAccountId: tenantId,
+          externalSubscriptionId: `sub-${tenantId}`,
+          planId: "plan-pro",
+          planVersionRef: PLAN_VERSION_REF,
+          status: "active",
+          currentPeriodEnd: clock(),
+          cancelAtPeriodEnd: false,
+          lastSyncedAt: clock(),
+        };
+        await store.saveSubscription(subscription);
+        await store.createLifecycleCommand({
+          idempotencyKey: tenantId,
+          tenantId,
+          kind: "cancel_at_period_end",
+          subscription,
+          state: "pending_provider",
+          revision: 0,
+          createdAt: clock(),
+          updatedAt: clock(),
+        });
+        now = new Date(now.getTime() + 1);
+      }
+
+      const firstAttemptAt = clock();
+      await expect(service.reconcilePendingLifecycleCommands(1)).resolves.toMatchObject({
+        commands: [
+          { idempotencyKey: "first", lastFailure: { attempt: 1, occurredAt: firstAttemptAt } },
+        ],
+        pendingProvider: 1,
+      });
+    });
+
+    it("lets a later tenant complete while a failed command waits for its next batch attempt", async () => {
+      const firstAttemptAt = clock();
+      await expect(service.reconcilePendingLifecycleCommands(1)).resolves.toMatchObject({
+        commands: [{ idempotencyKey: "second", state: "completed" }],
+        completed: 1,
+      });
+
+      now = new Date(firstAttemptAt.getTime() + 29_999);
+      await expect(service.reconcilePendingLifecycleCommands(1)).resolves.toMatchObject({
+        commands: [],
+      });
+      expect(mockGateway.cancelSubscription).toHaveBeenCalledTimes(2);
+
+      now = new Date(firstAttemptAt.getTime() + 30_000);
+      await expect(service.reconcilePendingLifecycleCommands(1)).resolves.toMatchObject({
+        commands: [{ idempotencyKey: "first", lastFailure: { attempt: 2, occurredAt: clock() } }],
+        pendingProvider: 1,
+      });
+      expect(mockGateway.cancelSubscription).toHaveBeenLastCalledWith("sub-first", false, {
+        idempotencyKey: "first",
+      });
+    });
+
+    it("gives the later tenant the batch slot even when the older failure is eligible again", async () => {
+      now = new Date(now.getTime() + 30_000);
+      await expect(service.reconcilePendingLifecycleCommands(1)).resolves.toMatchObject({
+        commands: [{ idempotencyKey: "second", state: "completed" }],
+        completed: 1,
+      });
+      expect(mockGateway.cancelSubscription).toHaveBeenCalledTimes(2);
+      expect(mockGateway.cancelSubscription).toHaveBeenLastCalledWith("sub-second", false, {
+        idempotencyKey: "second",
+      });
+    });
+  });
+
   describe("cancelSubscription", () => {
     it("should cancel subscription at period end and update status", async () => {
       await saveBillingAccount("tenant-1");
@@ -1053,17 +1131,18 @@ describe("BillingService", () => {
         idempotencyKey: "cancel-event-lease-1",
       });
 
+      now = new Date(now.getTime() + 30_000);
       const firstReconciliation =
         serviceWithPublisher.reconcileLifecycleCommand("cancel-event-lease-1");
       await deliveryStarted;
       const competingResult =
         await serviceWithPublisher.reconcileLifecycleCommand("cancel-event-lease-1");
-
-      expect(competingResult.state).toBe("pending_event");
-      expect(mockEventPublisher.publishIdempotently).toHaveBeenCalledTimes(2);
+      const competingBatch = await serviceWithPublisher.reconcilePendingLifecycleCommands(1);
 
       releaseDelivery();
+      expect(competingResult.state).toBe("pending_event");
       await expect(firstReconciliation).resolves.toMatchObject({ state: "completed" });
+      expect(competingBatch.commands).toEqual([]);
       expect(mockEventPublisher.publishIdempotently).toHaveBeenCalledTimes(2);
     });
 

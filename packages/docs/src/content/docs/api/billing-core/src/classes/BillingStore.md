@@ -335,13 +335,21 @@ independently of domain-state persistence.
 
 ### listPendingLifecycleCommands()
 
-> `abstract` **listPendingLifecycleCommands**(`limit`): `Promise`\<[`BillingLifecycleCommand`](/api/billing-core/src/type-aliases/billinglifecyclecommand/)[]\>
+> `abstract` **listPendingLifecycleCommands**(`limit`, `retryFailuresThrough?`): `Promise`\<[`BillingLifecycleCommand`](/api/billing-core/src/type-aliases/billinglifecyclecommand/)[]\>
+
+Lists incomplete commands in creation order when no retry cutoff is supplied. Batch callers
+supply an inclusive failure cutoff. Exclude newer failures and active event delivery leases
+before applying the limit, and order by update time, creation time, then command key.
 
 #### Parameters
 
 ##### limit
 
 `number`
+
+##### retryFailuresThrough?
+
+`Date`
 
 #### Returns
 

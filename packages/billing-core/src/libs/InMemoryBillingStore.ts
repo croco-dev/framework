@@ -296,16 +296,43 @@ export class InMemoryBillingStore extends BillingStore {
     return cloneLifecycleCommand(claimed);
   }
 
-  async listPendingLifecycleCommands(limit: number): Promise<BillingLifecycleCommand[]> {
+  async listPendingLifecycleCommands(
+    limit: number,
+    retryFailuresThrough?: Date,
+  ): Promise<BillingLifecycleCommand[]> {
     if (!Number.isInteger(limit) || limit <= 0) {
       return [];
     }
 
-    return [...this.lifecycleCommands.values()]
-      .filter((command) => command.state !== "completed")
+    let pending = [...this.lifecycleCommands.values()].filter(
+      (command) => command.state !== "completed",
+    );
+    if (retryFailuresThrough) {
+      const now = this.clock().getTime();
+      const failureCutoff = retryFailuresThrough.getTime();
+      pending = pending.filter((command) => {
+        const lease =
+          command.state === "pending_event" ? command.eventDeliveryLeaseUntil : undefined;
+        return (
+          (!command.lastFailure || command.lastFailure.occurredAt.getTime() <= failureCutoff) &&
+          (!lease || lease.getTime() <= now)
+        );
+      });
+    }
+
+    return pending
       .sort((left, right) => {
         const createdAtOrder = left.createdAt.getTime() - right.createdAt.getTime();
-        return createdAtOrder || left.idempotencyKey.localeCompare(right.idempotencyKey);
+        if (!retryFailuresThrough) {
+          return createdAtOrder || left.idempotencyKey.localeCompare(right.idempotencyKey);
+        }
+
+        const updatedAtOrder = left.updatedAt.getTime() - right.updatedAt.getTime();
+        return (
+          updatedAtOrder ||
+          createdAtOrder ||
+          compareLifecycleCommandKeys(left.idempotencyKey, right.idempotencyKey)
+        );
       })
       .slice(0, limit)
       .map(cloneLifecycleCommand);
@@ -616,4 +643,15 @@ function isLifecycleTransitionAllowed(
   }
 
   return false;
+}
+
+function compareLifecycleCommandKeys(left: string, right: string): number {
+  const rightCharacters = right[Symbol.iterator]();
+  for (const character of left) {
+    const other = rightCharacters.next();
+    if (other.done) return 1;
+    const order = (character.codePointAt(0) ?? 0) - (other.value.codePointAt(0) ?? 0);
+    if (order !== 0) return order;
+  }
+  return rightCharacters.next().done ? 0 : -1;
 }

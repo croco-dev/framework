@@ -159,7 +159,8 @@ Retry one durable lifecycle command from its persisted reconciliation state.
 
 > **reconcilePendingLifecycleCommands**(`limit?`): `Promise`\<[`ReconcileBillingLifecycleCommandsResult`](/api/billing-core/src/type-aliases/reconcilebillinglifecyclecommandsresult/)\>
 
-Retry a bounded, deterministic batch of incomplete lifecycle commands.
+Retry a bounded batch of incomplete lifecycle commands. A failed command becomes eligible
+for batch retry 30 seconds after its last failure. Active event delivery leases are skipped.
 
 #### Parameters
 

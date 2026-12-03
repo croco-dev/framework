@@ -15,7 +15,7 @@ import {
 import { InMemoryIdempotencyStore } from "@croco/idempotency-core";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DrizzleBillingStore, DrizzleCancellationStore } from "../index";
 import type {
   BillingGateway,
@@ -125,6 +125,85 @@ describe.skipIf(!connectionString)("PostgreSQL billing persistence", () => {
       createdAt: instant,
     });
     await first.saveSubscription(subscription);
+  });
+
+  it("limits batch selection to eligible commands in least-recently-updated order", async () => {
+    const failed = await first.createLifecycleCommand(command("failed"));
+    const leased = await first.createLifecycleCommand({
+      ...command("leased"),
+      tenantId: "tenant-leased",
+    });
+    const failureAt = new Date(instant.getTime() + 2);
+    await first.saveLifecycleCommand({
+      ...failed,
+      updatedAt: failureAt,
+      lastFailure: {
+        stage: "provider",
+        code: "billing/lifecycle-provider-failed",
+        detail: "Provider unavailable",
+        attempt: 1,
+        occurredAt: failureAt,
+      },
+    });
+    const pendingLocal = await first.saveLifecycleCommand({ ...leased, state: "pending_local" });
+    const pendingEvent = await first.saveLifecycleCommand({
+      ...pendingLocal,
+      state: "pending_event",
+      localResult: "applied",
+    });
+    const claimed = await first.claimLifecycleEventDelivery(pendingEvent, 60_000);
+    assert(claimed);
+
+    const readyAt = new Date(claimed.updatedAt.getTime() + 1);
+    const ready = await first.createLifecycleCommand({
+      ...command("ready"),
+      tenantId: "tenant-ready",
+      createdAt: readyAt,
+      updatedAt: readyAt,
+    });
+    await expect(second.listPendingLifecycleCommands(1)).resolves.toMatchObject([
+      { idempotencyKey: "failed" },
+    ]);
+    await expect(second.listPendingLifecycleCommands(1, instant)).resolves.toEqual([ready]);
+
+    const olderReadyAt = new Date(instant.getTime() + 1);
+    await first.createLifecycleCommand({
+      ...command("older-ready"),
+      tenantId: "tenant-older-ready",
+      createdAt: olderReadyAt,
+      updatedAt: olderReadyAt,
+    });
+    await expect(second.listPendingLifecycleCommands(3, failureAt)).resolves.toMatchObject([
+      { idempotencyKey: "older-ready" },
+      { idempotencyKey: "failed", lastFailure: { occurredAt: failureAt, attempt: 1 } },
+      { idempotencyKey: "ready" },
+    ]);
+
+    await first.saveLifecycleCommand({ ...claimed, eventDeliveryLeaseUntil: instant });
+    await expect(second.listPendingLifecycleCommands(4, failureAt)).resolves.toMatchObject([
+      { idempotencyKey: "older-ready" },
+      { idempotencyKey: "failed" },
+      { idempotencyKey: "leased" },
+      { idempotencyKey: "ready" },
+    ]);
+  });
+
+  it("breaks tied batch timestamps in the same Unicode key order across stores", async () => {
+    const { rows } = await pool.query<{ server_encoding: string }>("show server_encoding");
+    const keysByEncoding = new Map<string, readonly [string, string]>([
+      ["UTF8", ["\u{10000}", "\uE000"]],
+      ["LATIN9", ["€", "é"]],
+      ["WIN1252", ["€", "é"]],
+    ]);
+    const [laterKey, earlierKey] = keysByEncoding.get(rows[0].server_encoding) ?? ["z", "A"];
+    for (const store of [first, new InMemoryBillingStore()]) {
+      await store.createLifecycleCommand(command(laterKey));
+      await store.createLifecycleCommand({ ...command(earlierKey), tenantId: "tenant-other" });
+
+      await expect(store.listPendingLifecycleCommands(1, instant)).resolves.toMatchObject([
+        { idempotencyKey: earlierKey },
+      ]);
+    }
   });
 
   it("deduplicates concurrent intent creation, excludes pending commands, and rejects stale/completed writes", async () => {

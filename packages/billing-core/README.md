@@ -164,6 +164,11 @@ annual.toString();
 - 외부 결제사는 `BillingGateway`를 구현해 연결합니다.
 - 커스텀 `BillingStore.saveOrder()`는 `(billingAccountId, id)`를 기준으로 upsert해야 합니다.
   웹훅 재시도에서 같은 주문을 다시 저장해도 주문 이력이 중복되지 않아야 합니다.
+- `BillingService.reconcilePendingLifecycleCommands()`가 전달하는 재시도 기준 시각을
+  커스텀 `BillingStore.listPendingLifecycleCommands()`에서 처리해야 합니다. 기준 시각보다 최근에 실패한 명령과
+  유효한 이벤트 전달 lease가 있는 명령을 먼저 제외하고, 마지막 갱신 시각이 가장 오래된 명령부터 한도만큼 반환합니다.
+  갱신 시각이 같으면 생성 시각으로, 생성 시각도 같으면 명령 키의 유니코드 코드 포인트 순서로 정렬합니다.
+  PostgreSQL에서 이 배치 동작을 사용하려면 `@croco/billing-core`와 `@croco/billing-drizzle`을 함께 갱신합니다.
 - 체크아웃 호출자는 같은 논리적 구매 의도에 같은 `idempotencyKey`를 재사용해야 합니다. 운영 환경의
   `checkoutIdempotencyStore`는 모든 애플리케이션 인스턴스가 공유하는 durable adapter여야 합니다.
 - `BillingGateway.createCheckout()` 구현은 전달된 provider operation key로 같은 checkout session을
