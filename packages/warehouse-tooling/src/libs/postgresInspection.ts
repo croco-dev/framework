@@ -1,6 +1,7 @@
 import { hash } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import { requirePlanInput } from "./planArtifacts";
+import type { Client } from "pg";
 import type { DataManifest } from "./types";
 
 export type ManagedPostgresObject = {
@@ -41,10 +42,20 @@ export function managedPostgresObjects(
   for (const manifest of manifests) {
     for (const node of manifest.nodes) {
       if (node.kind === "pipeline" || node.definition.connection !== connection) continue;
-      const { schema, table, tables, owner } = node.definition;
+      const { schema, table, tables, owner: recordedOwner } = node.definition;
+      const owner =
+        node.kind === "source"
+          ? "application"
+          : node.definition.backend === "external" && node.kind === "model"
+            ? "external"
+            : node.definition.backend === "postgres"
+              ? "warehouse"
+              : undefined;
       requirePlanInput(
         isIdentifier(schema) &&
-          (owner === "warehouse" || owner === "application" || owner === "external"),
+          owner !== undefined &&
+          recordedOwner === owner &&
+          node.physicalHash === hash(node.definition),
         "invalid-plan-owner",
       );
       const names = node.kind === "metadata" && Array.isArray(tables) ? tables : [table];
@@ -63,13 +74,15 @@ export function managedPostgresObjects(
         let columns = previous?.columns ?? null;
         if (owner === "application") {
           requirePlanInput(
-            node.definition.columns && typeof node.definition.columns === "object",
+            node.definition.columns &&
+              typeof node.definition.columns === "object" &&
+              !Array.isArray(node.definition.columns),
             "invalid-plan-object",
           );
           const mapped = Object.values(
-            node.definition.columns as Record<string, { name: string }>,
-          ).map((column) => column.name);
-          requirePlanInput(mapped.every(isIdentifier), "invalid-plan-object");
+            node.definition.columns as Record<string, { name: string } | null>,
+          ).map((column) => column?.name);
+          requirePlanInput(mapped.length > 0 && mapped.every(isIdentifier), "invalid-plan-object");
           columns = [...new Set([...(previous?.columns ?? []), ...mapped])].sort();
         }
         result.set(key, { schema, table: name, owner: physicalOwner, columns });
@@ -158,8 +171,14 @@ export function postgresColumnTypeHash(type: string): string {
       zone?.toLowerCase() ?? (zoned ? "with time zone" : "without time zone"),
     ]);
   }
-  if (/^numeric(?: *\( *\d+(?: *, *-?\d+)? *\))?$/i.test(type))
-    return hash(type.replaceAll(" ", "").toLowerCase());
+  const numeric = /^numeric *\( *(\d+)(?: *, *(-?\d+))? *\)$/i.exec(type);
+  if (numeric) return hash(`numeric(${numeric[1]},${numeric[2] ?? "0"})`);
+  if (/^numeric$/i.test(type)) return hash("numeric");
+  const character = /^(?:char|character)(?: *\( *(\d+) *\))?$/i.exec(type);
+  if (character) return hash(`character(${character[1] ?? "1"})`);
+  if (/^serial$/i.test(type)) return hash("integer");
+  if (/^bigserial$/i.test(type)) return hash("bigint");
+  if (/^smallserial$/i.test(type)) return hash("smallint");
   if (/^(?:varchar|character varying)(?: *\( *\d+ *\))?$/i.test(type))
     return hash(
       type
@@ -231,14 +250,37 @@ export async function inspectPostgresDataSchema(
   requirePlanInput(/^postgres(?:ql)?:\/\//.test(connectionString), "invalid-inspection-connection");
   const objects = managedPostgresObjects(manifests, connection);
   requirePlanInput(objects.length > 0, "empty-inspection-scope");
-  const { default: pg } = await import("pg");
-  const client = new pg.Client({
-    connectionString,
-    connectionTimeoutMillis: 5000,
-    query_timeout: 10000,
-  });
+  let client: Client | undefined;
+  let transportError: Error | undefined;
   let connected = false;
   try {
+    const url = new URL(connectionString);
+    const params = url.searchParams;
+    requirePlanInput(
+      (params.getAll("host").at(-1) || url.hostname) &&
+        (params.getAll("user").at(-1) || url.username) &&
+        url.pathname.length > 1,
+      "invalid-inspection-connection",
+    );
+    const port = params.getAll("port").at(-1) || url.port || "5432";
+    requirePlanInput(
+      /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535,
+      "invalid-inspection-connection",
+    );
+    params.set("port", port);
+    params.delete("connectionTimeoutMillis");
+    params.delete("query_timeout");
+    const { default: pg } = await import("pg");
+    client = new pg.Client({
+      connectionString: url.href,
+      connectionTimeoutMillis: 5000,
+      query_timeout: 10000,
+      options: "-c default_transaction_read_only=on",
+    });
+    // The driver also emits transport failures outside the query promise.
+    client.on("error", (error: Error) => {
+      transportError = error;
+    });
     await client.connect();
     connected = true;
     await client.query("BEGIN READ ONLY");
@@ -253,6 +295,7 @@ export async function inspectPostgresDataSchema(
       "inspection-read-only-unverified",
     );
     await client.query("COMMIT");
+    if (transportError) throw transportError;
     return {
       formatVersion: 1,
       connection,
@@ -277,6 +320,6 @@ export async function inspectPostgresDataSchema(
       reason = "inspection-timed-out";
     throw new DataConfigProblem(reason, "PostgreSQL schema inspection did not complete.");
   } finally {
-    await client.end().catch(() => undefined);
+    await client?.end().catch(() => undefined);
   }
 }

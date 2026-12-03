@@ -413,21 +413,31 @@ describe("data CLI", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    const connectionErrors: string[] = [];
-    const unavailable = await runCroco(
-      ["data", "inspect", ...options, "--connection-env", "CROCO_DATA_TEST_READ_ONLY"],
-      {
-        cwd,
-        env: {
-          CROCO_DATA_TEST_READ_ONLY: `postgresql:///db?host=${encodeURIComponent(join(cwd, "unused-sockets"))}`,
+    for (const [connection, reason] of [
+      ["postgresql:///db", "invalid-inspection-connection"],
+      [
+        `postgresql:///db?user=inspection&host=${encodeURIComponent(join(cwd, "unused-sockets"))}`,
+        "inspection-connection-failed",
+      ],
+      [
+        `postgresql://inspection@localhost/db?sslrootcert=${encodeURIComponent(join(cwd, "missing-cert.pem"))}`,
+        "inspection-connection-failed",
+      ],
+    ] as const) {
+      const errors: string[] = [];
+      const inspected = await runCroco(
+        ["data", "inspect", ...options, "--connection-env", "CROCO_DATA_TEST_READ_ONLY"],
+        {
+          cwd,
+          env: { CROCO_DATA_TEST_READ_ONLY: connection },
+          stderr: (text) => errors.push(text),
         },
-        stderr: (text) => connectionErrors.push(text),
-      },
-    );
-    expect(unavailable.exitCode).toBe(1);
-    expect(connectionErrors.map((item) => JSON.parse(item))).toEqual([
-      { code: "DATA_PLANNING_FAILED", reason: "inspection-connection-failed" },
-    ]);
+      );
+      expect(inspected.exitCode).toBe(1);
+      expect(errors.map((item) => JSON.parse(item))).toEqual([
+        { code: "DATA_PLANNING_FAILED", reason },
+      ]);
+    }
     const invalid = await plan(["--reviewed-plan", "saved.json"]);
     expect(invalid.exitCode).toBe(1);
     expect(invalid.stderr.map((item) => JSON.parse(item))).toEqual([

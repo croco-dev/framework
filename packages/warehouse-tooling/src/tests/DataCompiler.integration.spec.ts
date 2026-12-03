@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { char, numeric, pgSchema, serial, text } from "drizzle-orm/pg-core";
 
 import { postgresResource } from "@croco/testing-resources";
 import { c, compileFact, defineFact, validateRow } from "@croco/warehouse-core";
@@ -13,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compileDataConfig } from "../libs/compiler";
 import { createDataChangePlan } from "../libs/changePlan";
+import { oltpSourceRef } from "../libs/config";
 import { inspectPostgresDataSchema } from "../libs/postgresInspection";
 
 import type { PostgresTestConnection } from "@croco/testing-resources";
@@ -233,6 +235,73 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
           attributes: ['["partitioning"]'],
         },
       ]);
+    }, 30_000);
+
+    it("recognizes equivalent Drizzle and PostgreSQL column shapes for source mappings", async () => {
+      const location = { file: "src/tests/DataCompiler.integration.spec.ts", line: 20, column: 1 };
+      const table = pgSchema("shape_proof").table("payments", {
+        label: text("label"),
+        id: serial("id"),
+        amount: numeric("amount", { precision: 8 }),
+        currency: char("currency", { length: 3 }),
+      });
+      const config = (
+        version: number,
+        columns: Readonly<Record<string, "label" | "id" | "amount" | "currency">>,
+      ) =>
+        compileDataConfig({
+          connections: [{ id: "warehouse", env: "DATABASE_URL" }],
+          sources: [
+            oltpSourceRef("payments", table, {
+              connection: "warehouse",
+              version,
+              columns,
+              location,
+            }),
+          ],
+          models: [],
+          pipelines: [],
+        });
+      const first = await config(1, { label: "label" });
+      const next = await config(2, {
+        label: "label",
+        id: "id",
+        amount: "amount",
+        currency: "currency",
+      });
+      const capture = () =>
+        inspectPostgresDataSchema(
+          [first.manifest, next.manifest],
+          "warehouse",
+          connection.connectionString,
+        );
+      await connection.pool.query("CREATE SCHEMA shape_proof");
+      await connection.pool.query(
+        "CREATE TABLE shape_proof.payments (label text, id serial, amount numeric(8), currency char(3))",
+      );
+      const snapshot = await capture();
+      const input = {
+        baseline: { manifest: first.manifest, descriptors: new Map() },
+        desired: { manifest: next.manifest, descriptors: new Map() },
+        connection: "warehouse",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+        desiredSnapshot: snapshot,
+      };
+      const matched = createDataChangePlan(input);
+      expect(matched.schemaState).toBe("matches-reviewed-target");
+      expect(matched.nativeOperations).toEqual([]);
+      await connection.pool.query(
+        "ALTER TABLE shape_proof.payments ALTER COLUMN amount TYPE numeric(8,2)",
+      );
+      const changed = await capture();
+      const mismatch = createDataChangePlan({
+        ...input,
+        actualSnapshot: changed,
+        desiredSnapshot: changed,
+      });
+      expect(mismatch.schemaState).toBe("drift");
+      expect(mismatch.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
     }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {

@@ -481,7 +481,8 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       kind === "physical-binding" &&
       field === undefined &&
       previousById.get(node)?.definition.connection === connection &&
-      byId.get(node)?.definition.connection !== connection,
+      (byId.get(node)?.definition.connection !== connection ||
+        byId.get(node)?.definition.owner !== previousById.get(node)?.definition.owner),
   );
   const bindingChanges = changes.filter(({ node: id, kind, field }) => {
     const node = byId.get(id);
@@ -578,6 +579,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
           ? "drift"
           : "matches-baseline";
   const destructiveChanges = changes.filter(({ kind }) => DESTRUCTIVE.has(kind));
+  const backfillRequirements = changes.filter(
+    ({ kind }) => BREAKING.has(kind) && !DESTRUCTIVE.has(kind),
+  );
   const nativeOperations: NativeOperation[] = [];
   for (const owner of ["application", "warehouse"] as const) {
     const retired = retiredBindings.filter(
@@ -636,13 +640,12 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       const files = Object.keys(desired.manifest.artifacts)
         .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
         .sort();
-      const transitions = changes.filter(({ node, kind }) => {
+      const transitions = backfillRequirements.filter(({ node }) => {
         const definition = byId.get(node)?.definition;
         return (
           previousById.has(node) &&
           definition?.owner === "warehouse" &&
-          definition.connection === connection &&
-          (kind === "required-column" || kind === "grain-or-identity")
+          definition.connection === connection
         );
       });
       if (
@@ -672,9 +675,6 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       }
     }
   }
-  const backfillRequirements = changes.filter(
-    ({ kind }) => BREAKING.has(kind) && !DESTRUCTIVE.has(kind),
-  );
   const validationSteps = [
     ...(schemaState === "drift" || schemaState === "unknown" ? ["reconcile-managed-schema"] : []),
     ...(impact.some(({ certainty }) => certainty === "unknown")

@@ -445,7 +445,12 @@ describe("data change plan", () => {
       const config = fixture();
       const { name: _name, columns, ...payment } = fact();
       const baseColumns = { ...columns, region: c.string(), note: c.nullable(c.string()) };
-      const desiredColumns = { ...baseColumns, note: c.string(), memo: c.nullable(c.string()) };
+      const desiredColumns = {
+        ...baseColumns,
+        note: c.string(),
+        memo: c.nullable(c.string()),
+        category: c.string(),
+      };
       const base = defineFact<typeof baseColumns>("payments", {
         ...payment,
         version: 1,
@@ -489,6 +494,7 @@ describe("data change plan", () => {
         location,
       });
       expect(plan.backfillRequirements).toEqual([
+        { node: "model:payments", kind: "required-column-added", field: "category", location },
         { node: "model:payments", kind: "required-column", field: "note", location },
         { node: "model:payments", kind: "grain-or-identity", location },
       ]);
@@ -735,6 +741,68 @@ describe("data change plan", () => {
       ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("retains the outgoing warehouse review when a model becomes an external reader", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = { ...fixture(), pipelines: [] };
+      const payment = fact();
+      const retained = postgresModel(
+        { ...payment, name: "retained" },
+        { connection: "primary", location },
+      );
+      const baseline = await review(
+        { ...config, models: [...config.models, retained] },
+        join(directory, "baseline"),
+      );
+      const external = externalModel(payment, {
+        connection: "primary",
+        schema: "public",
+        table: "payment_view",
+        location,
+      });
+      const desired = await review(
+        { ...config, models: [retained, external] },
+        join(directory, "desired"),
+      );
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      expect(
+        createDataChangePlan({
+          baseline,
+          desired,
+          connection: "primary",
+          baselineSnapshot: snapshot,
+          actualSnapshot: snapshot,
+        }).nativeOperations,
+      ).toEqual([
+        {
+          owner: "warehouse",
+          disposition: "manual",
+          changes: [{ node: "model:payments", kind: "physical-binding", location }],
+        },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects source definitions that would broaden the catalog scope", async () => {
+    const { manifest } = await compileDataConfig(fixture());
+    for (const owner of ["application", "external"] as const) {
+      const nodes = manifest.nodes.map((node) => {
+        if (node.kind !== "source") return node;
+        const definition = { ...node.definition, owner, table: "alternate" };
+        return {
+          ...node,
+          definition,
+          physicalHash: owner === "external" ? hash(definition) : node.physicalHash,
+        };
+      });
+      expect(() => managedPostgresObjects([{ ...manifest, nodes }], "primary")).toThrow(
+        expect.objectContaining({ reason: "invalid-plan-owner" }),
+      );
     }
   });
 
