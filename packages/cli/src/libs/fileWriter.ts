@@ -331,15 +331,7 @@ function backtrackEdits(
     }
   }
 
-  while (oldIndex > 0) {
-    oldIndex -= 1;
-    edits.push({ kind: "delete", oldIndex: oldStart + oldIndex, newIndex: newStart });
-  }
-  while (newIndex > 0) {
-    newIndex -= 1;
-    edits.push({ kind: "insert", oldIndex: oldStart, newIndex: newStart + newIndex });
-  }
-
+  // Any lines reached at distance zero are the common prefix of the segment.
   return edits.reverse();
 }
 

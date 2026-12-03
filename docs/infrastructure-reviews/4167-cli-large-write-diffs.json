@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "Preserve shared lines as context when the Node CLI previews or overwrites a large generated-file change. The correction applies to in-memory diff calculation.",
+      "files": {
+        "packages/cli/src/libs/fileWriter.ts": "afe7c7cc264e7a9744b47d9c94bb462d123d5da11bac64fe286a29e63f56497b"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The diff is computed by the developer CLI and requires no Kubernetes Host capabilities, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/libs/fileWriter.ts", "packages/cli/README.md"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The diff is computed outside Lambda invocations and does not use Lambda capabilities, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/libs/fileWriter.ts", "packages/cli/README.md"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The diff is computed outside Workers and Container Hosts and does not use Cloudflare bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/libs/fileWriter.ts", "packages/cli/README.md"]
+        }
+      }
+    }
+  ]
+}
