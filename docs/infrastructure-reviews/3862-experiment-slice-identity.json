@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "metrics-core",
+      "classification": "pure-contract",
+      "reason": "Distinguish typed attribute buckets and variant identifiers when grouping in-memory experiment observations.",
+      "files": {
+        "packages/metrics-core/src/libs/experiment/ExperimentReview.ts": "fcc7fee17a8494b552444665120fdcc1122ebc402a362187568c7cdea365c313"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/experiment/ExperimentReview.ts",
+            "packages/metrics-core/src/tests/ExperimentReview.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/experiment/ExperimentReview.ts",
+            "packages/metrics-core/src/tests/ExperimentReview.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/experiment/ExperimentReview.ts",
+            "packages/metrics-core/src/tests/ExperimentReview.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "admin-core",
+      "classification": "pure-contract",
+      "reason": "Carry the metrics slice key into each projected admin snapshot row.",
+      "files": {
+        "packages/admin-core/src/libs/ExperimentReviewConsole.ts": "85c72200047f91a6961326a3cbda4f794f88547c98d93d3c75233de0cefa6c33"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Slice grouping and projection run on in-memory data and require no host APIs, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "admin-react",
+      "classification": "protocol-render",
+      "reason": "Use the projected slice key to reconcile rows in the existing React console.",
+      "files": {
+        "packages/admin-react/src/libs/ExperimentReviewConsole.ts": "efe98a453c9e83d238106f742fa2ae61e8d0e614c2c6bdef3030637f32221898"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "React row reconciliation runs in the existing rendering path and requires no deployment profile, provider storage, or host lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "React row reconciliation runs in the existing rendering path and requires no deployment profile, provider storage, or host lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "React row reconciliation runs in the existing rendering path and requires no deployment profile, provider storage, or host lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ExperimentReviewConsole.ts",
+            "packages/admin-react/src/tests/ExperimentReviewConsole.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

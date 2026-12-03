@@ -372,6 +372,64 @@ describe("ExperimentReview", () => {
     expect(cell?.estimate).toBeCloseTo(0.3, 10);
   });
 
+  it("preserves slice groups with colliding delimiters and display labels", () => {
+    const dataset = makeDataset();
+    const review = summarizeExperiment({
+      ...dataset,
+      plan: {
+        ...dataset.plan,
+        variants: [
+          { id: "A", plannedShare: 0.5 },
+          { id: "A::x", plannedShare: 0.5 },
+        ],
+      },
+      assignments: [
+        { unitId: "delimited-value", variantId: "A", attributes: { tier: "x::y" } },
+        { unitId: "delimited-variant", variantId: "A::x", attributes: { tier: "y" } },
+        { unitId: "number", variantId: "A", attributes: { tier: 1 } },
+        { unitId: "another-number", variantId: "A", attributes: { tier: 1 } },
+        { unitId: "numeric-string", variantId: "A", attributes: { tier: "1" } },
+        { unitId: "boolean", variantId: "A", attributes: { tier: true } },
+        { unitId: "boolean-string", variantId: "A", attributes: { tier: "true" } },
+        { unitId: "missing", variantId: "A", attributes: {} },
+        { unitId: "null", variantId: "A", attributes: { tier: null } },
+        { unitId: "empty", variantId: "A", attributes: { tier: "" } },
+        { unitId: "literal-sentinel", variantId: "A", attributes: { tier: "__missing__" } },
+      ],
+      exposures: [],
+      outcomes: [
+        { unitId: "delimited-value", value: 1, complete: true },
+        { unitId: "number", value: 1, complete: true },
+        { unitId: "boolean", value: 1, complete: true },
+        { unitId: "literal-sentinel", value: 1, complete: true },
+      ],
+      sliceAttribute: "tier",
+    });
+
+    const cells = Object.values(review.slices?.cells ?? {});
+    expect(cells).toHaveLength(8);
+    expect(cells.reduce((total, cell) => total + cell.assigned, 0)).toBe(11);
+    expect(
+      cells.map(({ variantId, attributeValue, assigned, estimate }) => [
+        variantId,
+        attributeValue,
+        assigned,
+        estimate,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["A", "x::y", 1, 1],
+        ["A::x", "y", 1, 0],
+        ["A", "1", 2, 0.5],
+        ["A", "1", 1, 0],
+        ["A", "true", 1, 1],
+        ["A", "true", 1, 0],
+        ["A", "__missing__", 3, 0],
+        ["A", "__missing__", 1, 1],
+      ]),
+    );
+  });
+
   it("returns smd 0 with a distinguishing reason when the pooled SD is 0", () => {
     const result = standardizedMeanDifference([0.1, 0.1, 0.1], [0.1, 0.1]);
     expect(result.smd).toBe(0);

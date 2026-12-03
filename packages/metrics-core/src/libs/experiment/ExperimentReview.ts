@@ -601,10 +601,22 @@ function estimateOutcome(
   return outcomeKind === "mean" ? null : 0;
 }
 
-function serializeAttributeValue(value: string | number | boolean | null | undefined): string {
-  if (value === null || value === undefined) return MISSING_ATTRIBUTE_BUCKET;
-  const text = String(value);
-  return text === "" ? MISSING_ATTRIBUTE_BUCKET : text;
+function sliceCellKey(
+  variantId: string,
+  value: string | number | boolean | null,
+  label: string,
+): string {
+  const legacyKey = `${variantId}::${label}`;
+  const hasLegacyLabel =
+    value === null || (typeof value === "string" && value !== MISSING_ATTRIBUTE_BUCKET);
+  if (hasLegacyLabel && legacyKey.indexOf("::") === legacyKey.lastIndexOf("::")) {
+    return legacyKey;
+  }
+  // Escape colons so tuple keys cannot contain the legacy separator.
+  return JSON.stringify([variantId, value === null ? "missing" : typeof value, label]).replaceAll(
+    ":",
+    "\\u003a",
+  );
 }
 
 function toProviderResults(
@@ -761,14 +773,17 @@ export function summarizeExperiment(input: ExperimentReviewInput): ExperimentRev
     const cells: Record<string, ExperimentSliceCell> = {};
     for (const variant of plan.variants) {
       const assigned = input.assignments.filter((row) => row.variantId === variant.id);
-      const byValue = new Map<string, ExperimentAssignment[]>();
+      const byValue = new Map<string | number | boolean | null, ExperimentAssignment[]>();
       for (const row of assigned) {
-        const key = serializeAttributeValue(row.attributes[sliceAttribute]);
-        const members = byValue.get(key) ?? [];
+        const raw = Object.hasOwn(row.attributes, sliceAttribute)
+          ? row.attributes[sliceAttribute]
+          : undefined;
+        const value = raw === "" ? null : (raw ?? null);
+        const members = byValue.get(value) ?? [];
         members.push(row);
-        byValue.set(key, members);
+        byValue.set(value, members);
       }
-      for (const [valueKey, members] of byValue.entries()) {
+      for (const [value, members] of byValue) {
         let cellNumerator = 0;
         let cellDenominator = 0;
         for (const member of members) {
@@ -782,10 +797,11 @@ export function summarizeExperiment(input: ExperimentReviewInput): ExperimentRev
             cellDenominator += 1;
           }
         }
-        cells[`${variant.id}::${valueKey}`] = {
+        const label = value === null ? MISSING_ATTRIBUTE_BUCKET : String(value);
+        cells[sliceCellKey(variant.id, value, label)] = {
           variantId: variant.id,
           attribute: sliceAttribute,
-          attributeValue: valueKey,
+          attributeValue: label,
           assigned: members.length,
           n: members.length,
           estimate: estimateOutcome(cellNumerator, cellDenominator, plan.outcomeKind),

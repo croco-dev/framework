@@ -79,6 +79,7 @@ export type ExperimentReviewSrmView = {
 };
 
 export type ExperimentReviewSliceCellView = {
+  readonly key?: string;
   readonly variantId: string;
   readonly attribute: string;
   readonly attributeValue: string;
@@ -473,7 +474,7 @@ function summarizeIntoReadyState(
       : {
           slices: {
             attribute: review.slices.attribute,
-            cells: Object.values(review.slices.cells).map((cell) => ({ ...cell })),
+            cells: Object.entries(review.slices.cells).map(([key, cell]) => ({ key, ...cell })),
           },
         }),
     srm,
