@@ -8,6 +8,7 @@ import {
   describeZodSchema,
   getZodInnerSchema,
   getZodArrayElementSchema,
+  isZodType,
   assertContractGraphHasNoErrors,
   type ContractGraph,
   type ContractGraphConsumerRouteField,
@@ -1042,13 +1043,135 @@ function getOptionalObjectFieldSchema(
       : undefined;
   }
 
-  if (mode === "input" && (schemaName === "ZodNullable" || schemaName === "ZodReadonly")) {
-    return getOptionalObjectFieldSchema(getInnerSchema(schema), mode, true) !== undefined
-      ? schema
-      : undefined;
+  if (isObjectFieldPresenceWrapper(schemaName) && isZodType(schema)) {
+    const { optin, optout } = schema._zod;
+    if (mode === "input") {
+      return optin === "defaulted" || (optin === "optional" && !requireDefault)
+        ? schema
+        : undefined;
+    }
+
+    if (optout === "optional" && optin !== undefined) {
+      if (optin === "optional") return schema;
+      const output = getOutputForUndefined(schema);
+      // Zod can omit an absent optional key when its substitution fails or yields undefined.
+      return output.has("undefined") || output.has("rejected") ? schema : undefined;
+    }
   }
 
   return undefined;
+}
+
+function isObjectFieldPresenceWrapper(schemaName: string): boolean {
+  return schemaName === "ZodNullable" || schemaName === "ZodReadonly";
+}
+
+type UndefinedInputOutcome = "defined" | "undefined" | "rejected";
+
+function getOutputForUndefined(schema: unknown): Set<UndefinedInputOutcome> {
+  if (!isZodType(schema)) return new Set(["rejected"]);
+  const schemaName = getSchemaName(schema);
+  const { def, optin, traits } = schema._zod;
+  let output: Set<UndefinedInputOutcome>;
+
+  if (schemaName === "ZodDefault") {
+    output = new Set(["defined"]);
+    if (defaultTypeMayIncludeUndefined(getInnerSchema(schema))) output.add("undefined");
+  } else if (schemaName === "ZodOptional") {
+    const exact = traits.has("$ZodExactOptional");
+    output =
+      exact || optin === "defaulted"
+        ? getOutputForUndefined(getInnerSchema(schema))
+        : new Set(["undefined"]);
+    if (!exact && output.delete("rejected")) output.add("undefined");
+  } else if (isObjectFieldPresenceWrapper(schemaName)) {
+    output = getOutputForUndefined(getInnerSchema(schema));
+  } else if (schemaName === "ZodUnion") {
+    const options = getUnionOptions(schema);
+    output =
+      "inclusive" in def && def.inclusive === false
+        ? getExclusiveUnionOutputForUndefined(options)
+        : getOrderedUnionOutputForUndefined(options);
+  } else if (schemaName === "ZodAny" || schemaName === "ZodUnknown") {
+    output = new Set(["undefined"]);
+  } else {
+    const coercesUndefined =
+      (schemaName === "ZodString" || schemaName === "ZodBoolean") &&
+      "coerce" in def &&
+      def.coerce === true;
+    output = new Set([coercesUndefined ? "defined" : "rejected"]);
+  }
+
+  for (const check of def.checks ?? []) {
+    const checkDefinition = check._zod.def;
+    const kind = checkDefinition.check;
+    // A when predicate receives the mutable payload, including errors from an earlier parser.
+    if (checkDefinition.when) return new Set(["defined", "undefined", "rejected"]);
+    if (kind === "meta" || kind === "describe") continue;
+    if (!output.has("defined") && !output.has("undefined")) continue;
+
+    const canChangeValue =
+      kind === "overwrite" || (kind === "custom" && !("type" in checkDefinition));
+    if (canChangeValue) {
+      output.add("defined");
+      output.add("undefined");
+    }
+    if (kind !== "overwrite") output.add("rejected");
+  }
+  return output;
+}
+
+function getOrderedUnionOutputForUndefined(
+  options: readonly unknown[],
+): Set<UndefinedInputOutcome> {
+  const output = new Set<UndefinedInputOutcome>();
+  for (const option of options) {
+    const branch = getOutputForUndefined(option);
+    addSuccessfulOutcomes(output, branch);
+    if (!branch.has("rejected")) return output;
+  }
+  output.add("rejected");
+  return output;
+}
+
+function getExclusiveUnionOutputForUndefined(
+  options: readonly unknown[],
+): Set<UndefinedInputOutcome> {
+  const possibleMatches = options
+    .map(getOutputForUndefined)
+    .filter((branch) => branch.has("defined") || branch.has("undefined"));
+  const guaranteedMatches = possibleMatches.filter((branch) => !branch.has("rejected"));
+  const output = new Set<UndefinedInputOutcome>();
+  if (guaranteedMatches.length <= 1) {
+    const singleMatches = guaranteedMatches.length === 1 ? guaranteedMatches : possibleMatches;
+    for (const branch of singleMatches) addSuccessfulOutcomes(output, branch);
+  }
+  if (guaranteedMatches.length === 0 || possibleMatches.length > 1) output.add("rejected");
+  return output;
+}
+
+function addSuccessfulOutcomes(
+  output: Set<UndefinedInputOutcome>,
+  branch: ReadonlySet<UndefinedInputOutcome>,
+): void {
+  if (branch.has("defined")) output.add("defined");
+  if (branch.has("undefined")) output.add("undefined");
+}
+
+function defaultTypeMayIncludeUndefined(schema: unknown): boolean {
+  const schemaName = getSchemaName(schema);
+  if (schemaName === "ZodAny" || schemaName === "ZodUnknown") return true;
+  if (schemaName === "ZodUnion" || schemaName === "ZodDiscriminatedUnion") {
+    return getUnionOptions(schema).some(defaultTypeMayIncludeUndefined);
+  }
+  if (
+    schemaName === "ZodOptional" ||
+    schemaName === "ZodDefault" ||
+    isObjectFieldPresenceWrapper(schemaName)
+  ) {
+    return defaultTypeMayIncludeUndefined(getInnerSchema(schema));
+  }
+  return false;
 }
 
 function getObjectShape(schema: unknown): Record<string, unknown> {
