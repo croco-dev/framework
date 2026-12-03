@@ -30,6 +30,7 @@ type ChangeKind =
   | "physical-binding"
   | "partition-or-storage"
   | "partition-policy-unverified"
+  | "source-coverage"
   | "semantics";
 
 type DeclarationChange = {
@@ -117,6 +118,7 @@ const NO_VERSION_CHANGE = new Set<ChangeKind>([
   "documentation",
   "physical-binding",
   "opaque-transform",
+  "source-coverage",
 ]);
 
 function different(a: unknown, b: unknown): boolean {
@@ -227,10 +229,13 @@ function observedColumnMatches(
     Object.hasOwn(attributes, JSON.stringify(["columns", column.name])) &&
     typeMatches &&
     attributes[JSON.stringify(["column-nullable", column.name])] === hash(column.nullable) &&
-    (column.enumType !== undefined ||
-      !/^(?:small|big)?serial$/i.test(column.sqlType) ||
+    (!usesSerialDefault(column) ||
       attributes[JSON.stringify(["column-serial", column.name])] === hash(true))
   );
+}
+
+function usesSerialDefault(column: Pick<SourceColumn, "sqlType" | "enumType">): boolean {
+  return column.enumType === undefined && /^(?:small|big)?serial$/i.test(column.sqlType);
 }
 
 function compareSources(before: DataNode, after: DataNode, add: AddChange): void {
@@ -308,6 +313,7 @@ function compareDeclarations(
         partitionSelection: oldPartition,
         partitionPolicyHash: oldPolicy,
         processorDependenciesHash: oldProcessorDependencies,
+        sourceCoverageHash: oldCoverage,
         ...oldDefinition
       } = previous.definition;
       const {
@@ -316,6 +322,7 @@ function compareDeclarations(
         partitionSelection: newPartition,
         partitionPolicyHash: newPolicy,
         processorDependenciesHash: newProcessorDependencies,
+        sourceCoverageHash: newCoverage,
         ...newDefinition
       } = next.definition;
       const hasProcessorEvidence =
@@ -333,6 +340,12 @@ function compareDeclarations(
       else if (!hasProcessorEvidence && different(oldTransform, newTransform))
         add("opaque-transform");
       if (oldPolicy === undefined || newPolicy === undefined) add("partition-policy-unverified");
+      if (
+        oldCoverage === undefined ||
+        newCoverage === undefined ||
+        different(oldCoverage, newCoverage)
+      )
+        add("source-coverage");
       if (
         different(oldPartition, newPartition) ||
         (oldPolicy !== undefined && newPolicy !== undefined && different(oldPolicy, newPolicy))
@@ -563,9 +576,19 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         }
         const column = sourceColumn(node, field);
         if (!column) return false;
+        const old = sourceColumn(previousById.get(id), field);
+        if (
+          old &&
+          usesSerialDefault(old) &&
+          !usesSerialDefault(column) &&
+          reviewed.attributes[JSON.stringify(["column-serial", column.name])] !== hash(false)
+        )
+          return false;
         const key = JSON.stringify(["columns", column.name]);
         const restored =
-          previous?.state === "present" && observedColumnMatches(previous.attributes, column);
+          kind !== "physical-binding" &&
+          previous?.state === "present" &&
+          observedColumnMatches(previous.attributes, column);
         return (
           observedColumnMatches(reviewed.attributes, column) &&
           (restored || previous?.attributes[key] !== reviewed.attributes[key])
@@ -603,8 +626,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       !backfillNodes.has(node) &&
       previous?.owner === "warehouse" &&
       next?.owner === "warehouse" &&
-      previous.connection === connection &&
-      (different(previous.schema, next.schema) || different(previous.table, next.table))
+      (different(previous.connection, next.connection) ||
+        different(previous.schema, next.schema) ||
+        different(previous.table, next.table))
     );
   });
   const backfillRequirements = [...semanticBackfills, ...warehouseRebindings];
@@ -708,6 +732,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       : []),
     ...(changes.some(({ kind }) => kind === "partition-policy-unverified")
       ? ["review-partition-policy-evidence"]
+      : []),
+    ...(changes.some(({ kind }) => kind === "source-coverage")
+      ? ["review-source-coverage-evidence"]
       : []),
     ...(backfillRequirements.length || destructiveChanges.length
       ? ["expand", "backfill", "validate", "cutover"]

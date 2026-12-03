@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { Socket } from "node:net";
 import { hash } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
@@ -107,7 +108,8 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
       SELECT coalesce(jsonb_object_agg(a.attname, jsonb_build_array(
         format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
         pg_get_expr(d.adbin, d.adrelid), collation_namespace.nspname, coll.collname,
-        CASE WHEN typ.typtype = 'e' THEN jsonb_build_array(type_namespace.nspname, typ.typname) END,
+        CASE WHEN typ.typtype = 'e' THEN jsonb_build_array(type_namespace.nspname, typ.typname,
+          (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = typ.oid)) END,
         coalesce(owned_sequence.name IS NOT NULL AND pg_get_expr(d.adbin, d.adrelid) =
           format('nextval(%L::regclass)', owned_sequence.name::regclass::text), false)
       )), '{}')
@@ -239,9 +241,12 @@ function attributeHashes(definition: CatalogObject["definition"]): Record<string
           entries.push([JSON.stringify(["column-type", name]), postgresColumnTypeHash(entry[0])]);
           entries.push([JSON.stringify(["column-nullable", name]), hash(!entry[1])]);
           if (Array.isArray(entry[7]))
-            entries.push([JSON.stringify(["column-enum", name]), hash(entry[7])]);
-          if (entry[8] === true)
-            entries.push([JSON.stringify(["column-serial", name]), hash(true)]);
+            entries.push([
+              JSON.stringify(["column-enum", name]),
+              hash([entry[7][0], entry[7][1], hash(entry[7][2])]),
+            ]);
+          if (typeof entry[8] === "boolean")
+            entries.push([JSON.stringify(["column-serial", name]), hash(entry[8])]);
         }
       }
     } else {
@@ -286,6 +291,10 @@ export async function inspectPostgresDataSchema(
     params.delete("query_timeout");
     params.delete("options");
     params.delete("stream");
+    for (const name of ["sslkey", "sslcert", "sslrootcert"]) {
+      const path = params.getAll(name).at(-1);
+      if (path) requirePlanInput((await stat(path)).isFile(), "inspection-connection-failed");
+    }
     const { default: pg } = await import("pg");
     client = new pg.Client({
       connectionString: url.href,

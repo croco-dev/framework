@@ -831,6 +831,55 @@ describe("data change plan", () => {
     }
   });
 
+  it("requires a data move when an unchanged warehouse fact changes databases", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const { pipelines: _pipelines, ...original } = fixture();
+      const config = {
+        ...original,
+        pipelines: [],
+        connections: [...original.connections, connectionRef("archive", { env: "ARCHIVE_DB_URL" })],
+      };
+      const baseline = await review(config, join(directory, "baseline"));
+      const desired = await review(
+        { ...config, models: config.models.map((model) => ({ ...model, connection: "archive" })) },
+        join(directory, "desired"),
+      );
+      const owned = managedPostgresObjects([baseline.manifest, desired.manifest], "archive");
+      const snapshot = {
+        formatVersion: 1 as const,
+        connection: "archive",
+        scopeHash: hash(owned),
+        objects: owned.map(({ schema, table }) => ({
+          schema,
+          table,
+          state: "missing" as const,
+          attributes: {},
+        })),
+      };
+      const plan = createDataChangePlan({
+        baseline,
+        desired,
+        connection: "archive",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      });
+      expect(plan.backfillRequirements).toContainEqual({
+        node: "model:payments",
+        kind: "physical-binding",
+        location,
+      });
+      expect(plan.nativeOperations).toContainEqual({
+        owner: "warehouse",
+        disposition: "manual",
+        changes: plan.backfillRequirements,
+      });
+      expect(plan.validationSteps).toContain("cutover");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("retains application SQL until the observed catalog proves the declared column change", async () => {
     const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
     try {
@@ -1327,6 +1376,28 @@ describe("data change plan", () => {
       expect(createDataChangePlan(input).changes).toEqual([
         { node: "pipeline:load_payments", kind: "projection", location },
       ]);
+      const declared = revision(1, []);
+      const partial = await review(
+        {
+          ...declared,
+          pipelines: declared.pipelines.map((entry) => ({
+            ...entry,
+            definition: {
+              ...entry.definition,
+              source: {
+                ...entry.definition.source,
+                coverage: { ...entry.definition.source.coverage, state: "partial" as const },
+              },
+            },
+          })),
+        },
+        join(directory, "partial"),
+      );
+      const coverage = createDataChangePlan({ ...input, desired: partial });
+      expect(coverage.changes).toEqual([
+        { node: "pipeline:load_payments", kind: "source-coverage", location },
+      ]);
+      expect(coverage.validationSteps).toContain("review-source-coverage-evidence");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

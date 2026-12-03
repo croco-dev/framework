@@ -62,7 +62,9 @@ Keep the previous reviewed artifact directory and generate the desired artifacts
 
 Planning from a legacy manifest without a partition policy fingerprint requires a pipeline version increase and explicit policy review. The plan records that the baseline policy could not be verified. If the reviewed baseline source is available, regenerate and review those same declarations with the current compiler to establish the baseline fingerprint before comparing revisions.
 
-Use the same two artifact directories and logical connection ID for every schema snapshot in a plan. The inspected scope is the union of their declared relations. Capture the baseline from a database with the reviewed baseline schema, then capture the actual target. Use a PostgreSQL login with read-only credentials and schema usage. Select the connection URL with an explicit environment variable name. The URL names the host or Unix socket, database, and user. The port defaults to 5432. Without a password in the URL, the PostgreSQL driver can use its configured authentication for that identity. The manifest supplies the logical ID and relation scope.
+Changed or unavailable source coverage evidence requires review because it affects whether the pipeline can publish. Coverage describes the input snapshot and can change without a pipeline version increase.
+
+Use the same two artifact directories and logical connection ID for every schema snapshot in a plan. The inspected scope is the union of their declared relations. Capture the baseline from a database with the reviewed baseline schema, then capture the actual target. Use a PostgreSQL login with read-only credentials and schema usage. Select the connection URL with an explicit environment variable name. The URL names the host or Unix socket, database, and user. The port defaults to 5432. Without a password in the URL, the PostgreSQL driver can use its configured authentication for that identity. TLS credentials must refer to regular files supplied by the operator. The manifest supplies the logical ID and relation scope.
 
 ```sh
 CROCO_DB_URL="$READONLY_BASELINE_URL" croco data inspect \

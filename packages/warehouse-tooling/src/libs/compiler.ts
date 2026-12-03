@@ -153,7 +153,7 @@ export async function compileDataConfig(
           );
           const enumType =
             is(column, PgEnumColumn) || is(column, PgEnumObjectColumn)
-              ? [column.enum.schema ?? "public", column.enum.enumName]
+              ? [column.enum.schema ?? "public", column.enum.enumName, hash(column.enum.enumValues)]
               : undefined;
           return [
             field,
@@ -470,6 +470,7 @@ export async function compileDataConfig(
           pipeline.source.partitions.map(({ id, replayability }) => [id, replayability]),
         ),
         processorDependenciesHash: hash(processorDependencies),
+        sourceCoverageHash: hash(pipeline.source.coverage),
       };
       add({
         id: `pipeline:${pipeline.id}`,

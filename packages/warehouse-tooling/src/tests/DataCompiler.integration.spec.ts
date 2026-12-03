@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { char, numeric, pgSchema, serial, text } from "drizzle-orm/pg-core";
+import { char, integer, numeric, pgSchema, serial, text } from "drizzle-orm/pg-core";
 
 import { postgresResource } from "@croco/testing-resources";
 import { c, compileFact, defineFact, validateRow } from "@croco/warehouse-core";
@@ -248,14 +248,22 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         currency: char("currency", { length: 3 }),
         status: paymentStatus("status"),
       });
+      const plain = schema.table("payments", {
+        label: text("label"),
+        id: integer("id").notNull(),
+        amount: numeric("amount", { precision: 8 }),
+        currency: char("currency", { length: 3 }),
+        status: paymentStatus("status"),
+      });
       const config = (
         version: number,
         columns: Readonly<Record<string, "label" | "id" | "amount" | "currency" | "status">>,
+        source: typeof table | typeof plain = table,
       ) =>
         compileDataConfig({
           connections: [{ id: "warehouse", env: "DATABASE_URL" }],
           sources: [
-            oltpSourceRef("payments", table, {
+            oltpSourceRef("payments", source, {
               connection: "warehouse",
               version,
               columns,
@@ -266,13 +274,14 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
           pipelines: [],
         });
       const first = await config(1, { label: "label" });
-      const next = await config(2, {
+      const fields = {
         label: "label",
         id: "id",
         amount: "amount",
         currency: "currency",
         status: "status",
-      });
+      } as const;
+      const next = await config(2, fields);
       const capture = () =>
         inspectPostgresDataSchema(
           [first.manifest, next.manifest],
@@ -299,6 +308,22 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(matched.schemaState).toBe("matches-reviewed-target");
       expect(matched.nativeOperations).toEqual([]);
       await connection.pool.query(
+        "ALTER TYPE shape_proof.payment_status RENAME VALUE 'paid' TO 'settled'",
+      );
+      const enumChanged = await capture();
+      const wrongLabels = createDataChangePlan({
+        ...input,
+        actualSnapshot: enumChanged,
+        desiredSnapshot: enumChanged,
+      });
+      expect(wrongLabels.schemaState).toBe("drift");
+      expect(wrongLabels.nativeOperations).toEqual([
+        { owner: "application", disposition: "manual" },
+      ]);
+      await connection.pool.query(
+        "ALTER TYPE shape_proof.payment_status RENAME VALUE 'settled' TO 'paid'",
+      );
+      await connection.pool.query(
         "ALTER TABLE shape_proof.payments ALTER COLUMN amount TYPE numeric(8,2)",
       );
       const changed = await capture();
@@ -323,6 +348,31 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(unprovedSerial.nativeOperations).toEqual([
         { owner: "application", disposition: "manual" },
       ]);
+      const replacement = await config(3, fields, plain);
+      const keepMigration = {
+        ...input,
+        baseline: input.desired,
+        desired: { manifest: replacement.manifest, descriptors: new Map() },
+        applicationMigration: {
+          artifact: "drizzle/remove-default.sql",
+          sql: "ALTER TABLE shape_proof.payments ALTER COLUMN id DROP DEFAULT;",
+          drizzleKitVersion: "0.31.0",
+        },
+      };
+      expect(createDataChangePlan(keepMigration).nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "external-migration",
+          artifact: "application/drizzle/remove-default.sql",
+        },
+      ]);
+      const confirmed = createDataChangePlan({
+        ...keepMigration,
+        actualSnapshot: withoutDefault,
+        desiredSnapshot: withoutDefault,
+      });
+      expect(confirmed.schemaState).toBe("matches-reviewed-target");
+      expect(confirmed.nativeOperations).toEqual([]);
     }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {
