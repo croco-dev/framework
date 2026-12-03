@@ -671,6 +671,7 @@ describe("data change plan", () => {
         gross: text("gross").notNull(),
         net: text("net").notNull(),
         at: timestamp("occurred_at", { withTimezone: true }).notNull(),
+        memo: text("memo").generatedAlwaysAs(sql`'note'`),
       });
       const revision = (field: "gross" | "net", version: number): DataConfig => ({
         ...config,
@@ -705,6 +706,11 @@ describe("data change plan", () => {
                   '["column-nullable","net"]': hash(false),
                   '["column-without-default","net"]': hash(true),
                   '["columns","occurred_at"]': hash("at"),
+                  '["column-type","occurred_at"]': postgresColumnTypeHash(
+                    "timestamp with time zone",
+                  ),
+                  '["column-nullable","occurred_at"]': hash(false),
+                  '["column-without-default","occurred_at"]': hash(true),
                 },
               }
             : object,
@@ -731,6 +737,25 @@ describe("data change plan", () => {
         },
       ]);
       expect(plan.nativeOperations).toEqual([]);
+      const remappedTarget = {
+        ...snapshot,
+        objects: snapshot.objects.map((object) => {
+          if (object.state !== "present") return object;
+          const { '["columns","gross"]': _retired, ...attributes } = object.attributes;
+          return { ...object, attributes };
+        }),
+      };
+      const remapWithoutOldColumn = createDataChangePlan({
+        ...input,
+        actualSnapshot: remappedTarget,
+        desiredSnapshot: remappedTarget,
+      });
+      expect(remapWithoutOldColumn.drift).toContainEqual(
+        expect.objectContaining({ table: "payments", attributes: ['["columns","gross"]'] }),
+      );
+      expect(remapWithoutOldColumn.nativeOperations).toEqual([
+        { owner: "application", disposition: "manual", changes: plan.changes },
+      ]);
       const pendingSnapshot = {
         ...snapshot,
         objects: snapshot.objects.map((object) => {
@@ -761,6 +786,57 @@ describe("data change plan", () => {
         },
         { owner: "application", disposition: "manual", changes: plan.changes },
       ]);
+      const combinedDesired = await review(
+        {
+          ...config,
+          sources: [
+            oltpSourceRef("payments", payments, {
+              version: 2,
+              connection: "primary",
+              columns: { id: "net", at: "at", memo: "memo" },
+              location: { ...location, file: "src/orders.ts" },
+            }),
+          ],
+        },
+        join(directory, "combined"),
+      );
+      const combinedSnapshot = {
+        ...pendingSnapshot,
+        scopeHash: emptyScope(baseline.manifest, combinedDesired.manifest).scopeHash,
+      };
+      const combinedInput = {
+        ...input,
+        desired: combinedDesired,
+        baselineSnapshot: combinedSnapshot,
+        actualSnapshot: combinedSnapshot,
+      };
+      expect(createDataChangePlan(combinedInput).nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "manual",
+          changes: [
+            expect.objectContaining({ kind: "source-mapping", field: "id" }),
+            expect.objectContaining({ kind: "nullable-column-added", field: "memo" }),
+            expect.objectContaining({ kind: "source-default-unverified", field: "memo" }),
+          ],
+        },
+      ]);
+      const combinedWithSql = createDataChangePlan({
+        ...combinedInput,
+        applicationMigration: {
+          artifact: "add-net-and-memo.sql",
+          drizzleKitVersion: "0.31.0",
+          sql: "ALTER TABLE payments ADD COLUMN net text NOT NULL, ADD COLUMN memo text GENERATED ALWAYS AS ('note') STORED;",
+        },
+      });
+      expect(combinedWithSql.nativeOperations).toContainEqual({
+        owner: "application",
+        disposition: "manual",
+        changes: [
+          expect.objectContaining({ kind: "source-mapping", field: "id" }),
+          expect.objectContaining({ kind: "source-default-unverified", field: "memo" }),
+        ],
+      });
       expect(plan.impactEdges).toContainEqual({
         from: "source:payments",
         to: "pipeline:load_payments",
@@ -1165,6 +1241,19 @@ describe("data change plan", () => {
       });
       expect(removalWithoutSql.schemaState).toBe("matches-reviewed-target");
       expect(removalWithoutSql.nativeOperations).toEqual(removedColumn.nativeOperations.slice(1));
+      const unknownTarget = createDataChangePlan({
+        ...removal,
+        desiredSnapshot: {
+          ...removalTarget,
+          objects: removalTarget.objects.map((object) => ({
+            ...object,
+            state: "unknown",
+            attributes: {},
+          })),
+        },
+      });
+      expect(unknownTarget.schemaState).toBe("unknown");
+      expect(unknownTarget.nativeOperations).toEqual(removedColumn.nativeOperations);
       const retainedColumn = createDataChangePlan({
         ...removal,
         actualSnapshot: confirmed,
@@ -1683,10 +1772,15 @@ describe("data change plan", () => {
   it("assigns connection moves to both owners and keeps representation changes semantic", async () => {
     const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
     try {
-      const sources = (mode: "number" | "bigint", connection: string, version: number) => [
+      const sources = (
+        mode: "number" | "bigint",
+        connection: string,
+        version: number,
+        tableName = "payments",
+      ) => [
         oltpSourceRef(
           "payments",
-          pgTable("payments", {
+          pgTable(tableName, {
             amount:
               mode === "number"
                 ? bigint("amount", { mode: "number" })
@@ -1754,6 +1848,42 @@ describe("data change plan", () => {
       expect(createDataChangePlan(input(moved, "archive")).nativeOperations).toEqual([
         { owner: "application", disposition: "manual" },
       ]);
+      const replaced = await review(
+        { ...config, sources: sources("number", "primary", 2, "payments_v2") },
+        join(directory, "replaced"),
+      );
+      const scope = emptyScope(baseline.manifest, replaced.manifest);
+      const relation = (table: string) => ({
+        ...scope,
+        objects: scope.objects.map((object) =>
+          object.table === table
+            ? {
+                ...object,
+                state: "present" as const,
+                attributes: {
+                  '["kind"]': hash("r"),
+                  '["owner"]': hash("application"),
+                  '["partitioning"]': hash(null),
+                  '["view"]': hash(null),
+                  '["columns","amount"]': hash("amount"),
+                  '["column-type","amount"]': postgresColumnTypeHash("bigint"),
+                  '["column-nullable","amount"]': hash(true),
+                  '["column-without-default","amount"]': hash(true),
+                },
+              }
+            : object,
+        ),
+      });
+      const replacement = createDataChangePlan({
+        baseline,
+        desired: replaced,
+        connection: "primary",
+        baselineSnapshot: relation("payments"),
+        actualSnapshot: relation("payments_v2"),
+        desiredSnapshot: relation("payments_v2"),
+      });
+      expect(replacement.schemaState).toBe("matches-reviewed-target");
+      expect(replacement.nativeOperations).toEqual(origin.nativeOperations);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

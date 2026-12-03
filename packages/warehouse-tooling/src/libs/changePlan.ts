@@ -332,21 +332,21 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     },
     add,
   );
-  if (!sameRelation) return;
-  const beforeByName = new Map(Object.values(beforeColumns).map((column) => [column.name, column]));
+  const beforeByName = new Map(
+    (sameRelation ? Object.values(beforeColumns) : []).map((column) => [column.name, column]),
+  );
   const compared = new Set<string>();
   for (const field of Object.keys(afterColumns).sort()) {
     const column = afterColumns[field];
     if (!column || compared.has(column.name)) continue;
     compared.add(column.name);
     const previous = beforeByName.get(column.name);
-    if (!previous) continue;
     if (
-      opaqueSourceDefault(previous) ||
       opaqueSourceDefault(column) ||
-      defaultEvidenceMissing(previous, column)
+      (previous && (opaqueSourceDefault(previous) || defaultEvidenceMissing(previous, column)))
     )
       add("source-default-unverified", field);
+    if (!previous) continue;
     if (enumEvidenceMissing(previous, column)) add("source-type-unverified", field);
     if (differentSourceStorage(previous, column)) add("physical-binding", field);
   }
@@ -619,14 +619,24 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       .flatMap((node) =>
         Object.values(sourceColumns(node)).filter((column) => column.name === name),
       );
-  const retiredBindings = changes.filter(
-    ({ node, kind, field }) =>
-      kind === "physical-binding" &&
-      field === undefined &&
-      previousById.get(node)?.definition.connection === connection &&
-      (byId.get(node)?.definition.connection !== connection ||
-        byId.get(node)?.definition.owner !== previousById.get(node)?.definition.owner),
-  );
+  const retiredBindings = changes.filter(({ node, kind, field }) => {
+    if (kind !== "physical-binding" || field !== undefined) return false;
+    const previous = previousById.get(node);
+    const next = byId.get(node);
+    if (previous?.definition.connection !== connection) return false;
+    if (
+      next?.definition.connection !== connection ||
+      next.definition.owner !== previous.definition.owner
+    )
+      return true;
+    const retained = relationFor(target ?? actual, previous);
+    return (
+      previous.kind === "source" &&
+      (previous.definition.schema !== next.definition.schema ||
+        previous.definition.table !== next.definition.table) &&
+      (retained?.state !== "present" || !isApplicationTable(retained.attributes))
+    );
+  });
   const bindingChanges = changes.filter(({ node: id, kind, field }) => {
     const node = byId.get(id);
     if (node?.definition.connection !== connection) return false;
@@ -911,10 +921,22 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       kind === "source-default-unverified"
     )
       return true;
-    if (kind === "column-removed")
-      return (
-        applicationBindings.includes(change) || (!target && unretainedSourceColumn(node, field))
-      );
+    if (kind === "column-removed" || kind === "source-mapping") {
+      const removal = unretainedSourceColumn(node, field);
+      const evidence =
+        target ??
+        (kind === "source-mapping" && !applicationBindings.includes(change) ? actual : undefined);
+      if (removal) {
+        const observed = evidence && relationFor(evidence, removal.previous);
+        if (
+          observed?.state !== "present" ||
+          !isApplicationTable(observed.attributes) ||
+          !Object.hasOwn(observed.attributes, JSON.stringify(["columns", removal.column.name]))
+        )
+          return true;
+      }
+      if (kind === "column-removed") return false;
+    }
     const column = sourceColumn(source, field);
     return (
       column &&
@@ -924,13 +946,19 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       !baselineColumns(source, column.name).length
     );
   });
+  const unresolvedApplicationBindings =
+    !applicationMigration && !applicationTargetMatches ? applicationBindings : [];
   if (manualApplicationChanges.length)
     nativeOperations.push({
       owner: "application",
       disposition: "manual",
-      changes: manualApplicationChanges,
+      changes: changes.filter(
+        (change) =>
+          manualApplicationChanges.includes(change) ||
+          unresolvedApplicationBindings.includes(change),
+      ),
     });
-  else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
+  else if (unresolvedApplicationBindings.length)
     nativeOperations.push({ owner: "application", disposition: "manual" });
   if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
     const transitions = backfillRequirements.filter(({ node }) => {
