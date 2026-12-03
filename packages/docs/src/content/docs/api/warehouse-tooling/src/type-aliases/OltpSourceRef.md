@@ -36,3 +36,9 @@ title: "OltpSourceRef"
 ### table
 
 > `readonly` **table**: `PgTable`
+
+---
+
+### version?
+
+> `readonly` `optional` **version?**: `number`

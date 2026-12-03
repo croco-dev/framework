@@ -51,6 +51,12 @@ title: "DataNode"
 
 ---
 
+### processorHash?
+
+> `readonly` `optional` **processorHash?**: `string` \| `null`
+
+---
+
 ### semanticHash
 
 > `readonly` **semanticHash**: `string`

@@ -22,6 +22,10 @@
     "./offline": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./planning": {
+      "types": "./dist/planning.d.ts",
+      "import": "./dist/planning.js"
     }
   },
   "publishConfig": {
@@ -35,6 +39,10 @@
       "./offline": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./planning": {
+        "types": "./dist/planning.d.ts",
+        "import": "./dist/planning.js"
       }
     },
     "access": "public"
@@ -55,13 +63,14 @@
     "@croco/problems-core": "workspace:*",
     "@croco/warehouse-core": "workspace:*",
     "@croco/warehouse-postgres": "workspace:*",
-    "drizzle-orm": "catalog:"
+    "drizzle-orm": "catalog:",
+    "pg": "8.22.0",
+    "pg-connection-string": "2.14.0"
   },
   "devDependencies": {
     "@croco/testing-resources": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/pg": "8.20.0",
-    "pg": "8.22.0",
     "tsup": "8.5.1",
     "vitest": "4.1.8"
   }

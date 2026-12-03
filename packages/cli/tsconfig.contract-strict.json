@@ -6,6 +6,7 @@
     "rootDir": "../..",
     "paths": {
       "@croco/metrics-core/runtime": ["../../packages/metrics-core/src/runtime.ts"],
+      "@croco/warehouse-tooling/planning": ["../../packages/warehouse-tooling/src/planning.ts"],
       "@croco/*": ["../../packages/*/src/index.ts"]
     }
   },

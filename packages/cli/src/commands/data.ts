@@ -6,6 +6,7 @@ import { defineCommand } from "citty";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import { DataGenerationProblem, generateDataArtifacts } from "@croco/warehouse-tooling";
 import type { CompiledDataConfig } from "@croco/warehouse-tooling";
+import { createDataPlanAction } from "./dataPlan.js";
 import { getCrocoCommandRuntime } from "../libs/cliRuntime.js";
 
 const DATA_COMMAND_INVALID_ARGUMENTS = "DATA_COMMAND_INVALID_ARGUMENTS";
@@ -293,9 +294,14 @@ function createDataAction(action: "validate" | "generate") {
 }
 
 export const data = defineCommand({
-  meta: { name: "data", description: "Validate and generate offline data artifacts" },
+  meta: { name: "data", description: "Validate, generate, plan, and inspect data artifacts" },
   setup({ rawArgs }) {
     if (rawArgs[0]?.startsWith("-")) throw invalidDataArgumentsProblem();
   },
-  subCommands: { validate: createDataAction("validate"), generate: createDataAction("generate") },
+  subCommands: {
+    validate: createDataAction("validate"),
+    generate: createDataAction("generate"),
+    plan: createDataPlanAction("plan"),
+    inspect: createDataPlanAction("inspect"),
+  },
 });

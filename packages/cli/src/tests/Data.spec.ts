@@ -8,10 +8,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { join, sep } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateDataArtifacts } from "@croco/warehouse-tooling/offline";
 import { runCroco } from "../commands/root.js";
 
@@ -290,6 +290,161 @@ describe("data CLI", () => {
         .stderr,
     ).toEqual(["DATA_CONFIG_TIMEOUT"]);
   }, 15_000);
+  it("plans against saved snapshots and rejects a stale reviewed plan via the root CLI", async () => {
+    const cwd = fixture(
+      `export default ${JSON.stringify({
+        connections: [{ id: "primary", env: "CROCO_DATA_TEST_READ_ONLY" }],
+        sources: [],
+        models: [
+          {
+            backend: "external",
+            schema: "public",
+            table: "payments",
+            connection: "primary",
+            location: { file: "data.config.ts", line: 1, column: 1 },
+            fact: {
+              name: "payments",
+              version: 1,
+              kind: "transaction",
+              scope: "tenant",
+              grain: { description: "One payment", key: ["id"] },
+              columns: { id: { type: "id" }, at: { type: "instant", precision: "millisecond" } },
+              time: { event: "at" },
+              write: { mode: "append", duplicate: "ignore-identical", conflict: "reject" },
+            },
+          },
+        ],
+        pipelines: [],
+      })}`,
+    );
+    const generated = await invoke(cwd, "generate", [
+      "--output",
+      "reviewed",
+      "--migration-id",
+      "baseline",
+    ]);
+    expect(generated.exitCode).toBe(0);
+    const scopeHash = createHash("sha256")
+      .update(
+        JSON.stringify([{ columns: null, owner: "external", schema: "public", table: "payments" }]),
+      )
+      .digest("hex");
+    const snapshot = {
+      formatVersion: 1,
+      connection: "primary",
+      scopeHash,
+      objects: [{ schema: "public", table: "payments", state: "missing", attributes: {} }],
+    };
+    writeFileSync(join(cwd, "snapshot.json"), JSON.stringify(snapshot));
+    const options = ["--baseline", "reviewed", "--desired", "reviewed", "--connection", "primary"];
+    async function plan(extra: string[]) {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const result = await runCroco(
+        [
+          "data",
+          "plan",
+          ...options,
+          "--baseline-snapshot",
+          "snapshot.json",
+          "--actual-snapshot",
+          "snapshot.json",
+          ...extra,
+        ],
+        {
+          cwd,
+          stdout: (text) => stdout.push(text),
+          stderr: (text) => stderr.push(text),
+        },
+      );
+      return { ...result, stdout, stderr };
+    }
+    const result = await plan([]);
+    expect(result.exitCode).toBe(0);
+    const report = JSON.parse(result.stdout[0]);
+    expect(report).toMatchObject({
+      schemaState: "matches-baseline",
+      compatibility: "compatible",
+      nativeOperations: [],
+    });
+    expect((await plan(["--format", "markdown"])).stdout[0]).toContain("# Data change plan");
+    writeFileSync(
+      join(cwd, "saved.json"),
+      JSON.stringify({ ...report, compatibility: "breaking" }),
+    );
+    writeFileSync(
+      join(cwd, "name-only.json"),
+      JSON.stringify({
+        ...snapshot,
+        objects: [{ ...snapshot.objects[0], state: "present" }],
+      }),
+    );
+    const incomplete = await plan(["--desired-snapshot", "name-only.json"]);
+    expect(incomplete.exitCode).toBe(1);
+    expect(JSON.parse(incomplete.stderr[0])).toEqual({
+      code: "DATA_PLANNING_FAILED",
+      reason: "invalid-schema-snapshot",
+    });
+    const separatedNegative = await plan(["--desired-snapshot", "-candidate.json"]);
+    expect(separatedNegative.exitCode).toBe(1);
+    expect(JSON.parse(separatedNegative.stderr[0]).reason).toBe("invalid-plan-arguments");
+    writeFileSync(join(cwd, "-candidate.json"), "null");
+    const nullSnapshot = await plan(["--desired-snapshot=-candidate.json"]);
+    expect(nullSnapshot.exitCode).toBe(1);
+    expect(JSON.parse(nullSnapshot.stderr[0])).toEqual({
+      code: "DATA_PLANNING_FAILED",
+      reason: "invalid-schema-snapshot",
+    });
+    vi.stubEnv("CROCO_EXPLICIT_READ_ONLY", "not-a-postgres-url");
+    const inspectionErrors: string[] = [];
+    try {
+      const inspected = await runCroco(
+        ["data", "inspect", ...options, "--connection-env", "CROCO_EXPLICIT_READ_ONLY"],
+        {
+          cwd,
+          env: { CROCO_DATA_TEST_READ_ONLY: "not-a-postgres-url" },
+          stderr: (text) => inspectionErrors.push(text),
+        },
+      );
+      expect(inspected.exitCode).toBe(1);
+      expect(inspectionErrors.map((item) => JSON.parse(item))).toEqual([
+        { code: "DATA_PLANNING_FAILED", reason: "missing-inspection-connection" },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    for (const [connection, reason] of [
+      ["postgresql:///db", "invalid-inspection-connection"],
+      [
+        `postgresql:///db?user=inspection&host=${encodeURIComponent(join(cwd, "unused-sockets"))}`,
+        "inspection-connection-failed",
+      ],
+      [
+        `postgresql://inspection@localhost/db?sslrootcert=${encodeURIComponent(join(cwd, "missing-cert.pem"))}`,
+        "inspection-connection-failed",
+      ],
+    ] as const) {
+      const errors: string[] = [];
+      const inspected = await runCroco(
+        ["data", "inspect", ...options, "--connection-env", "CROCO_DATA_TEST_READ_ONLY"],
+        {
+          cwd,
+          env: { CROCO_DATA_TEST_READ_ONLY: connection },
+          stderr: (text) => errors.push(text),
+        },
+      );
+      expect(inspected.exitCode).toBe(1);
+      expect(errors.map((item) => JSON.parse(item))).toEqual([
+        { code: "DATA_PLANNING_FAILED", reason },
+      ]);
+    }
+    const invalid = await plan(["--reviewed-plan", "saved.json"]);
+    expect(invalid.exitCode).toBe(1);
+    expect(invalid.stderr.map((item) => JSON.parse(item))).toEqual([
+      { code: "DATA_PLANNING_FAILED", reason: "change-plan-mismatch" },
+    ]);
+  });
+
   it("rejects unknown options before loading config", async () => {
     const result = await invoke(fixture(`throw new Error('private');`), "validate", [
       "--apply",

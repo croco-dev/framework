@@ -48652,6 +48652,86 @@
               "declarationKind": "type"
             }
           ]
+        },
+        {
+          "exportPath": "./planning",
+          "kind": "code",
+          "targets": [
+            {
+              "conditions": ["types"],
+              "target": "./dist/planning.d.ts"
+            },
+            {
+              "conditions": ["import"],
+              "target": "./dist/planning.js"
+            }
+          ],
+          "sourceEntrypoint": "packages/warehouse-tooling/src/planning.ts",
+          "runtimeExports": [
+            {
+              "name": "createDataChangePlan",
+              "exportKind": "named",
+              "source": "./libs/changePlan",
+              "declarationKind": "function"
+            },
+            {
+              "name": "inspectPostgresDataSchema",
+              "exportKind": "named",
+              "source": "./libs/postgresInspection",
+              "declarationKind": "function"
+            },
+            {
+              "name": "parsePlanJson",
+              "exportKind": "named",
+              "source": "./libs/planArtifacts",
+              "declarationKind": "function"
+            },
+            {
+              "name": "readPlanArtifact",
+              "exportKind": "named",
+              "source": "./libs/planArtifacts",
+              "declarationKind": "function"
+            },
+            {
+              "name": "readReviewedDataArtifacts",
+              "exportKind": "named",
+              "source": "./libs/planArtifacts",
+              "declarationKind": "function"
+            },
+            {
+              "name": "verifyDataChangePlan",
+              "exportKind": "named",
+              "source": "./libs/changePlan",
+              "declarationKind": "function"
+            }
+          ],
+          "typeExports": [
+            {
+              "name": "ChangePlan",
+              "exportKind": "named",
+              "source": "./libs/changePlan"
+            },
+            {
+              "name": "DataChangePlanInput",
+              "exportKind": "named",
+              "source": "./libs/changePlan"
+            },
+            {
+              "name": "ManagedPostgresObject",
+              "exportKind": "named",
+              "source": "./libs/postgresInspection"
+            },
+            {
+              "name": "PostgresSchemaSnapshot",
+              "exportKind": "named",
+              "source": "./libs/postgresInspection"
+            },
+            {
+              "name": "ReviewedDataArtifacts",
+              "exportKind": "named",
+              "source": "./libs/planArtifacts"
+            }
+          ]
         }
       ]
     },

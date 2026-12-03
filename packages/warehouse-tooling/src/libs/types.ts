@@ -9,6 +9,7 @@ export type SourceLocation = {
 };
 export type ConnectionRef = { readonly id: string; readonly env: string };
 export type OltpSourceRef = {
+  readonly version?: number;
   readonly id: string;
   readonly table: PgTable;
   readonly connection: string;
@@ -41,6 +42,7 @@ export type DataNode = {
   readonly id: string;
   readonly kind: "source" | "model" | "pipeline" | "metadata";
   readonly version: number;
+  readonly processorHash?: string | null;
   readonly semanticHash: string;
   readonly documentationHash: string;
   readonly physicalHash: string;
