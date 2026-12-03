@@ -244,7 +244,11 @@ const scaffoldCases = [
   },
   {
     preset: "ai-saas",
-    expectedVariables: ["SAAS_PROVIDER_PROFILE"],
+    expectedVariables: [
+      "CROCO_WORKER_OTLP_AUTHORIZATION",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "SAAS_PROVIDER_PROFILE",
+    ],
     options: {
       projectName: "ai-saas-app",
       scope: "@test",

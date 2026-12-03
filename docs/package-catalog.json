@@ -78,6 +78,13 @@
               "examples/first-party-plugin-composition/src/tasksTelemetry.ts",
               "examples/first-party-plugin-composition/src/productionGoldenPath.ts"
             ]
+          },
+          {
+            "id": "workers-otlp",
+            "packages": ["preset-cloudflare"],
+            "examples": [
+              "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs"
+            ]
           }
         ]
       },

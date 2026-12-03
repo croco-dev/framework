@@ -4818,6 +4818,12 @@
       "owner": "@croco/preset-cloudflare"
     },
     {
+      "path": "packages/preset-cloudflare/src/tests/CloudflareTelemetryWorker.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/preset-cloudflare"
+    },
+    {
       "path": "packages/preset-cloudflare/src/tests/presetCloudflare.spec.ts",
       "lane": "fast",
       "qualifiers": [],

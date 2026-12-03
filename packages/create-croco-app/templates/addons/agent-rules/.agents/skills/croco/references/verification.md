@@ -103,10 +103,11 @@ Inspect `composition.scope`, the native host plugin and each capability state se
 `GET /ops/health` proves bootstrap readiness only; business and webhook requests return
 `CROCO_SAAS_PROFILE_CAPABILITY_UNAVAILABLE` without accepting deliveries or invoking fake providers.
 `profile:check` checks native env ownership and runtime graph identity; `profile:smoke:real`
-refuses the unavailable full SaaS path. Run the generated app's Wrangler workerd smoke
-for health, unavailable webhook and redacted invalid-binding evidence. Node-only provider
-SDKs, an installed package or local bootstrap health do not establish Worker provider support
-or certification. Provider implementation, connection and live-service evidence remain separate.
+refuses the unavailable full SaaS path. Run `pnpm worker:smoke` to check health,
+unavailable webhooks, redacted invalid bindings, and fetch trace delivery to a local
+OTLP receiver. Enable trace export with `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. Supply
+`CROCO_WORKER_OTLP_AUTHORIZATION` as a Worker secret if the collector requires it.
+Local workerd checks and live provider certification remain separate.
 
 ## Three infrastructure review
 

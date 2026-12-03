@@ -1953,11 +1953,24 @@ describe("E2E: generate()", () => {
           },
           {
             "capability": "telemetry",
-            "env": [],
-            "notes": "No verified Worker telemetry exporter selected covers telemetry.",
+            "env": [
+              "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+              "CROCO_WORKER_OTLP_AUTHORIZATION",
+            ],
+            "notes": "The generated Worker exports fetch-handler traces when its trace endpoint is configured.",
+            "packageName": "@croco/preset-cloudflare",
             "productionState": "unavailable",
-            "provider": "No verified Worker telemetry exporter selected",
+            "provider": "Opt-in Worker OTLP/HTTP traces",
             "status": "unavailable",
+            "verifiedSubset": {
+              "entrypoint": "@croco/preset-cloudflare/telemetry",
+              "factoryExport": "cloudflareWorkersTelemetry",
+              "limitations": [
+                "Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to enable fetch trace export. Use a Worker secret for CROCO_WORKER_OTLP_AUTHORIZATION when the receiver requires it.",
+                "Fetch spans can finish within three seconds of the handler returning, including when the response body closes. Scheduled and queue callbacks require separate integration.",
+              ],
+              "verification": "pnpm --filter @croco/preset-cloudflare test",
+            },
             "zeroCredentialState": "unavailable",
           },
           {
@@ -2033,6 +2046,28 @@ describe("E2E: generate()", () => {
                 "pnpm --filter @croco/preset-cloudflare test",
               ],
             },
+            {
+              "capabilities": [
+                "telemetry.runtime",
+              ],
+              "env": [
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+                "CROCO_WORKER_OTLP_AUTHORIZATION",
+              ],
+              "examples": [
+                "packages/preset-cloudflare/README.md#worker-otlp-traces",
+              ],
+              "factoryExport": "cloudflareWorkersTelemetry",
+              "maturity": "alpha",
+              "moduleNames": [
+                "@croco/preset-cloudflare/telemetry",
+              ],
+              "packageName": "@croco/preset-cloudflare",
+              "pluginName": "cloudflare-workers-telemetry",
+              "verification": [
+                "pnpm --filter @croco/preset-cloudflare test",
+              ],
+            },
           ],
           "scope": "bootstrap-only",
         },
@@ -2040,7 +2075,7 @@ describe("E2E: generate()", () => {
           "Only GET /ops/health is available. Other requests fail with CROCO_SAAS_PROFILE_CAPABILITY_UNAVAILABLE; webhooks never mutate state.",
           "The host plugin installs the actual fetch env into one ApplicationRuntime per env identity; bindings are never read from process.env.",
           "Keep nodejs_compat for the framework AsyncLocalStorage scope. No Node-only provider SDK is selected by the Worker entry.",
-          "Health proves bootstrap readiness only. It does not certify auth, billing, persistence, storage, tasks, metering, telemetry or webhook verification.",
+          "Health reports bootstrap readiness and whether telemetry is configured. Use the collector and exporter counters to verify delivery.",
           "profile:check verifies the bootstrap graph. profile:smoke:real refuses full SaaS because required providers remain unavailable.",
           "Provider implementations and their bindings require separate integration and real-service evidence before promotion.",
         ],
@@ -2053,6 +2088,19 @@ describe("E2E: generate()", () => {
               "requiredForRealProvider": false,
               "secret": false,
             },
+            {
+              "description": "Optional trace-specific OTLP endpoint that overrides the shared OTLP endpoint.",
+              "example": "http://localhost:4318/v1/traces",
+              "name": "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+              "requiredForRealProvider": false,
+              "secret": false,
+            },
+            {
+              "description": "Optional Authorization header for the Worker OTLP trace collector.",
+              "name": "CROCO_WORKER_OTLP_AUTHORIZATION",
+              "requiredForRealProvider": false,
+              "secret": true,
+            },
           ],
           "required": [],
         },
@@ -2061,7 +2109,7 @@ describe("E2E: generate()", () => {
           "@croco/triggers-core",
         ],
         "profile": {
-          "description": "Native Worker bootstrap only. SaaS providers are unavailable until separately implemented, connected and verified; this profile is not full SaaS or production certified.",
+          "description": "Native Worker bootstrap with opt-in OTLP trace export. This profile is not full SaaS or production certified.",
           "displayName": "Cloudflare SaaS bootstrap",
           "name": "saas-cloudflare",
           "runtimeTarget": "cloudflare-workers",

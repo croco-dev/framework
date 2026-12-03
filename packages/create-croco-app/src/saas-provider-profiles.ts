@@ -383,7 +383,7 @@ export const SAAS_PROVIDER_PROFILES = {
     displayName: "Cloudflare SaaS bootstrap",
     runtimeTarget: "cloudflare-workers",
     description:
-      "Native Worker bootstrap only. SaaS providers are unavailable until separately implemented, connected and verified; this profile is not full SaaS or production certified.",
+      "Native Worker bootstrap with opt-in OTLP trace export. This profile is not full SaaS or production certified.",
     packages: ["@croco/preset-cloudflare", "@croco/triggers-core"],
     plugins: [
       plugin({
@@ -397,8 +397,23 @@ export const SAAS_PROVIDER_PROFILES = {
         verification: ["pnpm --filter @croco/preset-cloudflare test"],
         examples: ["packages/preset-cloudflare/README.md"],
       }),
+      plugin({
+        factoryExport: "cloudflareWorkersTelemetry",
+        pluginName: "cloudflare-workers-telemetry",
+        packageName: "@croco/preset-cloudflare",
+        moduleNames: ["@croco/preset-cloudflare/telemetry"],
+        maturity: "alpha",
+        capabilities: ["telemetry.runtime"],
+        env: ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "CROCO_WORKER_OTLP_AUTHORIZATION"],
+        verification: ["pnpm --filter @croco/preset-cloudflare test"],
+        examples: ["packages/preset-cloudflare/README.md#worker-otlp-traces"],
+      }),
     ],
-    env: [envVar("SAAS_PROVIDER_PROFILE", false, "saas-cloudflare")],
+    env: [
+      envVar("SAAS_PROVIDER_PROFILE", false, "saas-cloudflare"),
+      envVar("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", false),
+      envVar("CROCO_WORKER_OTLP_AUTHORIZATION", false),
+    ],
     capabilities: capabilities({
       runtime: {
         ...capability(
@@ -467,13 +482,26 @@ export const SAAS_PROVIDER_PROFILES = {
         undefined,
         [],
       ),
-      telemetry: capability(
-        "telemetry",
-        "No verified Worker telemetry exporter selected",
-        "unavailable",
-        undefined,
-        [],
-      ),
+      telemetry: {
+        ...capability(
+          "telemetry",
+          "Opt-in Worker OTLP/HTTP traces",
+          "unavailable",
+          "@croco/preset-cloudflare",
+          ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "CROCO_WORKER_OTLP_AUTHORIZATION"],
+        ),
+        notes:
+          "The generated Worker exports fetch-handler traces when its trace endpoint is configured.",
+        verifiedSubset: {
+          entrypoint: "@croco/preset-cloudflare/telemetry",
+          factoryExport: "cloudflareWorkersTelemetry",
+          verification: "pnpm --filter @croco/preset-cloudflare test",
+          limitations: [
+            "Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to enable fetch trace export. Use a Worker secret for CROCO_WORKER_OTLP_AUTHORIZATION when the receiver requires it.",
+            "Fetch spans can finish within three seconds of the handler returning, including when the response body closes. Scheduled and queue callbacks require separate integration.",
+          ],
+        },
+      },
       webhookVerification: capability(
         "webhookVerification",
         "No verified Worker webhook provider selected",
@@ -488,7 +516,7 @@ export const SAAS_PROVIDER_PROFILES = {
       "Only GET /ops/health is available. Other requests fail with CROCO_SAAS_PROFILE_CAPABILITY_UNAVAILABLE; webhooks never mutate state.",
       "The host plugin installs the actual fetch env into one ApplicationRuntime per env identity; bindings are never read from process.env.",
       "Keep nodejs_compat for the framework AsyncLocalStorage scope. No Node-only provider SDK is selected by the Worker entry.",
-      "Health proves bootstrap readiness only. It does not certify auth, billing, persistence, storage, tasks, metering, telemetry or webhook verification.",
+      "Health reports bootstrap readiness and whether telemetry is configured. Use the collector and exporter counters to verify delivery.",
       "profile:check verifies the bootstrap graph. profile:smoke:real refuses full SaaS because required providers remain unavailable.",
       "Provider implementations and their bindings require separate integration and real-service evidence before promotion.",
     ],

@@ -145,3 +145,39 @@ The native scheduled adapter is Workers-only with `nodejs_compat`; Node and Lamb
 gain a scheduler. Local workerd tests cover DI/env forwarding, repeated firings, exception and
 timeout evidence, generated drift and the existing fetch path. Live Cloudflare deployment,
 execution-store certification and full SaaS provider integration remain unverified.
+
+## Worker OTLP traces
+
+Add `cloudflareWorkersTelemetry({ endpoint, serviceName, samplingRatio, headers })`
+from `@croco/preset-cloudflare/telemetry` to your Cloudflare application imports.
+Initialize the runtime and use
+`runtime.get(CLOUDFLARE_TELEMETRY_TOKEN).wrapFetch(handler)` around the native Worker
+fetch callback. Keep Wrangler's `nodejs_compat` flag for async context. The plugin
+uses the same OpenTelemetry instrumentation API as `@Trace` and `withSpan`.
+Give spans static operation names. Use an HTTPS collector URL including the trace
+path. A local receiver can use loopback HTTP.
+
+Sampling defaults to 100% when enabled. A valid incoming `traceparent` is linked
+to a new locally sampled request trace. Route and application spans stay in
+that trace when the Croco HTTP transport extracts a remote context. Only spans
+in that local trace are eligible for export. The plugin provides W3C Trace Context
+propagation for downstream instrumentation when no propagator is configured.
+The exporter sends only the numeric HTTP
+response status attribute. It strips other attributes, events, exception messages,
+incoming trace state, and incoming link flags. Collector credentials belong in the options or in a
+Worker secret when using the generated SaaS profile.
+
+The fetch callback returns its response while `waitUntil` keeps telemetry alive.
+The exporter includes HTTP spans that finish when the response body closes within
+three seconds of the handler returning. It drops pending spans at the
+end of that window. Each request records at most 128 spans, including open
+spans, and exports batches of at most 32 spans within a separate three-second
+deadline. A transient transport failure or OTLP-retryable status can retry a
+batch once using `Retry-After` when present or a randomized delay otherwise.
+`getExportStats()` returns isolate-local totals for
+exported and dropped spans, retries, and incomplete batches. These are best-effort
+traces. Queue and scheduled callbacks have separate lifecycles.
+
+The Worker test sends spans to an actual HTTP receiver from a local workerd
+instance. Live Cloudflare deployment and collector authentication are separate
+from that check.

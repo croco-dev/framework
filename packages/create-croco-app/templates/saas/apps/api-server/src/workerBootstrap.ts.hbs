@@ -10,6 +10,7 @@ import {
 import type { CloudflareFetchEnv, CloudflareHostAppFetch } from "@croco/preset-cloudflare";
 import { ProblemFactory } from "@croco/problems-core";
 import { createCloudflareScheduledHandler } from '@croco/preset-cloudflare/scheduled';
+import { CLOUDFLARE_TELEMETRY_TOKEN, cloudflareWorkersTelemetry } from '@croco/preset-cloudflare/telemetry';
 import { generatedDiGraph as workerGraph } from '../.croco/worker-di.generated';
 import { workerCronManifest } from '../.croco/worker-crons.generated';
 import { createWorkerExecutionManager, workerApplicationId } from './workerScheduling';
@@ -17,20 +18,40 @@ import { generatedSaasProviderProfileManifest as manifest } from "./generatedSaa
 
 export async function createWorkerApplication(env: CloudflareFetchEnv) {
   const profile = env.SAAS_PROVIDER_PROFILE;
+  const endpoint = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+  const authorization = env.CROCO_WORKER_OTLP_AUTHORIZATION;
   if (profile !== undefined && profile !== manifest.profile.name) {
     throw ProblemFactory.internalServerError(
       "CROCO_SAAS_PROFILE_BINDING_INVALID",
       "SAAS_PROVIDER_PROFILE does not match the generated Worker.",
     );
   }
+  if (
+    (endpoint !== undefined && typeof endpoint !== "string") ||
+    (authorization !== undefined && typeof authorization !== "string")
+  ) {
+    throw ProblemFactory.internalServerError(
+      "CROCO_SAAS_PROFILE_BINDING_INVALID",
+      "Worker telemetry bindings must be strings.",
+    );
+  }
+  const tracesEndpoint = endpoint?.trim();
   const imports = manifest.composition.plugins.map((plugin) => {
-    if (plugin.factoryExport !== "cloudflareWorkersHost") {
-      throw ProblemFactory.internalServerError(
-        "CROCO_SAAS_PROFILE_PLUGIN_FACTORY_UNSUPPORTED",
-        "The selected Worker plugin factory is unavailable.",
-      );
+    switch (plugin.factoryExport) {
+      case "cloudflareWorkersHost":
+        return cloudflareWorkersHost(env);
+      case "cloudflareWorkersTelemetry":
+        return cloudflareWorkersTelemetry(tracesEndpoint ? {
+          endpoint: tracesEndpoint,
+          serviceName: "{{projectName}}-api-worker",
+          headers: authorization ? { authorization } : undefined,
+        } : undefined);
+      default:
+        throw ProblemFactory.internalServerError(
+          "CROCO_SAAS_PROFILE_PLUGIN_FACTORY_UNSUPPORTED",
+          "The selected Worker plugin factory is unavailable.",
+        );
     }
-    return cloudflareWorkersHost(env);
   });
   const runtime = createApplicationRuntime(
     defineCrocoApplication({ name: manifest.profile.name, imports }), workerGraph,
@@ -59,7 +80,9 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
           fullSaas: false,
           capabilities: manifest.capabilities.map(({ capability, productionState }) => ({
             capability,
-            state: productionState,
+            state: capability === "telemetry" && tracesEndpoint
+              ? "configured-production-plugin"
+              : productionState,
           })),
         });
       }
@@ -72,7 +95,11 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
       applicationId: workerApplicationId,
       executionManager: createWorkerExecutionManager(env),
     });
-    return { runtime, fetch: createCloudflareWorkersHost({ fetch }), scheduled };
+    return {
+      runtime,
+      fetch: runtime.get(CLOUDFLARE_TELEMETRY_TOKEN).wrapFetch(createCloudflareWorkersHost({ fetch })),
+      scheduled,
+    };
   } catch (failure) {
     await runtime.dispose();
     throw failure;
@@ -86,7 +113,6 @@ export function assertWorkerProfileGraph(graph: ApplicationRuntimeGraphManifest)
       packageName: plugin.packageName,
       maturity: plugin.maturity,
       capabilities: [...plugin.capabilities].sort(),
-      moduleNames: [...plugin.moduleNames].sort(),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const actual = graph.plugins
@@ -95,12 +121,13 @@ export function assertWorkerProfileGraph(graph: ApplicationRuntimeGraphManifest)
       packageName: plugin.packageName,
       maturity: plugin.maturity,
       capabilities: plugin.capabilities.map(({ id }) => id).sort(),
-      moduleNames: graph.moduleGraph.modules.map(({ name }) => name).sort(),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   if (
     graph.status !== "ready" ||
     graph.providerReplacements.length !== 0 ||
+    JSON.stringify(graph.moduleGraph.modules.map(({ name }) => name).sort()) !==
+      JSON.stringify(manifest.composition.plugins.flatMap(({ moduleNames }) => [...moduleNames]).sort()) ||
     JSON.stringify(actual) !== JSON.stringify(expected)
   ) {
     throw ProblemFactory.internalServerError(

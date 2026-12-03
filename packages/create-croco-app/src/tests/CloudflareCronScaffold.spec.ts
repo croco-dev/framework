@@ -255,11 +255,13 @@ it("compiles published Cron services into Wrangler and invokes the same DI graph
       bundle: true,
       write: false,
       format: "esm",
-      platform: "neutral",
+      platform: "browser",
       external: ["node:*"],
       // Match Wrangler's nodejs_compat resolution of Node-built package artifacts.
       alias: { async_hooks: "node:async_hooks", crypto: "node:crypto" },
-      mainFields: ["module", "main"],
+      banner: {
+        js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
+      },
       conditions: ["worker", "browser"],
       tsconfig: join(api, "tsconfig.json"),
     });

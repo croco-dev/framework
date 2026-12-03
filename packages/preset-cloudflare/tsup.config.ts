@@ -6,6 +6,7 @@ export default defineConfig({
     application: "src/application.ts",
     fetch: "src/fetch.ts",
     scheduled: "src/scheduled.ts",
+    telemetry: "src/telemetry.ts",
   },
   format: ["esm"],
   dts: true,

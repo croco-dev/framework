@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "preset-cloudflare",
+      "classification": "runtime-adapter",
+      "reason": "Use request-scoped OpenTelemetry tracing and OTLP/HTTP export on native fetch callbacks.",
+      "files": {
+        "packages/preset-cloudflare/package.json": "c2c81f94c9a06e781146308385139b125ed3c5500054ae1ae7ce9527369f43db",
+        "packages/preset-cloudflare/src/telemetry.ts": "494dbf885b378ef06acf32807ad3a84d7f220d448fb9c6858b00416d10072d47",
+        "packages/preset-cloudflare/src/telemetry/workerTraceExport.ts": "4bfeac34c40eb1ff557ed5f3475fd1aa7be3ec45a1314309e0c438ef1e8361db",
+        "packages/preset-cloudflare/src/telemetry/workerTraceScope.ts": "da19c6c28341d5e81ca7bb98bef144556e13b6dd0246291481d8904adb3aea6c"
+      },
+      "catalogRuntimes": ["cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unsupported",
+          "reason": "Worker export relies on the Cloudflare fetch callback. The Node Host uses nodeTelemetry().",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": ["Node Host keeps its process lifecycle and shutdown flush."],
+          "references": ["packages/telemetry-sdk-node/README.md"]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "Lambda has no Cloudflare waitUntil callback. The Lambda preset owns invocation flush.",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": ["Flush before returning from the Lambda invocation."],
+          "references": ["packages/telemetry-sdk-node/src/tests/LambdaPreset.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "supported",
+          "host": "workers",
+          "reason": "A workerd fetch handler exports scoped spans to a local HTTP collector via native waitUntil.",
+          "providers": ["@croco/preset-cloudflare/telemetry", "@croco/telemetry-api"],
+          "constraints": [
+            "nodejs_compat, an explicit OTLP/HTTP traces endpoint and fetch-handler lifecycle only.",
+            "The app samples new requests and exports best-effort traces with bounded retries and no durable storage.",
+            "Local workerd evidence covers transport and lifecycle. Live Cloudflare infrastructure remains unverified."
+          ],
+          "references": [
+            "packages/preset-cloudflare/README.md",
+            "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "cloudflare-workers",
+            "path": "packages/preset-cloudflare/src/tests/CloudflareTelemetryWorker.spec.ts",
+            "testName": "exports scoped Croco spans from workerd without delaying Worker responses",
+            "sha256": "a8c2fd0e5a0ce94634791f33504006d0be2ba586dd80fe7d4ade19a24f770cee"
+          }
+        }
+      }
+    },
+    {
+      "package": "create-croco-app",
+      "classification": "deployment-profile",
+      "reason": "Generate the opt-in Worker OTLP plugin composition and its native environment bindings.",
+      "files": {
+        "packages/create-croco-app/src/environment-template.ts": "59bbb8531c57bb994f2e74cceb8b80af17615a6340a7a3ad9cdf5e21300cc32c",
+        "packages/create-croco-app/src/saas-provider-profiles.ts": "c0cf0752dd1abcae2ee5554eb577b6d3deae8e6deffe68c63cd98c6331d37758"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generator selects the new bindings only for the Cloudflare profile. Kubernetes composes the existing Node adapter.",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": [],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/telemetry-sdk-node/README.md"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generator selects the new bindings only for the Cloudflare profile. Lambda composes the existing Node adapter with invocation flush.",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": [],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/telemetry-sdk-node/src/tests/LambdaPreset.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "create-croco-app runs at scaffold time. Generated Worker runtime execution is verified at the adapter boundary and by the generated worker smoke.",
+          "providers": ["@croco/preset-cloudflare/telemetry"],
+          "constraints": [
+            "Generated app remains bootstrap-only. Trace delivery requires a configured collector."
+          ],
+          "references": [
+            "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs",
+            "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-smoke.mjs",
+            "packages/preset-cloudflare/src/tests/CloudflareTelemetryWorker.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Record invalid Worker telemetry configuration and isolate instrumentation conflicts.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "d3c83e31d32c633c8f092871299b128576e7010855d4db74ab7693b144d72ec6"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The catalog declares new Problem codes and recovery metadata without using runtime capabilities.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/preset-cloudflare/src/telemetry.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The catalog declares new Problem codes and recovery metadata without using runtime capabilities.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/preset-cloudflare/src/telemetry.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The catalog declares new Problem codes and recovery metadata without using runtime capabilities.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/preset-cloudflare/src/telemetry.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

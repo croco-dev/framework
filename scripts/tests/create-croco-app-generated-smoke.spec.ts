@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -1901,6 +1902,7 @@ describe("create-croco-app generated smoke matrix", () => {
     "accepted-webhook",
     "leaked-webhook",
     "leaked-binding",
+    "leaked-trace",
   ])("requires bootstrap health and safe unsupported Worker responses (%s)", async (fault) => {
     const validation = getGeneratedSmokeDependencyCaseInputs()
       .find(({ name }) => name === "saas-cloudflare-profile")
@@ -1916,12 +1918,65 @@ describe("create-croco-app generated smoke matrix", () => {
     let started = 0;
     let stopped = 0;
     const execution = runInNewContext(
-      `(async () => { ${script.replace('import { unstable_dev } from "wrangler";', "")} })()`,
+      `(async () => { ${script
+        .replace('import { createServer } from "node:http";', "")
+        .replace('import { unstable_dev } from "wrangler";', "")} })()`,
       {
-        unstable_dev: async () => {
+        createServer,
+        Buffer,
+        setTimeout,
+        clearTimeout,
+        unstable_dev: async (_entry: string, { vars }: { vars: Record<string, string> }) => {
           const instance = ++started;
+          const endpoint = vars.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+          const authorization = vars.CROCO_WORKER_OTLP_AUTHORIZATION;
+          if (instance < 3) {
+            expect(endpoint).toBe("");
+            expect(authorization).toBe("");
+          }
           return {
             fetch: async (_url: string, options?: { method?: string }) => {
+              if (instance === 3) {
+                if (!endpoint || !authorization)
+                  throw new Error("Missing collector fixture binding");
+                const acknowledgement = await fetch(endpoint, {
+                  method: "POST",
+                  headers: { authorization, "content-type": "application/json" },
+                  body: JSON.stringify({
+                    resourceSpans: [
+                      {
+                        scopeSpans: [
+                          {
+                            spans: [
+                              {
+                                name: "worker.fetch",
+                                attributes: [
+                                  { key: "http.response.status_code", value: { intValue: 200 } },
+                                  ...(fault === "leaked-trace"
+                                    ? [
+                                        {
+                                          key: "request.url",
+                                          value: { stringValue: "private-query" },
+                                        },
+                                      ]
+                                    : []),
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  }),
+                });
+                await acknowledgement.text();
+                return Response.json({
+                  fullSaas: false,
+                  capabilities: [
+                    { capability: "telemetry", state: "configured-production-plugin" },
+                  ],
+                });
+              }
               if (instance === 2)
                 return new Response(
                   JSON.stringify({
@@ -1956,6 +2011,8 @@ describe("create-croco-app generated smoke matrix", () => {
       },
     );
     if (fault === "none") await expect(execution).resolves.toBeUndefined();
+    else if (fault === "leaked-trace")
+      await expect(execution).rejects.toThrow("Invalid Worker OTLP trace");
     else await expect(execution).rejects.toThrow();
     expect(stopped).toBe(started);
   });

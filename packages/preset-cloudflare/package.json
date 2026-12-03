@@ -18,7 +18,8 @@
     ".": "./src/index.ts",
     "./application": "./src/application.ts",
     "./fetch": "./src/fetch.ts",
-    "./scheduled": "./src/scheduled.ts"
+    "./scheduled": "./src/scheduled.ts",
+    "./telemetry": "./src/telemetry.ts"
   },
   "publishConfig": {
     "main": "./dist/index.mjs",
@@ -40,6 +41,10 @@
       "./scheduled": {
         "types": "./dist/scheduled.d.mts",
         "import": "./dist/scheduled.mjs"
+      },
+      "./telemetry": {
+        "types": "./dist/telemetry.d.mts",
+        "import": "./dist/telemetry.mjs"
       }
     },
     "access": "public"
@@ -60,9 +65,16 @@
     "@croco/problems-core": "workspace:*",
     "@croco/tasks-core": "workspace:*",
     "@croco/transports-http": "workspace:*",
-    "@croco/triggers-core": "workspace:*"
+    "@croco/triggers-core": "workspace:*",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/context-async-hooks": "^2.9.0",
+    "@opentelemetry/core": "^2.9.0",
+    "@opentelemetry/otlp-transformer": "^0.220.0",
+    "@opentelemetry/resources": "^2.9.0",
+    "@opentelemetry/sdk-trace": "^2.9.0"
   },
   "devDependencies": {
+    "@croco/telemetry-api": "workspace:*",
     "esbuild": "0.27.7",
     "miniflare": "4.20260312.0",
     "tsup": "8.5.1",
