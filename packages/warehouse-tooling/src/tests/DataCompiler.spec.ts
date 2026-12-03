@@ -731,6 +731,36 @@ describe("data change plan", () => {
         },
       ]);
       expect(plan.nativeOperations).toEqual([]);
+      const pendingSnapshot = {
+        ...snapshot,
+        objects: snapshot.objects.map((object) => {
+          if (object.state !== "present") return object;
+          const attributes: Record<string, string> = { ...object.attributes };
+          delete attributes['["columns","net"]'];
+          delete attributes['["column-type","net"]'];
+          delete attributes['["column-nullable","net"]'];
+          delete attributes['["column-without-default","net"]'];
+          return { ...object, attributes };
+        }),
+      };
+      const remap = createDataChangePlan({
+        ...input,
+        baselineSnapshot: pendingSnapshot,
+        actualSnapshot: pendingSnapshot,
+        applicationMigration: {
+          artifact: "add-net.sql",
+          drizzleKitVersion: "0.31.0",
+          sql: "ALTER TABLE payments ADD COLUMN net text NOT NULL;",
+        },
+      });
+      expect(remap.nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "external-migration",
+          artifact: "application/add-net.sql",
+        },
+        { owner: "application", disposition: "manual", changes: plan.changes },
+      ]);
       expect(plan.impactEdges).toContainEqual({
         from: "source:payments",
         to: "pipeline:load_payments",
@@ -1129,6 +1159,12 @@ describe("data change plan", () => {
           changes: [{ node: "source:payments", kind: "column-removed", field: "memo", location }],
         },
       ]);
+      const removalWithoutSql = createDataChangePlan({
+        ...removal,
+        applicationMigration: undefined,
+      });
+      expect(removalWithoutSql.schemaState).toBe("matches-reviewed-target");
+      expect(removalWithoutSql.nativeOperations).toEqual(removedColumn.nativeOperations.slice(1));
       const retainedColumn = createDataChangePlan({
         ...removal,
         actualSnapshot: confirmed,
@@ -1444,7 +1480,15 @@ describe("data change plan", () => {
       desired: await revision(99, 1, true),
     });
     expect(generated.validationSteps).toContain("review-source-default-evidence");
-    expect(generated.nativeOperations).toEqual(plan.nativeOperations);
+    expect(generated.nativeOperations).toEqual([
+      {
+        owner: "application",
+        disposition: "manual",
+        changes: [
+          { node: "source:payments", kind: "source-default-unverified", field: "amount", location },
+        ],
+      },
+    ]);
     const legacyManifest = {
       ...baseline.manifest,
       nodes: baseline.manifest.nodes.map((node) => {
@@ -1463,7 +1507,7 @@ describe("data change plan", () => {
       desired: unversioned,
     });
     expect(legacy.validationSteps).toContain("review-source-default-evidence");
-    expect(legacy.nativeOperations).toEqual(plan.nativeOperations);
+    expect(legacy.nativeOperations).toEqual(generated.nativeOperations);
   });
 
   it("distinguishes missing legacy enum evidence from a versioned label change", async () => {

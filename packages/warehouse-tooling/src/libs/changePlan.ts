@@ -899,29 +899,38 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       disposition: "external-migration",
       artifact: `application/${applicationMigration.artifact}`,
     });
-    const manual = changes.filter((change) => {
-      const { node, kind, field } = change;
-      const source = byId.get(node);
-      if (source?.definition.owner !== "application" || source.definition.connection !== connection)
-        return false;
-      const column = sourceColumn(source, field);
+  }
+  const manualApplicationChanges = changes.filter((change) => {
+    const { node, kind, field } = change;
+    const source = byId.get(node);
+    if (source?.definition.owner !== "application" || source.definition.connection !== connection)
+      return false;
+    if (
+      kind === "removed" ||
+      kind === "source-type-unverified" ||
+      kind === "source-default-unverified"
+    )
+      return true;
+    if (kind === "column-removed")
       return (
-        kind === "removed" ||
-        kind === "source-type-unverified" ||
-        kind === "source-default-unverified" ||
-        (kind === "column-removed" &&
-          (applicationBindings.includes(change) ||
-            (!target && unretainedSourceColumn(node, field)))) ||
-        (kind === "required-column-added" &&
-          applicationBindings.includes(change) &&
-          previousById.has(node) &&
-          column &&
-          !baselineColumns(source, column.name).length)
+        applicationBindings.includes(change) || (!target && unretainedSourceColumn(node, field))
       );
+    const column = sourceColumn(source, field);
+    return (
+      column &&
+      !column.nullable &&
+      applicationBindings.includes(change) &&
+      previousById.has(node) &&
+      !baselineColumns(source, column.name).length
+    );
+  });
+  if (manualApplicationChanges.length)
+    nativeOperations.push({
+      owner: "application",
+      disposition: "manual",
+      changes: manualApplicationChanges,
     });
-    if (manual.length)
-      nativeOperations.push({ owner: "application", disposition: "manual", changes: manual });
-  } else if (applicationBindings.length && !applicationTargetMatches)
+  else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
     nativeOperations.push({ owner: "application", disposition: "manual" });
   if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
     const transitions = backfillRequirements.filter(({ node }) => {

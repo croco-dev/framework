@@ -394,7 +394,13 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       });
       expect(unprovedSerial.schemaState).toBe("matches-baseline");
       expect(unprovedSerial.nativeOperations).toEqual([
-        { owner: "application", disposition: "manual" },
+        {
+          owner: "application",
+          disposition: "manual",
+          changes: [
+            { node: "source:payments", kind: "required-column-added", field: "id", location },
+          ],
+        },
       ]);
       const replacement = await config(
         3,
