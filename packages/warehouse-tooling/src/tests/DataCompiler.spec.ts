@@ -926,7 +926,7 @@ describe("data change plan", () => {
         join(directory, "desired"),
       );
       const scope = emptyScope(baseline.manifest, desired.manifest);
-      const snapshot = (precision: string, memo: boolean, index: boolean) => ({
+      const snapshot = (precision: string, memo: boolean, index: boolean, kind = "r") => ({
         ...scope,
         objects: [
           {
@@ -934,7 +934,7 @@ describe("data change plan", () => {
             table: "payments",
             state: "present" as const,
             attributes: {
-              '["kind"]': hash("r"),
+              '["kind"]': hash(kind),
               '["owner"]': hash("test"),
               '["partitioning"]': hash(null),
               '["view"]': hash(null),
@@ -990,6 +990,23 @@ describe("data change plan", () => {
       });
       expect(completed.schemaState).toBe("matches-reviewed-target");
       expect(completed.nativeOperations).toEqual([]);
+
+      const preexistingPrecision = createDataChangePlan({
+        ...input,
+        baselineSnapshot: snapshot("3", false, false),
+        actualSnapshot: confirmed,
+        desiredSnapshot: confirmed,
+      });
+      expect(preexistingPrecision.nativeOperations).toEqual(unsafeMatch.nativeOperations);
+
+      const view = snapshot("3", true, false, "v");
+      const viewReplacement = createDataChangePlan({
+        ...input,
+        actualSnapshot: view,
+        desiredSnapshot: view,
+      });
+      expect(viewReplacement.schemaState).toBe("drift");
+      expect(viewReplacement.nativeOperations).toEqual(unsafeMatch.nativeOperations);
 
       const withAlias = await review(
         {

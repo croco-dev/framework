@@ -108,8 +108,11 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
       SELECT coalesce(jsonb_object_agg(a.attname, jsonb_build_array(
         format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
         pg_get_expr(d.adbin, d.adrelid), collation_namespace.nspname, coll.collname,
-        CASE WHEN typ.typtype = 'e' THEN jsonb_build_array(type_namespace.nspname, typ.typname,
-          (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = typ.oid)) END,
+        CASE WHEN typ.typtype = 'e' OR element_enum.oid IS NOT NULL THEN jsonb_build_array(
+          type_namespace.nspname, coalesce(element_enum.typname, typ.typname),
+          (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder)
+            FROM pg_enum e WHERE e.enumtypid = coalesce(element_enum.oid, typ.oid)),
+          element_enum.oid IS NOT NULL) END,
         coalesce(owned_sequence.name IS NOT NULL AND pg_get_expr(d.adbin, d.adrelid) =
           format('nextval(%L::regclass)', owned_sequence.name::regclass::text), false)
       )), '{}')
@@ -117,7 +120,8 @@ SELECT requested.schema, requested."table", current_setting('transaction_read_on
       LEFT JOIN pg_collation coll ON coll.oid = a.attcollation
       LEFT JOIN pg_namespace collation_namespace ON collation_namespace.oid = coll.collnamespace
       JOIN pg_type typ ON typ.oid = a.atttypid
-      JOIN pg_namespace type_namespace ON type_namespace.oid = typ.typnamespace
+      LEFT JOIN pg_type element_enum ON element_enum.oid = typ.typelem AND element_enum.typtype = 'e'
+      JOIN pg_namespace type_namespace ON type_namespace.oid = coalesce(element_enum.typnamespace, typ.typnamespace)
       LEFT JOIN LATERAL (SELECT pg_get_serial_sequence(format('%I.%I', n.nspname, r.relname), a.attname) AS name
         WHERE d.oid IS NOT NULL AND a.attidentity = ''
           AND a.atttypid IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)) owned_sequence ON true
@@ -249,7 +253,12 @@ function attributeHashes(definition: CatalogObject["definition"]): Record<string
           if (Array.isArray(entry[7]))
             entries.push([
               JSON.stringify(["column-enum", name]),
-              hash([entry[7][0], entry[7][1], hash(entry[7][2])]),
+              hash([
+                entry[7][0],
+                entry[7][1],
+                hash(entry[7][2]),
+                ...(entry[7][3] ? ["array"] : []),
+              ]),
             ]);
           if (entry[8] === true)
             entries.push([JSON.stringify(["column-serial", name]), hash(true)]);

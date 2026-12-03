@@ -247,6 +247,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         amount: numeric("amount", { precision: 8 }),
         currency: char("currency", { length: 3 }),
         status: paymentStatus("status"),
+        history: paymentStatus("history").array(),
       });
       const plain = schema.table("payments", {
         label: text("label"),
@@ -254,10 +255,13 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         amount: numeric("amount", { precision: 8 }),
         currency: char("currency", { length: 3 }),
         status: paymentStatus("status"),
+        history: paymentStatus("history").array(),
       });
       const config = (
         version: number,
-        columns: Readonly<Record<string, "label" | "id" | "amount" | "currency" | "status">>,
+        columns: Readonly<
+          Record<string, "label" | "id" | "amount" | "currency" | "status" | "history">
+        >,
         source: typeof table | typeof plain = table,
       ) =>
         compileDataConfig({
@@ -280,6 +284,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         amount: "amount",
         currency: "currency",
         status: "status",
+        history: "history",
       } as const;
       const next = await config(2, fields);
       const capture = () =>
@@ -293,7 +298,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         "CREATE TYPE shape_proof.payment_status AS ENUM ('paid', 'pending')",
       );
       await connection.pool.query(
-        "CREATE TABLE shape_proof.payments (label text, id serial, amount numeric(8), currency char(3), status shape_proof.payment_status)",
+        "CREATE TABLE shape_proof.payments (label text, id serial, amount numeric(8), currency char(3), status shape_proof.payment_status, history shape_proof.payment_status[])",
       );
       const snapshot = await capture();
       const input = {
@@ -320,6 +325,9 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(wrongLabels.nativeOperations).toEqual([
         { owner: "application", disposition: "manual" },
       ]);
+      expect(wrongLabels.drift[0]?.attributes).toEqual(
+        expect.arrayContaining(['["columns","status"]', '["columns","history"]']),
+      );
       await connection.pool.query(
         "ALTER TYPE shape_proof.payment_status RENAME VALUE 'settled' TO 'paid'",
       );
@@ -350,7 +358,18 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(unprovedSerial.nativeOperations).toEqual([
         { owner: "application", disposition: "manual" },
       ]);
-      const replacement = await config(3, fields, plain);
+      const replacement = await config(
+        3,
+        {
+          label: "label",
+          orderId: "id",
+          amount: "amount",
+          currency: "currency",
+          status: "status",
+          history: "history",
+        },
+        plain,
+      );
       const keepMigration = {
         ...input,
         baseline: input.desired,

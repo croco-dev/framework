@@ -208,13 +208,26 @@ type SourceColumn = {
   readonly enumType?: readonly string[];
 };
 
+function sourceColumns(node: DataNode | undefined): Readonly<Record<string, SourceColumn>> {
+  return node?.kind === "source"
+    ? ((node.definition.columns as Record<string, SourceColumn> | undefined) ?? {})
+    : {};
+}
+
 function sourceColumn(
   node: DataNode | undefined,
   field: string | undefined,
 ): SourceColumn | undefined {
-  if (node?.kind !== "source" || field === undefined) return undefined;
-  const columns = node.definition.columns as Record<string, SourceColumn> | undefined;
-  return columns && Object.hasOwn(columns, field) ? columns[field] : undefined;
+  const columns = sourceColumns(node);
+  return field !== undefined && Object.hasOwn(columns, field) ? columns[field] : undefined;
+}
+
+function isApplicationTable(attributes: Readonly<Record<string, string>>): boolean {
+  return attributes['["kind"]'] === hash("r") || attributes['["kind"]'] === hash("p");
+}
+
+function differentSourceType(before: SourceColumn, after: SourceColumn): boolean {
+  return before.sqlType !== after.sqlType || different(before.enumType, after.enumType);
 }
 
 function observedColumnMatches(
@@ -239,28 +252,41 @@ function usesSerialDefault(column: Pick<SourceColumn, "sqlType" | "enumType">): 
 }
 
 function compareSources(before: DataNode, after: DataNode, add: AddChange): void {
-  if (
-    ["connection", "schema", "table"].some((key) =>
-      different(before.definition[key], after.definition[key]),
-    )
-  )
-    add("physical-binding");
+  const sameRelation = !["connection", "schema", "table"].some((key) =>
+    different(before.definition[key], after.definition[key]),
+  );
+  if (!sameRelation) add("physical-binding");
+  const beforeColumns = sourceColumns(before);
+  const afterColumns = sourceColumns(after);
   compareColumns(
-    before.definition.columns as Record<string, SourceColumn>,
-    after.definition.columns as Record<string, SourceColumn>,
+    beforeColumns,
+    afterColumns,
     (column) => column.nullable,
     (a, b) => {
       const changes: ChangeKind[] = [];
-      const typeChanged = a.sqlType !== b.sqlType || different(a.enumType, b.enumType);
+      const typeChanged = differentSourceType(a, b);
       if (a.nullable !== b.nullable)
         changes.push(b.nullable ? "nullable-column" : "required-column");
       if (typeChanged || a.dataType !== b.dataType) changes.push("type-or-precision");
       if (a.name !== b.name) changes.push("source-mapping");
-      else if (typeChanged || a.nullable !== b.nullable) changes.push("physical-binding");
       return changes;
     },
     add,
   );
+  if (!sameRelation) return;
+  const beforeByName = new Map(Object.values(beforeColumns).map((column) => [column.name, column]));
+  const compared = new Set<string>();
+  for (const field of Object.keys(afterColumns).sort()) {
+    const column = afterColumns[field];
+    if (!column || compared.has(column.name)) continue;
+    compared.add(column.name);
+    const previous = beforeByName.get(column.name);
+    if (
+      previous &&
+      (differentSourceType(previous, column) || previous.nullable !== column.nullable)
+    )
+      add("physical-binding", field);
+  }
 }
 
 function compareDeclarations(
@@ -541,8 +567,10 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     return (
       column &&
       (previous?.state !== "present" ||
+        !isApplicationTable(previous.attributes) ||
         !observedColumnMatches(previous.attributes, column) ||
         observed?.state !== "present" ||
+        !isApplicationTable(observed.attributes) ||
         !observedColumnMatches(observed.attributes, column))
     );
   });
@@ -553,6 +581,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     const object = snapshot.find((row) => row.schema === schema && row.table === table);
     if (object?.state !== "present") return false;
     if (owner === "warehouse" && object.attributes['["kind"]'] !== hash("r")) return false;
+    if (owner === "application" && !isApplicationTable(object.attributes)) return false;
     const declared = desired.manifest.nodes.flatMap(({ kind, definition }) => {
       if (
         definition.owner !== owner ||
@@ -590,7 +619,17 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       }
       const column = sourceColumn(node, field);
       if (!column) return false;
-      const old = sourceColumn(previousNode, field);
+      const old = Object.values(sourceColumns(previousNode)).find(
+        ({ name }) => name === column.name,
+      );
+      if (
+        kind === "physical-binding" &&
+        (!old ||
+          previous?.state !== "present" ||
+          !isApplicationTable(previous.attributes) ||
+          !observedColumnMatches(previous.attributes, old))
+      )
+        return false;
       if (
         old &&
         usesSerialDefault(old) &&

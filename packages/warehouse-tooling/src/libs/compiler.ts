@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { getTableColumns, is } from "drizzle-orm";
-import { getTableConfig, PgEnumColumn, PgEnumObjectColumn } from "drizzle-orm/pg-core";
+import { getTableConfig, PgArray, PgEnumColumn, PgEnumObjectColumn } from "drizzle-orm/pg-core";
 import { Problem } from "@croco/problems-core";
 import { decodeSource } from "@croco/etl-core/source";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
@@ -151,9 +151,16 @@ export async function compileDataConfig(
             "missing-oltp-column",
             `Source '${source.id}' maps '${field}' to missing Drizzle column '${key}'.`,
           );
+          let typeColumn = column;
+          while (is(typeColumn, PgArray)) typeColumn = typeColumn.baseColumn;
           const enumType =
-            is(column, PgEnumColumn) || is(column, PgEnumObjectColumn)
-              ? [column.enum.schema ?? "public", column.enum.enumName, hash(column.enum.enumValues)]
+            is(typeColumn, PgEnumColumn) || is(typeColumn, PgEnumObjectColumn)
+              ? [
+                  typeColumn.enum.schema ?? "public",
+                  typeColumn.enum.enumName,
+                  hash(typeColumn.enum.enumValues),
+                  ...(typeColumn === column ? [] : ["array"]),
+                ]
               : undefined;
           return [
             field,
