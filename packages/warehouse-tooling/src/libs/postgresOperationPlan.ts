@@ -40,7 +40,7 @@ const DIGEST = /^[a-f0-9]{64}$/;
 export const POSTGRES_RECEIPT_TABLE = "croco_data_operation_receipts";
 const IDENTIFIER = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 const CONCURRENT_INDEX =
-  /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+([a-z_][a-z0-9_]*)\s+ON\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s*\(\s*[a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*\s*\)\s*;?$/i;
+  /^ *CREATE +(?:UNIQUE +)?INDEX +CONCURRENTLY +([a-z_][a-z0-9_]*) +ON +([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*) *\( *[a-z_][a-z0-9_]*(?: *, *[a-z_][a-z0-9_]*)* *\) *;? *$/i;
 
 type OperationFile = Omit<PostgresOperation, "sql" | "index" | "workspacePath">;
 type ExecutionFile = {
@@ -227,7 +227,8 @@ export async function readPostgresOperationPlan(
       );
       const sql = await readPlanArtifact(workspace, operation.artifact);
       requirePlanInput(hashText(sql) === operation.artifactHash, "artifact-hash-mismatch");
-      const match = CONCURRENT_INDEX.exec(sql.trim());
+      // Normalize PostgreSQL lexer whitespace for matching and keep the reviewed SQL unchanged.
+      const match = CONCURRENT_INDEX.exec(sql.replace(/[\t\n\r\f\v]/g, " "));
       requirePlanInput(
         match && match.slice(1, 4).every((member) => member.length <= 63),
         "unsupported-index-statement",

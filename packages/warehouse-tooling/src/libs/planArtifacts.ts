@@ -136,6 +136,7 @@ async function readDataArtifacts(
     requirePlanInput(
       node &&
         ["source", "model", "pipeline", "metadata"].includes(node.kind) &&
+        typeof node.id === "string" &&
         node.id.startsWith(`${node.kind}:`) &&
         LOGICAL_ID.test(node.id.slice(node.kind.length + 1)) &&
         !ids.has(node.id) &&

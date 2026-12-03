@@ -12,6 +12,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OperationPlanProblem } from "@croco/migration-runner";
+import * as warehouseApply from "@croco/warehouse-tooling/apply";
 import { generateDataArtifacts } from "@croco/warehouse-tooling/offline";
 import { runCroco } from "../commands/root.js";
 
@@ -50,6 +52,26 @@ describe("data CLI", () => {
     expect(stderr.map((item) => JSON.parse(item))).toEqual([
       { code: "DATA_APPLY_FAILED", reason: "approval-hash-mismatch" },
     ]);
+  });
+
+  it("reports the operation plan failure reason through data apply", async () => {
+    const cwd = fixture(valid);
+    const apply = vi
+      .spyOn(warehouseApply, "applyPostgresDataPlan")
+      .mockRejectedValueOnce(new OperationPlanProblem("invalid-operation-receipt"));
+    try {
+      const stderr: string[] = [];
+      const result = await runCroco(
+        ["data", "apply", "--plan", "plan.json", "--approved-sha256", "0".repeat(64)],
+        { cwd, stderr: (text) => stderr.push(text) },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(stderr.map((item) => JSON.parse(item))).toEqual([
+        { code: "DATA_APPLY_FAILED", reason: "invalid-operation-receipt" },
+      ]);
+    } finally {
+      apply.mockRestore();
+    }
   });
 
   it("loads TypeScript config without credentials or config console output", async () => {

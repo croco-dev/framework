@@ -28,6 +28,7 @@ import type { WarehouseAccess, WarehouseQuality } from "@croco/warehouse-core/ru
 import type { ChangePlan } from "../libs/changePlan";
 import type { PostgresApplyTarget } from "../libs/postgresInspection";
 import type { CompiledDataConfig } from "../libs/types";
+import type { PoolClient } from "pg";
 
 const fact = defineFact("compiler_payments", {
   version: 1,
@@ -139,6 +140,16 @@ async function authorizeOperations(
   return { plan, approvedHash: hashText(source) };
 }
 
+async function releaseTestSession(client: PoolClient, cleanup: string): Promise<void> {
+  let destroy = true;
+  try {
+    await client.query(cleanup);
+    destroy = false;
+  } finally {
+    client.release(destroy);
+  }
+}
+
 async function loseIndexReceipt(
   target: Pool,
   table: string,
@@ -228,21 +239,23 @@ async function loseIndexReceipt(
     testSignal.removeEventListener("abort", interrupt);
     querySpy.mockRestore();
     cancelled.abort();
-    if (!completed && backend !== undefined)
-      await target.query("SELECT pg_cancel_backend($1)", [backend]);
     try {
-      await tableLock.query("ROLLBACK");
+      if (!completed && backend !== undefined)
+        await target.query("SELECT pg_cancel_backend($1)", [backend]);
     } finally {
-      tableLock.release();
-    }
-    await active;
-    if (backend !== undefined) {
-      await vi.waitFor(async () => {
-        const { rows } = await target.query("SELECT pid FROM pg_stat_activity WHERE pid = $1", [
-          backend,
-        ]);
-        expect(rows).toHaveLength(0);
-      });
+      try {
+        await releaseTestSession(tableLock, "ROLLBACK");
+      } finally {
+        await active;
+        if (backend !== undefined) {
+          await vi.waitFor(async () => {
+            const { rows } = await target.query("SELECT pid FROM pg_stat_activity WHERE pid = $1", [
+              backend,
+            ]);
+            expect(rows).toHaveLength(0);
+          });
+        }
+      }
     }
   }
 }
@@ -343,7 +356,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
               ...selected,
               connection: ({ env }) => (env === "DATA_MIGRATION_URL" ? targetUrl : undefined),
             });
-          const indexSql = `CREATE UNIQUE INDEX CONCURRENTLY payload_reviewed ON public.${tableName} (_payload);`;
+          const indexSql = `CREATE UNIQUE\tINDEX\nCONCURRENTLY payload_reviewed ON public.${tableName} (_payload);`;
           await reviewed.query(indexSql);
           const indexed = await inspect();
           const wrongChange = createDataChangePlan({ ...planningInput, desiredSnapshot: indexed });
@@ -447,8 +460,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
             );
             expect(changed.rowCount).toBe(0);
           } finally {
-            await runtime.query("ROLLBACK");
-            runtime.release();
+            await releaseTestSession(runtime, "ROLLBACK");
           }
           const failedHistory = {
             planId: wrong.approvedHash,
@@ -475,8 +487,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
               reason: "target-migration-in-progress",
             });
           } finally {
-            await holding.query("SELECT pg_advisory_unlock(246180243, 2861)");
-            holding.release();
+            await releaseTestSession(holding, "SELECT pg_advisory_unlock(246180243, 2861)");
           }
           await writeFile(join(workspace, "after/migrations/candidate.sql"), sql + "\n");
           await expect(apply(corrected)).rejects.toMatchObject({
@@ -508,7 +519,6 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
             desiredSnapshot: indexed,
           });
           await mkdir(join(workspace, "operations"));
-          await writeFile(join(workspace, "operations/payload-index.sql"), indexSql);
           const indexOperation = {
             id: "payload-index",
             artifactHash: hashText(indexSql),
@@ -531,6 +541,26 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
               artifact: "after/migrations/candidate.sql",
             },
           ];
+          for (const [name, invalidSql] of [
+            ["index-invalid-separator", indexSql.replace("CREATE ", "CREATE\u00a0")],
+            ["index-invalid-prefix", `\u00a0${indexSql}`],
+          ]) {
+            await writeFile(join(workspace, indexOperation.artifact), invalidSql);
+            const invalidApproval = await authorizeOperations(
+              workspace,
+              name,
+              identity,
+              maintain,
+              "after",
+              "after",
+              [{ ...indexOperation, artifactHash: hashText(invalidSql) }],
+              history,
+            );
+            await expect(
+              applyPostgresDataPlan({ workspace, ...invalidApproval, connection: () => undefined }),
+            ).rejects.toMatchObject({ reason: "unsupported-index-statement" });
+          }
+          await writeFile(join(workspace, indexOperation.artifact), indexSql);
           const indexApproval = await authorizeOperations(
             workspace,
             "index",
