@@ -20,6 +20,8 @@ type ChangeKind =
   | "nullable-column"
   | "column-removed"
   | "type-or-precision"
+  | "column-default"
+  | "source-default-unverified"
   | "source-type-unverified"
   | "column-semantics"
   | "source-mapping"
@@ -121,6 +123,7 @@ const NO_VERSION_CHANGE = new Set<ChangeKind>([
   "opaque-transform",
   "source-coverage",
   "source-type-unverified",
+  "source-default-unverified",
 ]);
 
 function different(a: unknown, b: unknown): boolean {
@@ -209,6 +212,7 @@ type SourceColumn = {
   readonly nullable: boolean;
   readonly enumType?: readonly string[];
   readonly hasDatabaseDefault?: boolean;
+  readonly defaultHash?: string;
 };
 
 function sourceColumns(node: DataNode | undefined): Readonly<Record<string, SourceColumn>> {
@@ -247,10 +251,17 @@ function enumEvidenceMissing(before: SourceColumn, after: SourceColumn): boolean
 
 function differentDatabaseDefault(before: SourceColumn, after: SourceColumn): boolean {
   return (
-    before.hasDatabaseDefault !== undefined &&
-    after.hasDatabaseDefault !== undefined &&
-    before.hasDatabaseDefault !== after.hasDatabaseDefault
+    (before.hasDatabaseDefault !== undefined &&
+      after.hasDatabaseDefault !== undefined &&
+      before.hasDatabaseDefault !== after.hasDatabaseDefault) ||
+    (before.defaultHash !== undefined &&
+      after.defaultHash !== undefined &&
+      before.defaultHash !== after.defaultHash)
   );
+}
+
+function opaqueSourceDefault(column: SourceColumn): boolean {
+  return column.hasDatabaseDefault === true && column.defaultHash === undefined;
 }
 
 function differentSourceStorage(before: SourceColumn, after: SourceColumn): boolean {
@@ -311,6 +322,7 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
       if (a.nullable !== b.nullable)
         changes.push(b.nullable ? "nullable-column" : "required-column");
       if (typeChanged || a.dataType !== b.dataType) changes.push("type-or-precision");
+      if (differentDatabaseDefault(a, b)) changes.push("column-default");
       if (a.name !== b.name) changes.push("source-mapping");
       return changes;
     },
@@ -325,6 +337,8 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     compared.add(column.name);
     const previous = beforeByName.get(column.name);
     if (!previous) continue;
+    if (opaqueSourceDefault(previous) || opaqueSourceDefault(column))
+      add("source-default-unverified", field);
     if (enumEvidenceMissing(previous, column)) add("source-type-unverified", field);
     if (differentSourceStorage(previous, column)) add("physical-binding", field);
   }
@@ -596,6 +610,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       kind === "added" ||
       kind === "removed" ||
       kind === "physical-binding" ||
+      kind === "source-default-unverified" ||
       kind === "source-type-unverified"
     )
       return true;
@@ -603,8 +618,11 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     if (kind === "column-removed") {
       const previous = previousById.get(id);
       const column = sourceColumn(previous, field);
+      const reviewed = target && previous && relationFor(target, previous);
       return (
-        applicationMigration !== undefined &&
+        column !== undefined &&
+        reviewed?.state === "present" &&
+        !Object.hasOwn(reviewed.attributes, JSON.stringify(["columns", column.name])) &&
         !desiredOwners.some(
           ({ schema, table, columns }) =>
             schema === previous?.definition.schema &&
@@ -626,7 +644,10 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     return (
       column &&
       (baselineColumns(node, column.name).some(
-        (old) => differentSourceStorage(old, column) || enumEvidenceMissing(old, column),
+        (old) =>
+          differentSourceStorage(old, column) ||
+          enumEvidenceMissing(old, column) ||
+          opaqueSourceDefault(old),
       ) ||
         previous?.state !== "present" ||
         !isApplicationTable(previous.attributes) ||
@@ -668,6 +689,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     if (
       !node ||
       kind === "removed" ||
+      kind === "source-default-unverified" ||
       kind === "source-type-unverified" ||
       node.definition.owner === "warehouse"
     )
@@ -739,7 +761,10 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     target &&
     hash(target) === hash(actual) &&
     desiredOwners.every((owner) => containsDeclaration(target, owner)) &&
-    bindingChanges.every((change) => confirmsBinding(target, change));
+    bindingChanges.every(
+      (change) =>
+        byId.get(change.node)?.definition.owner === "warehouse" || confirmsBinding(target, change),
+    );
   const applicationBindings = bindingChanges.filter(
     ({ node }) => byId.get(node)?.definition.owner === "application",
   );
@@ -849,44 +874,42 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     });
   else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
     nativeOperations.push({ owner: "application", disposition: "manual" });
-  if (schemaState !== "matches-reviewed-target") {
-    if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
-      const files = Object.keys(desired.manifest.artifacts)
-        .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
-        .sort();
-      const transitions = backfillRequirements.filter(({ node }) => {
+  if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
+    const files = Object.keys(desired.manifest.artifacts)
+      .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
+      .sort();
+    const transitions = backfillRequirements.filter(({ node }) => {
+      const definition = byId.get(node)?.definition;
+      return (
+        previousById.has(node) &&
+        definition?.owner === "warehouse" &&
+        definition.connection === connection
+      );
+    });
+    if (
+      destructiveChanges.some(({ node }) => {
         const definition = byId.get(node)?.definition;
-        return (
-          previousById.has(node) &&
-          definition?.owner === "warehouse" &&
-          definition.connection === connection
-        );
+        return definition?.owner === "warehouse" && definition.connection === connection;
+      }) ||
+      files.length !== 1
+    )
+      nativeOperations.push({
+        owner: "warehouse",
+        disposition: "manual",
+        ...(transitions.length ? { changes: transitions } : {}),
       });
-      if (
-        destructiveChanges.some(({ node }) => {
-          const definition = byId.get(node)?.definition;
-          return definition?.owner === "warehouse" && definition.connection === connection;
-        }) ||
-        files.length !== 1
-      )
+    else {
+      nativeOperations.push({
+        owner: "warehouse",
+        disposition: "review-generated-sql",
+        artifact: `desired/${files[0]}`,
+      });
+      if (transitions.length)
         nativeOperations.push({
           owner: "warehouse",
           disposition: "manual",
-          ...(transitions.length ? { changes: transitions } : {}),
+          changes: transitions,
         });
-      else {
-        nativeOperations.push({
-          owner: "warehouse",
-          disposition: "review-generated-sql",
-          artifact: `desired/${files[0]}`,
-        });
-        if (transitions.length)
-          nativeOperations.push({
-            owner: "warehouse",
-            disposition: "manual",
-            changes: transitions,
-          });
-      }
     }
   }
   const validationSteps = [
@@ -900,6 +923,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       : []),
     ...(changes.some(({ kind }) => kind === "source-type-unverified")
       ? ["review-source-type-evidence"]
+      : []),
+    ...(changes.some(({ kind }) => kind === "source-default-unverified")
+      ? ["review-source-default-evidence"]
       : []),
     ...(changes.some(({ kind }) => kind === "source-coverage")
       ? ["review-source-coverage-evidence"]

@@ -3,13 +3,14 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { bigint, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, integer, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { c, defineFact } from "@croco/warehouse-core";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
 import { compileDataConfig } from "../libs/compiler";
 import { hash } from "../libs/artifactHash";
 import { createDataChangePlan, verifyDataChangePlan } from "../libs/changePlan";
-import { managedPostgresObjects } from "../libs/postgresInspection";
+import { managedPostgresObjects, postgresColumnTypeHash } from "../libs/postgresInspection";
 import { generateDataArtifacts } from "../libs/generate";
 import { readReviewedDataArtifacts } from "../libs/planArtifacts";
 import {
@@ -598,6 +599,38 @@ describe("data change plan", () => {
       });
       expect(wrongFact.schemaState).toBe("drift");
       expect(wrongFact.nativeOperations).toEqual(plan.nativeOperations);
+      const declaredColumns = physical as {
+        readonly name: string;
+        sqlType: string;
+        nullable: boolean;
+      }[];
+      const installedCatalog = {
+        ...relationsWithoutFactColumns,
+        objects: relationsWithoutFactColumns.objects.map((object) =>
+          object.table === desiredModel?.definition.table
+            ? {
+                ...object,
+                attributes: {
+                  ...object.attributes,
+                  ...Object.fromEntries(
+                    declaredColumns.flatMap(({ name, sqlType, nullable }) => [
+                      [JSON.stringify(["columns", name]), hash(name)],
+                      [JSON.stringify(["column-type", name]), postgresColumnTypeHash(sqlType)],
+                      [JSON.stringify(["column-nullable", name]), hash(nullable)],
+                    ]),
+                  ),
+                },
+              }
+            : object,
+        ),
+      };
+      const installed = createDataChangePlan({
+        ...input,
+        actualSnapshot: installedCatalog,
+        desiredSnapshot: installedCatalog,
+      });
+      expect(installed.schemaState).toBe("matches-reviewed-target");
+      expect(installed.nativeOperations).toEqual(plan.nativeOperations);
 
       const unversionedSnapshot = emptyScope(baseline.manifest, unversioned.manifest);
       expect(() =>
@@ -1070,6 +1103,17 @@ describe("data change plan", () => {
         },
       };
       expect(createDataChangePlan(removal).schemaState).toBe("matches-reviewed-target");
+      const retainedColumn = createDataChangePlan({
+        ...removal,
+        actualSnapshot: confirmed,
+        desiredSnapshot: confirmed,
+        applicationMigration: {
+          ...applicationMigration,
+          sql: "CREATE INDEX scoped_memo ON payments (memo);",
+        },
+      });
+      expect(retainedColumn.schemaState).toBe("matches-reviewed-target");
+      expect(retainedColumn.nativeOperations).toEqual(unsafeMatch.nativeOperations);
       for (const incorrectPreimage of [
         view,
         {
@@ -1308,6 +1352,61 @@ describe("data change plan", () => {
     });
     expect(plan.schemaState).toBe("matches-baseline");
     expect(plan.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
+  });
+
+  it("versions changes to literal defaults and keeps generated defaults in owner review", async () => {
+    const revision = async (number: number, version: number, generated = false) => {
+      const payments = pgTable("payments", {
+        amount: generated
+          ? integer("amount")
+              .notNull()
+              .generatedAlwaysAs(sql`${number}`)
+          : integer("amount").notNull().default(number),
+      });
+      const { manifest } = await compileDataConfig({
+        ...fixture(),
+        models: [],
+        pipelines: [],
+        sources: [
+          oltpSourceRef("payments", payments, {
+            version,
+            connection: "primary",
+            location,
+            columns: { amount: "amount" },
+          }),
+        ],
+      });
+      return { manifest, descriptors: new Map() };
+    };
+    const baseline = await revision(42, 1);
+    const desired = await revision(99, 2);
+    const snapshot = emptyScope(baseline.manifest, desired.manifest);
+    const input = {
+      baseline,
+      desired,
+      connection: "primary",
+      baselineSnapshot: snapshot,
+      actualSnapshot: snapshot,
+    };
+    const plan = createDataChangePlan(input);
+    expect(plan.changes).toContainEqual({
+      node: "source:payments",
+      field: "amount",
+      kind: "column-default",
+      location,
+    });
+    expect(plan.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
+    const unversioned = await revision(99, 1);
+    expect(() => createDataChangePlan({ ...input, desired: unversioned })).toThrow(
+      expect.objectContaining({ reason: "declaration-version-required" }),
+    );
+    const generated = createDataChangePlan({
+      ...input,
+      baseline: await revision(42, 1, true),
+      desired: await revision(99, 1, true),
+    });
+    expect(generated.validationSteps).toContain("review-source-default-evidence");
+    expect(generated.nativeOperations).toEqual(plan.nativeOperations);
   });
 
   it("distinguishes missing legacy enum evidence from a versioned label change", async () => {

@@ -10,7 +10,7 @@ import {
   PostgresWarehouseWriter,
 } from "@croco/warehouse-postgres/facts";
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { compileDataConfig } from "../libs/compiler";
 import { createDataChangePlan } from "../libs/changePlan";
@@ -114,6 +114,16 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         reason: "inspection-authentication-failed",
         message: "PostgreSQL schema inspection did not complete.",
       });
+      const passwordless = new URL(url);
+      passwordless.password = "";
+      vi.stubEnv("PGPASSWORD", password);
+      try {
+        await expect(
+          inspectPostgresDataSchema([manifest], "warehouse", passwordless.href),
+        ).rejects.toMatchObject({ reason: "inspection-authentication-failed" });
+      } finally {
+        vi.unstubAllEnvs();
+      }
       expect((await capture()).objects).toEqual([
         { schema: "reviewed", table: "payments", state: "unknown", attributes: {} },
       ]);

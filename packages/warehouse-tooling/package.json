@@ -64,7 +64,8 @@
     "@croco/warehouse-core": "workspace:*",
     "@croco/warehouse-postgres": "workspace:*",
     "drizzle-orm": "catalog:",
-    "pg": "8.22.0"
+    "pg": "8.22.0",
+    "pg-connection-string": "2.14.0"
   },
   "devDependencies": {
     "@croco/testing-resources": "workspace:*",

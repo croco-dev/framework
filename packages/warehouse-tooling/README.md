@@ -66,7 +66,7 @@ Legacy source manifests that lack an enum fingerprint require type review when t
 
 Changed or unavailable source coverage evidence requires review because it affects whether the pipeline can publish. Coverage describes the input snapshot and can change without a pipeline version increase.
 
-Use the same two artifact directories and logical connection ID for every schema snapshot in a plan. The inspected scope is the union of their declared relations. Capture the baseline from a database with the reviewed baseline schema, then capture the actual target. Use a PostgreSQL login with read-only credentials and schema usage. Select the connection URL with an explicit environment variable name. The URL names the host or Unix socket, database, and user. The port defaults to 5432. Without a password in the URL, the PostgreSQL driver can use its configured authentication for that identity. TLS credentials must refer to regular files supplied by the operator. The manifest supplies the logical ID and relation scope.
+Use the same two artifact directories and logical connection ID for every schema snapshot in a plan. The inspected scope is the union of their declared relations. Capture the baseline from a database with the reviewed baseline schema, then capture the actual target. Use a PostgreSQL login with read-only credentials and schema usage. Select the connection URL with an explicit environment variable name. The URL names the host or Unix socket, database, and user. The port defaults to 5432. Supply a password in the selected URL when the server requires one. TLS credentials must refer to regular files supplied by the operator. The manifest supplies the logical ID and relation scope.
 
 ```sh
 CROCO_DB_URL="$READONLY_BASELINE_URL" croco data inspect \
@@ -83,8 +83,6 @@ croco data plan --baseline ./reviewed/baseline --desired ./reviewed/desired \
 ```
 
 Inspection reads PostgreSQL catalog metadata in a read-only transaction. It fingerprints columns, constraints, indexes, owners, view definitions and partition bounds without saving raw definitions or customer rows. Inspection reports unknown when the login lacks schema usage or read access for a declared relation. For application sources, column fingerprints cover the declared mapping. Relation-level metadata can still signal a change that needs the application owner's review.
-
-When the PostgreSQL driver uses a password file, it can print file-permission or file-read diagnostics to stderr. Including the password in the selected connection URL avoids those password-file messages.
 
 The plan distinguishes changes to declarations from changes observed in the target database and includes source locations for affected models and pipelines. Custom processors and legacy pipelines whose processor evidence is missing can leave an impact unknown. Column removals and ambiguous replacements require a manual plan. Grain changes and nullable-to-required changes record backfill and validation prerequisites. When an existing warehouse fact gets a new table, the plan also records a manual data move and cutover, including when the declaration only adds a nullable column.
 

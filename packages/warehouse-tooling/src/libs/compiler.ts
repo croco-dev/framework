@@ -162,6 +162,14 @@ export async function compileDataConfig(
                   ...(typeColumn === column ? [] : ["array"]),
                 ]
               : undefined;
+          const defaultValue = column.default;
+          const defaultHash =
+            !column.generated &&
+            !column.generatedIdentity &&
+            (defaultValue === null ||
+              ["string", "number", "boolean", "bigint"].includes(typeof defaultValue))
+              ? hash([typeof defaultValue, String(defaultValue)])
+              : undefined;
           return [
             field,
             {
@@ -174,6 +182,7 @@ export async function compileDataConfig(
                 column.default !== undefined ||
                 column.generated !== undefined ||
                 column.generatedIdentity !== undefined,
+              ...(defaultHash ? { defaultHash } : {}),
             },
           ];
         }),

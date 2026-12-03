@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { Socket } from "node:net";
+import { parseIntoClientConfig } from "pg-connection-string";
 import { hash } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import { requirePlanInput } from "./planArtifacts";
@@ -305,23 +306,38 @@ export async function inspectPostgresDataSchema(
       /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535,
       "invalid-inspection-connection",
     );
-    params.set("port", port);
-    params.delete("connectionTimeoutMillis");
-    params.delete("query_timeout");
-    params.delete("options");
-    params.delete("stream");
     for (const name of ["sslkey", "sslcert", "sslrootcert"]) {
       const path = params.getAll(name).at(-1);
       if (path) requirePlanInput((await stat(path)).isFile(), "inspection-connection-failed");
     }
+    const connectionConfig = parseIntoClientConfig(url.href);
+    requirePlanInput(
+      connectionConfig.user && connectionConfig.host && connectionConfig.database,
+      "invalid-inspection-connection",
+    );
     const { default: pg } = await import("pg");
-    client = new pg.Client({
-      connectionString: url.href,
+    // Passing a callback without a URL password prevents pg's ambient password lookup.
+    const options = {
+      user: connectionConfig.user,
+      host: connectionConfig.host,
+      database: connectionConfig.database,
+      port: Number(port),
+      password:
+        connectionConfig.password ||
+        (() => {
+          throw new DataConfigProblem(
+            "inspection-authentication-failed",
+            "PostgreSQL schema inspection did not complete.",
+          );
+        }),
+      ssl: connectionConfig.ssl ?? false,
+      sslnegotiation: params.getAll("sslnegotiation").at(-1),
       connectionTimeoutMillis: 5000,
       query_timeout: 10000,
       options: "-c default_transaction_read_only=on",
       stream: () => socket,
-    });
+    };
+    client = new pg.Client(options);
     // The driver also emits transport failures outside the query promise.
     client.on("error", (error: Error) => {
       transportError = error;
