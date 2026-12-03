@@ -20,6 +20,7 @@ import {
   postgresModel,
 } from "../libs/config";
 import type { DataConfig, DataManifest } from "../libs/types";
+import type { PostgresSchemaSnapshot } from "../libs/postgresInspection";
 
 const location = { file: "src/data.ts", line: 3, column: 1 };
 const table = pgTable("payments", {
@@ -990,6 +991,80 @@ describe("data change plan", () => {
       expect(completed.schemaState).toBe("matches-reviewed-target");
       expect(completed.nativeOperations).toEqual([]);
 
+      const withAlias = await review(
+        {
+          ...fixture(),
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableBefore, {
+              version: 1,
+              columns: { id: "id", oldId: "id", at: "at" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "alias-baseline"),
+      );
+      const mixed = await review(
+        {
+          ...fixture(),
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableAfter, {
+              version: 2,
+              columns: { id: "id", at: "at", memo: "memo" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "mixed-desired"),
+      );
+      const mixedScope = emptyScope(withAlias.manifest, mixed.manifest);
+      const withApplicationEvidence = (present: PostgresSchemaSnapshot) => ({
+        ...mixedScope,
+        objects: [
+          ...mixedScope.objects.filter(({ table }) => table !== "payments"),
+          ...present.objects,
+        ],
+      });
+      const installedApplication = withApplicationEvidence(confirmed);
+      const outstandingWarehouse = createDataChangePlan({
+        ...input,
+        baseline: withAlias,
+        desired: mixed,
+        baselineSnapshot: withApplicationEvidence(input.baselineSnapshot),
+        actualSnapshot: installedApplication,
+        desiredSnapshot: installedApplication,
+      });
+      expect(outstandingWarehouse.nativeOperations).toEqual([
+        {
+          owner: "warehouse",
+          disposition: "review-generated-sql",
+          artifact: "desired/migrations/001_reviewed.sql",
+        },
+      ]);
+      const unknownBaseline = withApplicationEvidence({
+        ...input.baselineSnapshot,
+        objects: input.baselineSnapshot.objects.map((object) => ({
+          ...object,
+          state: "unknown" as const,
+          attributes: {},
+        })),
+      });
+      const unprovenApplication = createDataChangePlan({
+        ...input,
+        baseline: withAlias,
+        desired: mixed,
+        baselineSnapshot: unknownBaseline,
+        actualSnapshot: installedApplication,
+        desiredSnapshot: installedApplication,
+      });
+      expect(unprovenApplication.schemaState).toBe("unknown");
+      expect(unprovenApplication.nativeOperations).toContainEqual(unsafeMatch.nativeOperations[0]);
+
       const samePrecision = await review(
         {
           ...fixture(),
@@ -1058,6 +1133,36 @@ describe("data change plan", () => {
           desiredSnapshot: wrongExistingColumn,
         }).nativeOperations,
       ).toEqual(unsafeMatch.nativeOperations);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("requires review for a new external binding absent from both observed catalogs", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const config = { ...fixture(), pipelines: [] };
+      const baseline = await review(config, join(directory, "baseline"));
+      const external = externalModel(
+        { ...fact(), name: "report" },
+        { connection: "primary", schema: "public", table: "report_view", location },
+      );
+      const desired = await review(
+        { ...config, models: [...config.models, external] },
+        join(directory, "desired"),
+      );
+      const snapshot = emptyScope(baseline.manifest, desired.manifest);
+      const plan = createDataChangePlan({
+        baseline,
+        desired,
+        connection: "primary",
+        baselineSnapshot: snapshot,
+        actualSnapshot: snapshot,
+      });
+      expect(plan.schemaState).toBe("matches-baseline");
+      expect(plan.compatibility).toBe("requires-review");
+      expect(plan.nativeOperations).toEqual([]);
+      expect(plan.validationSteps).toEqual(["review-external-bindings"]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

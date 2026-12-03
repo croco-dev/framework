@@ -496,6 +496,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
   const byId = new Map(
     [...baseline.manifest.nodes, ...desired.manifest.nodes].map((node) => [node.id, node]),
   );
+  const desiredOwners = managedPostgresObjects([desired.manifest], connection);
   const previousById = new Map(baseline.manifest.nodes.map((node) => [node.id, node]));
   const relationFor = (rows: ReturnType<typeof checkedSnapshot>, node: DataNode) =>
     rows.find(
@@ -514,7 +515,20 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     if (node?.definition.connection !== connection) return false;
     if (kind === "added" || kind === "removed" || kind === "physical-binding") return true;
     if (node.kind !== "source") return false;
-    if (kind === "column-removed") return applicationMigration !== undefined;
+    if (kind === "column-removed") {
+      const previous = previousById.get(id);
+      const column = sourceColumn(previous, field);
+      return (
+        applicationMigration !== undefined &&
+        !desiredOwners.some(
+          ({ schema, table, columns }) =>
+            schema === previous?.definition.schema &&
+            table === previous?.definition.table &&
+            column &&
+            columns?.includes(column.name),
+        )
+      );
+    }
     if (
       kind !== "nullable-column-added" &&
       kind !== "required-column-added" &&
@@ -532,78 +546,114 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         !observedColumnMatches(observed.attributes, column))
     );
   });
-  const desiredOwners = managedPostgresObjects([desired.manifest], connection);
-  const targetContainsDeclarations =
-    target &&
-    desiredOwners.every(({ schema, table, owner }) => {
-      const object = target.find((row) => row.schema === schema && row.table === table);
-      if (object?.state !== "present") return false;
-      if (owner === "warehouse" && object.attributes['["kind"]'] !== hash("r")) return false;
-      const declared = desired.manifest.nodes.flatMap(({ kind, definition }) => {
-        if (
-          definition.owner !== owner ||
-          definition.connection !== connection ||
-          definition.schema !== schema ||
-          definition.table !== table
-        )
-          return [];
-        if (kind === "source")
-          return Object.values(definition.columns as Record<string, SourceColumn>);
-        if (kind === "model" && owner === "warehouse" && Array.isArray(definition.columns))
-          return definition.columns as Pick<SourceColumn, "name" | "sqlType" | "nullable">[];
+  const containsDeclaration = (
+    snapshot: ReturnType<typeof checkedSnapshot>,
+    { schema, table, owner }: ManagedPostgresObject,
+  ) => {
+    const object = snapshot.find((row) => row.schema === schema && row.table === table);
+    if (object?.state !== "present") return false;
+    if (owner === "warehouse" && object.attributes['["kind"]'] !== hash("r")) return false;
+    const declared = desired.manifest.nodes.flatMap(({ kind, definition }) => {
+      if (
+        definition.owner !== owner ||
+        definition.connection !== connection ||
+        definition.schema !== schema ||
+        definition.table !== table
+      )
         return [];
-      });
-      return declared.every((column) => observedColumnMatches(object.attributes, column));
+      if (kind === "source")
+        return Object.values(definition.columns as Record<string, SourceColumn>);
+      if (kind === "model" && owner === "warehouse" && Array.isArray(definition.columns))
+        return definition.columns as Pick<SourceColumn, "name" | "sqlType" | "nullable">[];
+      return [];
     });
+    return declared.every((column) => observedColumnMatches(object.attributes, column));
+  };
+  const confirmsBinding = (
+    snapshot: ReturnType<typeof checkedSnapshot>,
+    { node: id, kind, field }: DeclarationChange,
+  ) => {
+    const node = byId.get(id);
+    if (!node || kind === "removed" || node.definition.owner === "warehouse") return false;
+    if (node.kind === "source" && field !== undefined) {
+      const previousNode = previousById.get(id);
+      const relation = kind === "column-removed" ? previousNode : node;
+      if (!relation) return false;
+      const previous = relationFor(expected, relation);
+      const reviewed = relationFor(snapshot, relation);
+      if (reviewed?.state !== "present") return false;
+      if (kind === "column-removed") {
+        const old = sourceColumn(previousNode, field);
+        if (!old || previous?.state !== "present") return false;
+        const key = JSON.stringify(["columns", old.name]);
+        return Object.hasOwn(previous.attributes, key) && !Object.hasOwn(reviewed.attributes, key);
+      }
+      const column = sourceColumn(node, field);
+      if (!column) return false;
+      const old = sourceColumn(previousNode, field);
+      if (
+        old &&
+        usesSerialDefault(old) &&
+        !usesSerialDefault(column) &&
+        reviewed.attributes[JSON.stringify(["column-without-default", column.name])] !== hash(true)
+      )
+        return false;
+      const key = JSON.stringify(["columns", column.name]);
+      const restored =
+        kind !== "physical-binding" &&
+        previous?.state === "present" &&
+        observedColumnMatches(previous.attributes, column);
+      return (
+        observedColumnMatches(reviewed.attributes, column) &&
+        (restored || previous?.attributes[key] !== reviewed.attributes[key])
+      );
+    }
+    const { definition } = node;
+    return drift.some(
+      ({ owner, schema, table, state }) =>
+        state !== "unknown" &&
+        owner === definition.owner &&
+        schema === definition.schema &&
+        (table === definition.table ||
+          (Array.isArray(definition.tables) && definition.tables.includes(table))),
+    );
+  };
   const reviewedTargetMatches =
     target &&
     hash(target) === hash(actual) &&
-    targetContainsDeclarations &&
-    bindingChanges.every(({ node: id, kind, field }) => {
-      const node = byId.get(id);
-      if (!node || kind === "removed" || node.definition.owner === "warehouse") return false;
-      if (node.kind === "source" && field !== undefined) {
-        const previous = relationFor(expected, node);
-        const reviewed = relationFor(target, node);
-        if (reviewed?.state !== "present") return false;
-        if (kind === "column-removed") {
-          const old = sourceColumn(previousById.get(id), field);
-          if (!old || previous?.state !== "present") return false;
-          const key = JSON.stringify(["columns", old.name]);
-          return (
-            Object.hasOwn(previous.attributes, key) && !Object.hasOwn(reviewed.attributes, key)
-          );
-        }
-        const column = sourceColumn(node, field);
-        if (!column) return false;
-        const old = sourceColumn(previousById.get(id), field);
-        if (
-          old &&
-          usesSerialDefault(old) &&
-          !usesSerialDefault(column) &&
-          reviewed.attributes[JSON.stringify(["column-serial", column.name])] !== hash(false)
-        )
-          return false;
-        const key = JSON.stringify(["columns", column.name]);
-        const restored =
-          kind !== "physical-binding" &&
-          previous?.state === "present" &&
-          observedColumnMatches(previous.attributes, column);
-        return (
-          observedColumnMatches(reviewed.attributes, column) &&
-          (restored || previous?.attributes[key] !== reviewed.attributes[key])
-        );
-      }
-      const { definition } = node;
-      return drift.some(
-        ({ owner, schema, table, state }) =>
-          state !== "unknown" &&
-          owner === definition.owner &&
-          schema === definition.schema &&
-          (table === definition.table ||
-            (Array.isArray(definition.tables) && definition.tables.includes(table))),
+    desiredOwners.every((owner) => containsDeclaration(target, owner)) &&
+    bindingChanges.every((change) => confirmsBinding(target, change));
+  const applicationBindings = bindingChanges.filter(
+    ({ node }) => byId.get(node)?.definition.owner === "application",
+  );
+  const applicationTargetMatches =
+    target &&
+    desiredOwners.every(
+      (owner) => owner.owner !== "application" || containsDeclaration(target, owner),
+    ) &&
+    managedOwners.every(({ owner }, index) => {
+      if (owner !== "application") return true;
+      const before = expected[index];
+      const observed = actual[index];
+      const reviewed = target[index];
+      return (
+        before &&
+        observed &&
+        reviewed &&
+        before.state !== "unknown" &&
+        reviewed.state !== "unknown" &&
+        hash(reviewed) === hash(observed)
       );
-    });
+    }) &&
+    applicationBindings.every((change) => confirmsBinding(target, change));
+  const externalBindingMissing = bindingChanges.some(({ node: id, kind }) => {
+    const node = byId.get(id);
+    return (
+      kind !== "removed" &&
+      node?.definition.owner === "external" &&
+      relationFor(actual, node)?.state === "missing"
+    );
+  });
   const schemaState: ChangePlan["schemaState"] =
     drift.some((entry) => entry.state === "unknown") ||
     target?.some(({ state }) => state === "unknown")
@@ -675,7 +725,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
   }
   if (schemaState !== "matches-reviewed-target") {
-    if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "application")) {
+    if (applicationBindings.length && !applicationTargetMatches) {
       nativeOperations.push(
         applicationMigration
           ? {
@@ -727,6 +777,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
   }
   const validationSteps = [
     ...(schemaState === "drift" || schemaState === "unknown" ? ["reconcile-managed-schema"] : []),
+    ...(externalBindingMissing ? ["review-external-bindings"] : []),
     ...(impact.some(({ certainty }) => certainty === "unknown")
       ? ["review-opaque-dependencies"]
       : []),

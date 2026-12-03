@@ -163,7 +163,13 @@ type CatalogObject = {
 
 const RELATION_ATTRIBUTES = ["kind", "owner", "view", "partitioning"];
 const NAMED_ATTRIBUTES = ["columns", "constraints", "indexes"];
-const COLUMN_SHAPE_ATTRIBUTES = ["column-type", "column-nullable", "column-enum", "column-serial"];
+const COLUMN_SHAPE_ATTRIBUTES = [
+  "column-type",
+  "column-nullable",
+  "column-enum",
+  "column-serial",
+  "column-without-default",
+];
 
 export function postgresColumnTypeHash(type: string): string {
   // Normalize built-in spellings used by the compiler and by PostgreSQL's format_type.
@@ -245,8 +251,10 @@ function attributeHashes(definition: CatalogObject["definition"]): Record<string
               JSON.stringify(["column-enum", name]),
               hash([entry[7][0], entry[7][1], hash(entry[7][2])]),
             ]);
-          if (typeof entry[8] === "boolean")
-            entries.push([JSON.stringify(["column-serial", name]), hash(entry[8])]);
+          if (entry[8] === true)
+            entries.push([JSON.stringify(["column-serial", name]), hash(true)]);
+          if (entry[2] === "" && entry[3] === "" && entry[4] === null)
+            entries.push([JSON.stringify(["column-without-default", name]), hash(true)]);
         }
       }
     } else {

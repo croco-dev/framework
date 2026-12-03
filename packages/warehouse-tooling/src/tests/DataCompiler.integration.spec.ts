@@ -335,8 +335,10 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect(mismatch.schemaState).toBe("drift");
       expect(mismatch.nativeOperations).toEqual([{ owner: "application", disposition: "manual" }]);
       await connection.pool.query(
-        "ALTER TABLE shape_proof.payments ALTER COLUMN amount TYPE numeric(8,0), ALTER COLUMN id DROP DEFAULT",
+        "ALTER TABLE shape_proof.payments ALTER COLUMN amount TYPE numeric(8,0), ALTER COLUMN id SET DEFAULT 42",
       );
+      const differentDefault = await capture();
+      await connection.pool.query("ALTER TABLE shape_proof.payments ALTER COLUMN id DROP DEFAULT");
       const withoutDefault = await capture();
       const unprovedSerial = createDataChangePlan({
         ...input,
@@ -366,6 +368,15 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
           artifact: "application/drizzle/remove-default.sql",
         },
       ]);
+      const pending = createDataChangePlan({
+        ...keepMigration,
+        actualSnapshot: differentDefault,
+        desiredSnapshot: differentDefault,
+      });
+      expect(pending.schemaState).toBe("drift");
+      expect(pending.nativeOperations).toEqual(
+        createDataChangePlan(keepMigration).nativeOperations,
+      );
       const confirmed = createDataChangePlan({
         ...keepMigration,
         actualSnapshot: withoutDefault,
