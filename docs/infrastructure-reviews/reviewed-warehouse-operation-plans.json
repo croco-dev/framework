@@ -52,7 +52,7 @@
       "reason": "The provider-independent operation contract validates ordering, execution modes, and receipt identity.",
       "files": {
         "packages/migration-runner/src/index.ts": "3f99edf2e0f44b1092376f19ee3a2e8740cc7fcde4318fa64ce803540dc740e7",
-        "packages/migration-runner/src/libs/OperationDriver.ts": "7713e770622637ece498326fbc899d62d32363bf1f6489ccd08deec3e391dda6"
+        "packages/migration-runner/src/libs/OperationDriver.ts": "85090d361e96447db9c9b9d454b7037b6d9870a2e25f5120d2aaf43c66d81a01"
       },
       "catalogRuntimes": [],
       "profiles": {

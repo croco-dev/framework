@@ -14,6 +14,7 @@ export type MigrationOperation<Condition = unknown> = {
   readonly recovery: "rollback" | "forward-fix" | "manual-reconcile";
 };
 
+/** Every receipt carries the plan ID, operation ID, expected artifact hash, and attempt number. */
 export type OperationReceipt = {
   readonly planId: string;
   readonly operationId: string;
