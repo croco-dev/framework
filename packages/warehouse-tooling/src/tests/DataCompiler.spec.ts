@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { bigint, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { c, defineFact } from "@croco/warehouse-core";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
 import { compileDataConfig } from "../libs/compiler";
@@ -1008,6 +1008,82 @@ describe("data change plan", () => {
       expect(viewReplacement.schemaState).toBe("drift");
       expect(viewReplacement.nativeOperations).toEqual(unsafeMatch.nativeOperations);
 
+      const expanded = await review(
+        {
+          ...fixture(),
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableAfter, {
+              version: 1,
+              columns: { id: "id", at: "at", memo: "memo" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "with-removed-column"),
+      );
+      const withoutMemo = await review(
+        {
+          ...fixture(),
+          models: [],
+          pipelines: [],
+          sources: [
+            oltpSourceRef("payments", tableAfter, {
+              version: 2,
+              columns: { id: "id", at: "at" },
+              location,
+              connection: "primary",
+            }),
+          ],
+        },
+        join(directory, "without-removed-column"),
+      );
+      const removalTarget = snapshot("3", false, false);
+      const removal = {
+        ...input,
+        baseline: expanded,
+        desired: withoutMemo,
+        baselineSnapshot: confirmed,
+        actualSnapshot: removalTarget,
+        desiredSnapshot: removalTarget,
+        applicationMigration: {
+          ...applicationMigration,
+          sql: "ALTER TABLE payments DROP COLUMN memo;",
+        },
+      };
+      expect(createDataChangePlan(removal).nativeOperations).toEqual([]);
+      for (const incorrectPreimage of [
+        view,
+        {
+          ...confirmed,
+          objects: confirmed.objects.map((object) => ({
+            ...object,
+            attributes: { ...object.attributes, '["column-type","memo"]': hash("integer") },
+          })),
+        },
+      ]) {
+        expect(
+          createDataChangePlan({ ...removal, baselineSnapshot: incorrectPreimage })
+            .nativeOperations,
+        ).toEqual(unsafeMatch.nativeOperations);
+      }
+      const indexOnlyMigration = createDataChangePlan({
+        ...input,
+        baseline: expanded,
+        desired: expanded,
+        baselineSnapshot: confirmed,
+        actualSnapshot: confirmed,
+        desiredSnapshot: confirmed,
+        applicationMigration: {
+          ...applicationMigration,
+          sql: "CREATE INDEX scoped_memo ON payments (memo);",
+        },
+      });
+      expect(indexOnlyMigration.nativeOperations).toEqual(unsafeMatch.nativeOperations);
+      expect(indexOnlyMigration.compatibility).toBe("requires-review");
+
       const withAlias = await review(
         {
           ...fixture(),
@@ -1121,7 +1197,7 @@ describe("data change plan", () => {
           baselineSnapshot: alreadyHasColumn,
           actualSnapshot: alreadyHasColumn,
         }).nativeOperations,
-      ).toEqual([]);
+      ).toEqual(unsafeMatch.nativeOperations);
       expect(
         createDataChangePlan({
           ...input,
@@ -1153,6 +1229,61 @@ describe("data change plan", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("distinguishes missing legacy enum evidence from a versioned label change", async () => {
+    const declarations = async (label: string) => {
+      const paymentStatus = pgEnum("payment_status", ["paid", label]);
+      const payments = pgTable("payments", { status: paymentStatus("status").array() });
+      const { manifest } = await compileDataConfig({
+        ...fixture(),
+        pipelines: [],
+        models: [],
+        sources: [
+          oltpSourceRef("payments", payments, {
+            connection: "primary",
+            columns: { status: "status" },
+            location,
+          }),
+        ],
+      });
+      return { manifest, descriptors: new Map() };
+    };
+    const desired = await declarations("pending");
+    const legacyManifest = {
+      ...desired.manifest,
+      nodes: desired.manifest.nodes.map((node) => {
+        const definition = {
+          ...node.definition,
+          columns: {
+            status: {
+              name: "status",
+              sqlType: "payment_status[]",
+              dataType: "array",
+              nullable: true,
+            },
+          },
+        };
+        return { ...node, definition, physicalHash: hash(definition) };
+      }),
+    };
+    const snapshot = emptyScope(legacyManifest, desired.manifest);
+    const input = {
+      baseline: { ...desired, manifest: legacyManifest },
+      desired,
+      connection: "primary",
+      baselineSnapshot: snapshot,
+      actualSnapshot: snapshot,
+    };
+    const plan = createDataChangePlan(input);
+    expect(plan.changes).toEqual([
+      { node: "source:payments", field: "status", kind: "source-type-unverified", location },
+    ]);
+    expect(plan.validationSteps).toContain("review-source-type-evidence");
+    const changed = await declarations("settled");
+    expect(() => createDataChangePlan({ ...input, baseline: desired, desired: changed })).toThrow(
+      expect.objectContaining({ reason: "declaration-version-required" }),
+    );
   });
 
   it("requires review for a new external binding absent from both observed catalogs", async () => {

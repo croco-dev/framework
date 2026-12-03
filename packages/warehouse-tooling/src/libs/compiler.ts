@@ -170,6 +170,10 @@ export async function compileDataConfig(
               dataType: column.dataType,
               nullable: !column.notNull,
               ...(enumType ? { enumType } : {}),
+              hasDatabaseDefault:
+                column.default !== undefined ||
+                column.generated !== undefined ||
+                column.generatedIdentity !== undefined,
             },
           ];
         }),

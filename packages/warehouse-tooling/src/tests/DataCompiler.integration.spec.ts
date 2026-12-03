@@ -257,12 +257,20 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         status: paymentStatus("status"),
         history: paymentStatus("history").array(),
       });
+      const explicitDefault = schema.table("payments", {
+        label: text("label"),
+        id: integer("id").notNull().default(42),
+        amount: numeric("amount", { precision: 8 }),
+        currency: char("currency", { length: 3 }),
+        status: paymentStatus("status"),
+        history: paymentStatus("history").array(),
+      });
       const config = (
         version: number,
         columns: Readonly<
           Record<string, "label" | "id" | "amount" | "currency" | "status" | "history">
         >,
-        source: typeof table | typeof plain = table,
+        source: typeof table | typeof plain | typeof explicitDefault = table,
       ) =>
         compileDataConfig({
           connections: [{ id: "warehouse", env: "DATABASE_URL" }],
@@ -403,6 +411,21 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       });
       expect(confirmed.schemaState).toBe("matches-reviewed-target");
       expect(confirmed.nativeOperations).toEqual([]);
+      const withoutSerialWithDefault = await config(3, fields, explicitDefault);
+      const expectConstantDefault = createDataChangePlan({
+        ...keepMigration,
+        desired: { manifest: withoutSerialWithDefault.manifest, descriptors: new Map() },
+        actualSnapshot: withoutDefault,
+        desiredSnapshot: withoutDefault,
+        applicationMigration: {
+          ...keepMigration.applicationMigration,
+          sql: "ALTER TABLE shape_proof.payments ALTER COLUMN id SET DEFAULT 42;",
+        },
+      });
+      expect(expectConstantDefault.schemaState).toBe("drift");
+      expect(expectConstantDefault.nativeOperations).toEqual(
+        createDataChangePlan(keepMigration).nativeOperations,
+      );
     }, 30_000);
 
     it("installs compiler SQL in public and serves validated published rows without runtime installers", async () => {

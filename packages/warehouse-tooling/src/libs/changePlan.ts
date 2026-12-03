@@ -20,6 +20,7 @@ type ChangeKind =
   | "nullable-column"
   | "column-removed"
   | "type-or-precision"
+  | "source-type-unverified"
   | "column-semantics"
   | "source-mapping"
   | "grain-or-identity"
@@ -119,6 +120,7 @@ const NO_VERSION_CHANGE = new Set<ChangeKind>([
   "physical-binding",
   "opaque-transform",
   "source-coverage",
+  "source-type-unverified",
 ]);
 
 function different(a: unknown, b: unknown): boolean {
@@ -206,6 +208,7 @@ type SourceColumn = {
   readonly dataType: string;
   readonly nullable: boolean;
   readonly enumType?: readonly string[];
+  readonly hasDatabaseDefault?: boolean;
 };
 
 function sourceColumns(node: DataNode | undefined): Readonly<Record<string, SourceColumn>> {
@@ -227,7 +230,27 @@ function isApplicationTable(attributes: Readonly<Record<string, string>>): boole
 }
 
 function differentSourceType(before: SourceColumn, after: SourceColumn): boolean {
-  return before.sqlType !== after.sqlType || different(before.enumType, after.enumType);
+  return (
+    before.sqlType !== after.sqlType ||
+    (before.enumType !== undefined &&
+      after.enumType !== undefined &&
+      different(before.enumType, after.enumType))
+  );
+}
+
+function enumEvidenceMissing(before: SourceColumn, after: SourceColumn): boolean {
+  return (
+    before.sqlType === after.sqlType &&
+    (before.enumType === undefined) !== (after.enumType === undefined)
+  );
+}
+
+function differentDatabaseDefault(before: SourceColumn, after: SourceColumn): boolean {
+  return (
+    before.hasDatabaseDefault !== undefined &&
+    after.hasDatabaseDefault !== undefined &&
+    before.hasDatabaseDefault !== after.hasDatabaseDefault
+  );
 }
 
 function observedColumnMatches(
@@ -281,9 +304,12 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
     if (!column || compared.has(column.name)) continue;
     compared.add(column.name);
     const previous = beforeByName.get(column.name);
+    if (!previous) continue;
+    if (enumEvidenceMissing(previous, column)) add("source-type-unverified", field);
     if (
-      previous &&
-      (differentSourceType(previous, column) || previous.nullable !== column.nullable)
+      differentSourceType(previous, column) ||
+      previous.nullable !== column.nullable ||
+      differentDatabaseDefault(previous, column)
     )
       add("physical-binding", field);
   }
@@ -528,6 +554,18 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     rows.find(
       ({ schema, table }) => schema === node.definition.schema && table === node.definition.table,
     );
+  const baselineColumns = (relation: DataNode, name: string) =>
+    baseline.manifest.nodes
+      .filter(
+        (node) =>
+          node.kind === "source" &&
+          node.definition.connection === relation.definition.connection &&
+          node.definition.schema === relation.definition.schema &&
+          node.definition.table === relation.definition.table,
+      )
+      .flatMap((node) =>
+        Object.values(sourceColumns(node)).filter((column) => column.name === name),
+      );
   const retiredBindings = changes.filter(
     ({ node, kind, field }) =>
       kind === "physical-binding" &&
@@ -539,7 +577,13 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
   const bindingChanges = changes.filter(({ node: id, kind, field }) => {
     const node = byId.get(id);
     if (node?.definition.connection !== connection) return false;
-    if (kind === "added" || kind === "removed" || kind === "physical-binding") return true;
+    if (
+      kind === "added" ||
+      kind === "removed" ||
+      kind === "physical-binding" ||
+      kind === "source-type-unverified"
+    )
+      return true;
     if (node.kind !== "source") return false;
     if (kind === "column-removed") {
       const previous = previousById.get(id);
@@ -603,41 +647,48 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     { node: id, kind, field }: DeclarationChange,
   ) => {
     const node = byId.get(id);
-    if (!node || kind === "removed" || node.definition.owner === "warehouse") return false;
+    if (
+      !node ||
+      kind === "removed" ||
+      kind === "source-type-unverified" ||
+      node.definition.owner === "warehouse"
+    )
+      return false;
     if (node.kind === "source" && field !== undefined) {
       const previousNode = previousById.get(id);
       const relation = kind === "column-removed" ? previousNode : node;
       if (!relation) return false;
       const previous = relationFor(expected, relation);
       const reviewed = relationFor(snapshot, relation);
-      if (reviewed?.state !== "present") return false;
-      if (kind === "column-removed") {
-        const old = sourceColumn(previousNode, field);
-        if (!old || previous?.state !== "present") return false;
-        const key = JSON.stringify(["columns", old.name]);
-        return Object.hasOwn(previous.attributes, key) && !Object.hasOwn(reviewed.attributes, key);
-      }
-      const column = sourceColumn(node, field);
+      if (reviewed?.state !== "present" || !isApplicationTable(reviewed.attributes)) return false;
+      const column = sourceColumn(kind === "column-removed" ? previousNode : node, field);
       if (!column) return false;
-      const old = Object.values(sourceColumns(previousNode)).find(
-        ({ name }) => name === column.name,
-      );
-      if (
-        kind === "physical-binding" &&
-        (!old ||
-          previous?.state !== "present" ||
-          !isApplicationTable(previous.attributes) ||
-          !observedColumnMatches(previous.attributes, old))
-      )
-        return false;
-      if (
-        old &&
-        usesSerialDefault(old) &&
-        !usesSerialDefault(column) &&
-        reviewed.attributes[JSON.stringify(["column-without-default", column.name])] !== hash(true)
-      )
-        return false;
+      const oldColumns = baselineColumns(relation, column.name);
       const key = JSON.stringify(["columns", column.name]);
+      const previousTable =
+        previous?.state === "present" && isApplicationTable(previous.attributes);
+      const typedPreimage =
+        previousTable &&
+        oldColumns.length > 0 &&
+        oldColumns.every((old) => observedColumnMatches(previous.attributes, old));
+      if (kind === "column-removed") {
+        return typedPreimage && !Object.hasOwn(reviewed.attributes, key);
+      }
+      if (
+        column.hasDatabaseDefault ||
+        oldColumns.some((old) => enumEvidenceMissing(old, column)) ||
+        ((kind === "physical-binding" || oldColumns.length > 0) && !typedPreimage) ||
+        (previous?.state === "present" && !previousTable)
+      )
+        return false;
+      if (
+        oldColumns.some(usesSerialDefault) &&
+        !usesSerialDefault(column) &&
+        (column.hasDatabaseDefault !== false ||
+          reviewed.attributes[JSON.stringify(["column-without-default", column.name])] !==
+            hash(true))
+      )
+        return false;
       const restored =
         kind !== "physical-binding" &&
         previous?.state === "present" &&
@@ -648,6 +699,11 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       );
     }
     const { definition } = node;
+    if (
+      node.kind === "source" &&
+      Object.values(sourceColumns(node)).some((column) => column.hasDatabaseDefault)
+    )
+      return false;
     return drift.some(
       ({ owner, schema, table, state }) =>
         state !== "unknown" &&
@@ -763,18 +819,15 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     );
     toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
   }
+  if (applicationMigration && (!applicationBindings.length || !applicationTargetMatches))
+    nativeOperations.push({
+      owner: "application",
+      disposition: "external-migration",
+      artifact: `application/${applicationMigration.artifact}`,
+    });
+  else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
+    nativeOperations.push({ owner: "application", disposition: "manual" });
   if (schemaState !== "matches-reviewed-target") {
-    if (applicationBindings.length && !applicationTargetMatches) {
-      nativeOperations.push(
-        applicationMigration
-          ? {
-              owner: "application",
-              disposition: "external-migration",
-              artifact: `application/${applicationMigration.artifact}`,
-            }
-          : { owner: "application", disposition: "manual" },
-      );
-    }
     if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
       const files = Object.keys(desired.manifest.artifacts)
         .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
@@ -822,6 +875,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       : []),
     ...(changes.some(({ kind }) => kind === "partition-policy-unverified")
       ? ["review-partition-policy-evidence"]
+      : []),
+    ...(changes.some(({ kind }) => kind === "source-type-unverified")
+      ? ["review-source-type-evidence"]
       : []),
     ...(changes.some(({ kind }) => kind === "source-coverage")
       ? ["review-source-coverage-evidence"]
