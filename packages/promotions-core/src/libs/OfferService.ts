@@ -11,12 +11,15 @@ import {
   OfferPolicyNotFoundProblem,
   OfferQuoteMismatchProblem,
   OfferQuoteNotFoundProblem,
+  OfferRecoveryPagingUnsupportedProblem,
   OfferStackingConflictProblem,
   OfferSubjectLimitReachedProblem,
   OfferUnsupportedBenefitProblem,
 } from "./problems";
 import type {
   EligibilityVerdict,
+  ListClaimsFilter,
+  ListClaimsPageFilter,
   OfferAuditEntry,
   OfferClaim,
   OfferClaimState,
@@ -185,6 +188,9 @@ export class OfferService {
       throw new InvalidOfferPolicyProblem("logicalKey must not be blank");
     }
     const now = input.now ?? this.now();
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
+      throw new InvalidOfferPolicyProblem("now must be a valid date");
+    }
     return this.store.transact(async (tx) => {
       const quote = await tx.getQuote(input.quoteId);
       if (!quote) throw new OfferQuoteNotFoundProblem(input.quoteId);
@@ -559,16 +565,30 @@ export class OfferService {
     });
   }
 
-  /** Lists reserved, fulfilling, and indeterminate claims so restarts can resume them. */
-  async recoverPendingClaims(input: { readonly limit?: number }): Promise<readonly OfferClaim[]> {
+  /**
+   * Lists reserved, fulfilling, and indeterminate claims for restart recovery.
+   * Paging stores order claims by creation time and claim ID. Pass the last claim
+   * as `after` to continue until the page is empty. Legacy stores return the
+   * first batch in their existing order and reject continuation.
+   */
+  async recoverPendingClaims(input: {
+    readonly limit?: number;
+    readonly after?: ListClaimsPageFilter["after"];
+  }): Promise<readonly OfferClaim[]> {
     const limit = input.limit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       throw new InvalidOfferPolicyProblem("limit must be an integer between 1 and 1000");
     }
-    return this.store.listClaims({
+    const filter: ListClaimsFilter = {
       states: ["reserved", "fulfilling", "indeterminate"],
       limit,
-    });
+    };
+    const { after } = input;
+    if (this.store.listClaimsPage) {
+      return this.store.listClaimsPage(after ? { ...filter, after } : filter);
+    }
+    if (after) throw new OfferRecoveryPagingUnsupportedProblem();
+    return this.store.listClaims(filter);
   }
 
   async getPolicy(policyId: string, version?: number): Promise<RegisteredOfferPolicy | null> {

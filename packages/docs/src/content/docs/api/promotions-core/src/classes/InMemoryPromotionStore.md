@@ -262,6 +262,26 @@ Test and console support: read-only audit trail in insertion order.
 
 ---
 
+### listClaimsPage()
+
+> **listClaimsPage**(`filter`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Parameters
+
+##### filter
+
+[`ListClaimsPageFilter`](/api/promotions-core/src/type-aliases/listclaimspagefilter/)
+
+#### Returns
+
+`Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Implementation of
+
+[`PromotionStore`](/api/promotions-core/src/interfaces/promotionstore/).[`listClaimsPage`](/api/promotions-core/src/interfaces/promotionstore/#listclaimspage)
+
+---
+
 ### readBudgetReserved()
 
 > **readBudgetReserved**(`policyId`, `version`): `Promise`\<`string`\>

@@ -7,6 +7,7 @@ import { PostgresPromotionStore } from "../index";
 import type { PromotionPgDatabase, PromotionPgExecutor } from "../index";
 import { OfferService } from "@croco/promotions-core";
 import {
+  InvalidOfferPolicyProblem,
   OfferBudgetExhaustedProblem,
   OfferClaimStateConflictProblem,
   OfferDuplicateClaimProblem,
@@ -61,6 +62,102 @@ function database(
 }
 
 describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
+  it("advances past unresolved claims in claim creation order", async () => {
+    const require = createRequire(import.meta.url);
+    const { Pool: PgPool } = require("pg") as {
+      Pool: new (options: { connectionString: string }) => Pool;
+    };
+    const pool = new PgPool({ connectionString: url as string });
+    const now = new Date("9999-12-31T23:59:59.999Z");
+    const subject: OfferSubject = {
+      appId: "shop",
+      environment: "test",
+      tenantId: "tenant-a",
+      kind: "customer",
+      id: "customer-1",
+    };
+    const store = new PostgresPromotionStore(database(pool));
+    const service = new OfferService({
+      store,
+      fulfillment: {
+        fulfill: async () => ({ outcome: "unknown", reason: "receipt unavailable" }),
+        check: async () => null,
+      },
+      clock: () => now,
+    });
+    try {
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.up.sql", import.meta.url), "utf8"),
+      );
+      await service.registerPolicy({
+        id: "trial",
+        version: 1,
+        benefitCycleId: "2026-q4",
+        benefit: { kind: "trial-credits", creditAmount: "30", walletKey: "trial" },
+        eligibility: { revision: "r1" },
+        startsAt: new Date("9999-12-01T00:00:00Z"),
+        endsAt: new Date("+010000-02-01T00:00:00Z"),
+        perSubjectLimit: 4,
+        budget: { total: "120", perClaim: "30" },
+        actorId: "operator-1",
+        reason: "postgres recovery proof",
+        idempotencyKey: "trial-v1",
+      });
+      const quote = await service.quoteOffer({ policy: { id: "trial", version: 1 }, subject, now });
+      const reserve = (claimId: string, createdAt: Date) =>
+        service.reserveClaim({
+          quoteId: quote.id,
+          subject,
+          logicalKey: claimId,
+          claimId,
+          now: createdAt,
+        });
+      const boundary = new Date(now.getTime() + 1);
+      await reserve("later", new Date(now.getTime() + 2));
+      await reserve("\u{10000}", boundary);
+      await store.transact((tx) =>
+        tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),
+      );
+      for (const [id, createdAt] of [
+        ["\uE000", boundary],
+        ["oldest", now],
+      ] as const) {
+        await reserve(id, createdAt);
+        expect((await service.fulfillClaim({ claimId: id, now: createdAt })).state).toBe(
+          "indeterminate",
+        );
+      }
+
+      const first = await service.recoverPendingClaims({ limit: 2 });
+      const next = { limit: 2, after: first.at(-1) };
+      const second = await service.recoverPendingClaims(next);
+      expect(second.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: "\u{10000}", state: "fulfilling" },
+        { id: "later", state: "reserved" },
+      ]);
+      expect(first.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: "oldest", state: "indeterminate" },
+        { id: "\uE000", state: "indeterminate" },
+      ]);
+      const complete = { limit: 2, after: second.at(-1) };
+      expect(await service.recoverPendingClaims(complete)).toEqual([]);
+      expect(await store.listClaimsPage({ states: [] })).toEqual([]);
+      await expect(store.listClaimsPage({ states: [], limit: 0 })).rejects.toBeInstanceOf(
+        InvalidOfferPolicyProblem,
+      );
+      for (const createdAt of [new Date(Number.NaN), now.toISOString() as unknown as Date]) {
+        await expect(
+          store.listClaimsPage({ after: { id: "later", createdAt } }),
+        ).rejects.toBeInstanceOf(InvalidOfferPolicyProblem);
+      }
+    } finally {
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.down.sql", import.meta.url), "utf8"),
+      );
+      await pool.end();
+    }
+  });
+
   it("caps concurrent reserves, replays logical keys, and recovers pending claims", async () => {
     const require = createRequire(import.meta.url);
     const { Pool: PgPool } = require("pg") as {

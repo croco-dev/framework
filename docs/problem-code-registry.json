@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1200,
+  "problemCount": 1201,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -26893,7 +26893,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 122,
+          "line": 132,
           "column": 1,
           "kind": "problem-class"
         }
@@ -26923,7 +26923,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 164,
+          "line": 174,
           "column": 1,
           "kind": "problem-class"
         }
@@ -26953,7 +26953,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 174,
+          "line": 184,
           "column": 1,
           "kind": "problem-class"
         }
@@ -26983,7 +26983,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 202,
+          "line": 212,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27013,7 +27013,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 108,
+          "line": 118,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27043,7 +27043,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 54,
+          "line": 64,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27073,7 +27073,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 24,
+          "line": 34,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27103,7 +27103,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 98,
+          "line": 108,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27133,7 +27133,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 64,
+          "line": 74,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27193,7 +27193,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 38,
+          "line": 48,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27223,7 +27223,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 88,
+          "line": 98,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27253,7 +27253,37 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 78,
+          "line": 88,
+          "column": 1,
+          "kind": "problem-class"
+        }
+      ]
+    },
+    {
+      "code": "promotions-core/recovery-paging-unsupported",
+      "category": "NotImplemented",
+      "status": 501,
+      "title": "Not Implemented",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#promotions-core-recovery-paging-unsupported",
+      "recovery": {
+        "cause": "The requested capability is not supported by this runtime or adapter.",
+        "userAction": "Use a supported capability or choose an adapter/runtime that provides it.",
+        "operatorAction": "Check runtime capability declarations and provider maturity documentation.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.info",
+          "severity": "info",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/promotions-core/src/libs/problems.ts",
+          "line": 24,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27283,7 +27313,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 150,
+          "line": 160,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27313,7 +27343,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 136,
+          "line": 146,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27343,7 +27373,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 188,
+          "line": 198,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27373,7 +27403,7 @@
       "sources": [
         {
           "file": "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts",
-          "line": 41,
+          "line": 42,
           "column": 1,
           "kind": "problem-class"
         }

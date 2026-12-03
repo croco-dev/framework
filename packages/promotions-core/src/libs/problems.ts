@@ -20,6 +20,16 @@ export class InvalidOfferPolicyProblem extends Problem {
   }
 }
 
+/** Reports that the configured store cannot continue paginated claim recovery. */
+export class OfferRecoveryPagingUnsupportedProblem extends Problem {
+  readonly code = "promotions-core/recovery-paging-unsupported";
+  readonly category = ProblemCategory.NotImplemented;
+
+  constructor() {
+    super(undefined, undefined, "The promotion store does not support paginated claim recovery.");
+  }
+}
+
 /** Reports that a subject is not eligible for an offer. */
 export class OfferNotEligibleProblem extends Problem {
   readonly code = "promotions-core/not-eligible";

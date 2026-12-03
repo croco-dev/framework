@@ -19,6 +19,7 @@ import {
 } from "@croco/promotions-core";
 import type {
   ListClaimsFilter,
+  ListClaimsPageFilter,
   OfferAuditEntry,
   OfferClaim,
   OfferClaimState,
@@ -55,6 +56,7 @@ const CLAIM_STATES: readonly OfferClaimState[] = [
   "rejected",
   "indeterminate",
 ];
+const ISO_DATE_SUFFIX_LENGTH = 20;
 
 function asDate(value: unknown, field: string): Date {
   const date = value instanceof Date ? value : new Date(String(value));
@@ -202,14 +204,27 @@ export class PostgresPromotionStore implements PromotionStore {
   async listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]> {
     return run("list promotion claims", () => listClaimsWith(this.database, filter));
   }
+
+  async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
+    const { after } = filter;
+    if (
+      after &&
+      (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime()))
+    ) {
+      throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+    }
+    return run("list promotion claims page", () => listClaimsWith(this.database, filter, filter));
+  }
 }
 
 async function listClaimsWith(
   executor: PromotionPgExecutor,
   filter: ListClaimsFilter,
+  page?: Pick<ListClaimsPageFilter, "after">,
 ): Promise<readonly OfferClaim[]> {
   const limit = assertLimit(filter.limit, 100);
   const states = filter.states ?? [...CLAIM_STATES];
+  if (page && states.length === 0) return [];
   const stateList = sql.join(
     states.map((state) => sql`${state}`),
     sql`, `,
@@ -218,6 +233,22 @@ async function listClaimsWith(
   const benefitCycleId: string | null = filter.benefitCycleId ?? null;
   const stackingGroup: string | null = filter.stackingGroup ?? null;
   const subjectJson: string | null = filter.subject ? JSON.stringify(filter.subject) : null;
+  const createdAt = sql`document->>'createdAt'`;
+  // Claim documents use UTC ISO strings, including signed years outside PostgreSQL's ISO grammar.
+  const recoveryPosition = sql`
+    left(${createdAt}, ${-ISO_DATE_SUFFIX_LENGTH})::integer,
+    convert_to(right(${createdAt}, ${ISO_DATE_SUFFIX_LENGTH}), 'UTF8'),
+    convert_to(claim_id, 'UTF8')
+  `;
+  const order = page ? recoveryPosition : sql`created_at, claim_id`;
+  const after = page?.after;
+  const continuation = after
+    ? sql`AND (${recoveryPosition}) > (
+        ${after.createdAt.getUTCFullYear()}::integer,
+        convert_to(${after.createdAt.toISOString().slice(-ISO_DATE_SUFFIX_LENGTH)}, 'UTF8'),
+        convert_to(${after.id}, 'UTF8')
+      )`
+    : sql``;
   const result = await executor.execute(sql`
     SELECT document FROM croco_promotion_claims
     WHERE (${familyId}::text IS NULL OR family_id = ${familyId})
@@ -225,7 +256,8 @@ async function listClaimsWith(
       AND (${stackingGroup}::text IS NULL OR stacking_group = ${stackingGroup})
       AND state IN (${stateList})
       AND (${subjectJson}::jsonb IS NULL OR subject = ${subjectJson}::jsonb)
-    ORDER BY created_at, claim_id
+      ${continuation}
+    ORDER BY ${order}
     LIMIT ${limit}
   `);
   return result.rows.map((row) => reviveClaim(row.document));

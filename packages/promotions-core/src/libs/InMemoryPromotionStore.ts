@@ -12,6 +12,7 @@ import {
 import type { PromotionStore, PromotionTx } from "./PromotionStore";
 import type {
   ListClaimsFilter,
+  ListClaimsPageFilter,
   OfferAuditEntry,
   OfferClaim,
   OfferClaimState,
@@ -95,6 +96,22 @@ function matchesSubject(candidate: OfferSubject, filter: OfferSubject): boolean 
     candidate.kind === filter.kind &&
     candidate.id === filter.id
   );
+}
+
+function compareClaimPosition(
+  left: Pick<OfferClaim, "createdAt" | "id">,
+  right: Pick<OfferClaim, "createdAt" | "id">,
+): number {
+  const timeOrder = left.createdAt.getTime() - right.createdAt.getTime();
+  if (timeOrder !== 0) return timeOrder;
+  const rightCharacters = right.id[Symbol.iterator]();
+  for (const character of left.id) {
+    const other = rightCharacters.next();
+    if (other.done) return 1;
+    const order = (character.codePointAt(0) ?? 0) - (other.value.codePointAt(0) ?? 0);
+    if (order !== 0) return order;
+  }
+  return rightCharacters.next().done ? 0 : -1;
 }
 
 type PolicyRecord = {
@@ -309,11 +326,30 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
   }
 
   async listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]> {
+    return this.selectClaims(filter);
+  }
+
+  async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
+    const { after } = filter;
+    if (
+      after &&
+      (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime()))
+    ) {
+      throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+    }
+    return this.selectClaims(filter, filter);
+  }
+
+  private selectClaims(
+    filter: ListClaimsFilter,
+    page?: Pick<ListClaimsPageFilter, "after">,
+  ): readonly OfferClaim[] {
     const limit = filter.limit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       throw new InvalidOfferPolicyProblem("list limit must be an integer between 1 and 1000");
     }
     const result: OfferClaim[] = [];
+    const after = page?.after;
     for (const claim of this.state.claims.values()) {
       if (filter.subject !== undefined && !matchesSubject(claim.subject, filter.subject)) continue;
       if (filter.familyId !== undefined && claim.familyId !== filter.familyId) continue;
@@ -324,10 +360,12 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
         continue;
       }
       if (filter.states !== undefined && !filter.states.includes(claim.state)) continue;
-      result.push(cloneClaim(claim));
-      if (result.length >= limit) break;
+      if (after && compareClaimPosition(claim, after) <= 0) continue;
+      result.push(claim);
+      if (!page && result.length >= limit) break;
     }
-    return result;
+    if (page) result.sort(compareClaimPosition);
+    return result.slice(0, limit).map(cloneClaim);
   }
 
   async recordAudit(entry: OfferAuditEntry): Promise<void> {

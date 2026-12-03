@@ -153,6 +153,26 @@ PostgreSQL adapter for a Drizzle node-postgres execute/transaction boundary.
 
 ---
 
+### listClaimsPage()
+
+> **listClaimsPage**(`filter`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Parameters
+
+##### filter
+
+[`ListClaimsPageFilter`](/api/promotions-core/src/type-aliases/listclaimspagefilter/)
+
+#### Returns
+
+`Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Implementation of
+
+[`PromotionStore`](/api/promotions-core/src/interfaces/promotionstore/).[`listClaimsPage`](/api/promotions-core/src/interfaces/promotionstore/#listclaimspage)
+
+---
+
 ### transact()
 
 > **transact**\<`T`\>(`work`): `Promise`\<`T`\>

@@ -107,6 +107,22 @@ title: "PromotionStore"
 
 ---
 
+### listClaimsPage()?
+
+> `optional` **listClaimsPage**(`filter`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Parameters
+
+##### filter
+
+[`ListClaimsPageFilter`](/api/promotions-core/src/type-aliases/listclaimspagefilter/)
+
+#### Returns
+
+`Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+---
+
 ### transact()
 
 > **transact**\<`T`\>(`work`): `Promise`\<`T`\>
