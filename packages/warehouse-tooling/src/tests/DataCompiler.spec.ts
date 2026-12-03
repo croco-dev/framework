@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { c, defineFact } from "@croco/warehouse-core";
 import { definePipeline, defineProjection } from "@croco/etl-core/pipeline";
 import { compileDataConfig } from "../libs/compiler";
@@ -505,6 +505,7 @@ describe("data change plan", () => {
           disposition: "review-generated-sql",
           artifact: "desired/migrations/001_reviewed.sql",
         },
+        { owner: "warehouse", disposition: "manual", changes: plan.backfillRequirements },
       ]);
       const nameOnly = {
         ...snapshot,
@@ -887,6 +888,14 @@ describe("data change plan", () => {
           actualSnapshot: alreadyHasColumn,
         }).nativeOperations,
       ).toEqual([]);
+      expect(
+        createDataChangePlan({
+          ...input,
+          desired: samePrecision,
+          baselineSnapshot: alreadyHasColumn,
+          actualSnapshot: input.baselineSnapshot,
+        }).nativeOperations,
+      ).toEqual(unsafeMatch.nativeOperations);
       const wrongExistingColumn = {
         ...alreadyHasColumn,
         objects: alreadyHasColumn.objects.map((object) => ({
@@ -950,6 +959,25 @@ describe("data change plan", () => {
       expect(createDataChangePlan(input).changes).toEqual([
         { node: "pipeline:load_payments", kind: "partition-or-storage", location },
       ]);
+      const legacy = {
+        ...baseline,
+        manifest: {
+          ...baseline.manifest,
+          nodes: baseline.manifest.nodes.map((node) => {
+            if (node.kind !== "pipeline") return node;
+            const { partitionPolicyHash: _missing, ...definition } = node.definition;
+            return { ...node, definition };
+          }),
+        },
+      };
+      expect(() => createDataChangePlan({ ...input, baseline: legacy, desired: bad })).toThrow(
+        expect.objectContaining({ reason: "declaration-version-required" }),
+      );
+      const legacyPlan = createDataChangePlan({ ...input, baseline: legacy });
+      expect(legacyPlan.changes).toEqual([
+        { node: "pipeline:load_payments", kind: "partition-policy-unverified", location },
+      ]);
+      expect(legacyPlan.validationSteps).toContain("review-partition-policy-evidence");
       const ordered = (reversed: boolean): DataConfig => ({
         ...config,
         pipelines: config.pipelines.map(({ definition, location }) => {
@@ -972,6 +1000,85 @@ describe("data change plan", () => {
       expect(() =>
         createDataChangePlan({ ...input, baseline: firstOrder, desired: secondOrder }),
       ).toThrow(expect.objectContaining({ reason: "declaration-version-required" }));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("assigns connection moves to both owners and keeps representation changes semantic", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const sources = (mode: "number" | "bigint", connection: string, version: number) => [
+        oltpSourceRef(
+          "payments",
+          pgTable("payments", {
+            amount:
+              mode === "number"
+                ? bigint("amount", { mode: "number" })
+                : bigint("amount", { mode: "bigint" }),
+          }),
+          { connection, version, columns: { amount: "amount" }, location },
+        ),
+      ];
+      const config = {
+        connections: [
+          connectionRef("primary", { env: "DB_URL" }),
+          connectionRef("archive", { env: "ARCHIVE_DB_URL" }),
+        ],
+        models: [],
+        pipelines: [],
+      };
+      const baseline = await review(
+        { ...config, sources: sources("number", "primary", 1) },
+        join(directory, "baseline"),
+      );
+      const represented = await review(
+        { ...config, sources: sources("bigint", "primary", 2) },
+        join(directory, "represented"),
+      );
+      const moved = await review(
+        { ...config, sources: sources("number", "archive", 2) },
+        join(directory, "moved"),
+      );
+      const payment = {
+        schema: "public",
+        table: "payments",
+        state: "missing" as const,
+        attributes: {},
+      };
+      const input = (desired: typeof baseline, connection: string) => {
+        const snapshot = {
+          formatVersion: 1 as const,
+          connection,
+          scopeHash: hash(
+            managedPostgresObjects([baseline.manifest, desired.manifest], connection),
+          ),
+          objects: [payment],
+        };
+        return {
+          baseline,
+          desired,
+          connection,
+          baselineSnapshot: snapshot,
+          actualSnapshot: snapshot,
+        };
+      };
+      const representation = createDataChangePlan(input(represented, "primary"));
+      expect(representation.changes).toEqual([
+        { node: "source:payments", kind: "type-or-precision", field: "amount", location },
+      ]);
+      expect(representation.nativeOperations).toEqual([]);
+      const origin = createDataChangePlan(input(moved, "primary"));
+      expect(origin.nativeOperations).toEqual([
+        {
+          owner: "application",
+          disposition: "manual",
+          changes: [{ node: "source:payments", kind: "physical-binding", location }],
+        },
+      ]);
+      expect(createDataChangePlan(input(moved, "archive")).nativeOperations).toEqual([
+        { owner: "application", disposition: "manual" },
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

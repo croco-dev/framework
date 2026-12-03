@@ -104,6 +104,14 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       url.password = password;
       const manifest = compiled.manifest;
       const capture = () => inspectPostgresDataSchema([manifest, manifest], "warehouse", url.href);
+      const rejected = new URL(url);
+      rejected.password = randomUUID();
+      await expect(
+        inspectPostgresDataSchema([manifest], "warehouse", rejected.href),
+      ).rejects.toMatchObject({
+        reason: "inspection-authentication-failed",
+        message: "PostgreSQL schema inspection did not complete.",
+      });
       expect((await capture()).objects).toEqual([
         { schema: "reviewed", table: "payments", state: "unknown", attributes: {} },
       ]);

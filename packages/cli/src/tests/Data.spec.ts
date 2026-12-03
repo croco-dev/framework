@@ -385,6 +385,16 @@ describe("data CLI", () => {
       code: "DATA_PLANNING_FAILED",
       reason: "invalid-schema-snapshot",
     });
+    const separatedNegative = await plan(["--desired-snapshot", "-candidate.json"]);
+    expect(separatedNegative.exitCode).toBe(1);
+    expect(JSON.parse(separatedNegative.stderr[0]).reason).toBe("invalid-plan-arguments");
+    writeFileSync(join(cwd, "-candidate.json"), "null");
+    const nullSnapshot = await plan(["--desired-snapshot=-candidate.json"]);
+    expect(nullSnapshot.exitCode).toBe(1);
+    expect(JSON.parse(nullSnapshot.stderr[0])).toEqual({
+      code: "DATA_PLANNING_FAILED",
+      reason: "invalid-schema-snapshot",
+    });
     vi.stubEnv("CROCO_EXPLICIT_READ_ONLY", "not-a-postgres-url");
     const inspectionErrors: string[] = [];
     try {
@@ -403,6 +413,21 @@ describe("data CLI", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+    const connectionErrors: string[] = [];
+    const unavailable = await runCroco(
+      ["data", "inspect", ...options, "--connection-env", "CROCO_DATA_TEST_READ_ONLY"],
+      {
+        cwd,
+        env: {
+          CROCO_DATA_TEST_READ_ONLY: `postgresql:///db?host=${encodeURIComponent(join(cwd, "unused-sockets"))}`,
+        },
+        stderr: (text) => connectionErrors.push(text),
+      },
+    );
+    expect(unavailable.exitCode).toBe(1);
+    expect(connectionErrors.map((item) => JSON.parse(item))).toEqual([
+      { code: "DATA_PLANNING_FAILED", reason: "inspection-connection-failed" },
+    ]);
     const invalid = await plan(["--reviewed-plan", "saved.json"]);
     expect(invalid.exitCode).toBe(1);
     expect(invalid.stderr.map((item) => JSON.parse(item))).toEqual([

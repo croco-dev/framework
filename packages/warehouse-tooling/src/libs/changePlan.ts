@@ -29,6 +29,7 @@ type ChangeKind =
   | "opaque-transform"
   | "physical-binding"
   | "partition-or-storage"
+  | "partition-policy-unverified"
   | "semantics";
 
 type DeclarationChange = {
@@ -57,6 +58,7 @@ type NativeOperation = {
   readonly owner: "warehouse" | "application";
   readonly disposition: "review-generated-sql" | "external-migration" | "manual";
   readonly artifact?: string;
+  readonly changes?: readonly DeclarationChange[];
 };
 
 export type DataChangePlanInput = {
@@ -241,7 +243,8 @@ function compareSources(before: DataNode, after: DataNode, add: AddChange): void
         changes.push(b.nullable ? "nullable-column" : "required-column");
       if (a.sqlType !== b.sqlType || a.dataType !== b.dataType) changes.push("type-or-precision");
       if (a.name !== b.name) changes.push("source-mapping");
-      else if (changes.length) changes.push("physical-binding");
+      else if (a.sqlType !== b.sqlType || a.nullable !== b.nullable)
+        changes.push("physical-binding");
       return changes;
     },
     add,
@@ -317,9 +320,10 @@ function compareDeclarations(
         add("projection");
       else if (!hasProcessorEvidence && different(oldTransform, newTransform))
         add("opaque-transform");
+      if (oldPolicy === undefined || newPolicy === undefined) add("partition-policy-unverified");
       if (
         different(oldPartition, newPartition) ||
-        (oldPolicy !== undefined && different(oldPolicy, newPolicy))
+        (oldPolicy !== undefined && newPolicy !== undefined && different(oldPolicy, newPolicy))
       )
         add("partition-or-storage");
     }
@@ -397,6 +401,10 @@ function checkedSnapshot(
   scope: readonly ManagedPostgresObject[],
 ) {
   requirePlanInput(
+    snapshot && typeof snapshot === "object" && !Array.isArray(snapshot),
+    "invalid-schema-snapshot",
+  );
+  requirePlanInput(
     snapshot?.formatVersion === 1 &&
       snapshot.connection === connection &&
       snapshot.scopeHash === hash(scope) &&
@@ -454,7 +462,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
   const expected = checkedSnapshot(input.baselineSnapshot, connection, managedOwners);
   const actual = checkedSnapshot(input.actualSnapshot, connection, managedOwners);
   const target =
-    input.desiredSnapshot && checkedSnapshot(input.desiredSnapshot, connection, managedOwners);
+    input.desiredSnapshot === undefined
+      ? undefined
+      : checkedSnapshot(input.desiredSnapshot, connection, managedOwners);
   const drift = compareSnapshots(managedOwners, expected, actual);
   const changes = compareDeclarations(baseline, desired);
   const { impact, impactEdges } = collectImpact(baseline, desired, changes);
@@ -466,6 +476,13 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     rows.find(
       ({ schema, table }) => schema === node.definition.schema && table === node.definition.table,
     );
+  const retiredBindings = changes.filter(
+    ({ node, kind, field }) =>
+      kind === "physical-binding" &&
+      field === undefined &&
+      previousById.get(node)?.definition.connection === connection &&
+      byId.get(node)?.definition.connection !== connection,
+  );
   const bindingChanges = changes.filter(({ node: id, kind, field }) => {
     const node = byId.get(id);
     if (node?.definition.connection !== connection) return false;
@@ -480,9 +497,13 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       return false;
     const column = sourceColumn(node, field);
     const previous = relationFor(expected, node);
+    const observed = relationFor(actual, node);
     return (
       column &&
-      (previous?.state !== "present" || !observedColumnMatches(previous.attributes, column))
+      (previous?.state !== "present" ||
+        !observedColumnMatches(previous.attributes, column) ||
+        observed?.state !== "present" ||
+        !observedColumnMatches(observed.attributes, column))
     );
   });
   const desiredOwners = managedPostgresObjects([desired.manifest], connection);
@@ -530,9 +551,11 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         const column = sourceColumn(node, field);
         if (!column) return false;
         const key = JSON.stringify(["columns", column.name]);
+        const restored =
+          previous?.state === "present" && observedColumnMatches(previous.attributes, column);
         return (
           observedColumnMatches(reviewed.attributes, column) &&
-          previous?.attributes[key] !== reviewed.attributes[key]
+          (restored || previous?.attributes[key] !== reviewed.attributes[key])
         );
       }
       const { definition } = node;
@@ -556,6 +579,12 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
           : "matches-baseline";
   const destructiveChanges = changes.filter(({ kind }) => DESTRUCTIVE.has(kind));
   const nativeOperations: NativeOperation[] = [];
+  for (const owner of ["application", "warehouse"] as const) {
+    const retired = retiredBindings.filter(
+      ({ node }) => previousById.get(node)?.definition.owner === owner,
+    );
+    if (retired.length) nativeOperations.push({ owner, disposition: "manual", changes: retired });
+  }
   const artifactHashes = {
     ...Object.fromEntries(
       Object.entries(baseline.manifest.artifacts).map(([path, digest]) => [
@@ -607,6 +636,15 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       const files = Object.keys(desired.manifest.artifacts)
         .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
         .sort();
+      const transitions = changes.filter(({ node, kind }) => {
+        const definition = byId.get(node)?.definition;
+        return (
+          previousById.has(node) &&
+          definition?.owner === "warehouse" &&
+          definition.connection === connection &&
+          (kind === "required-column" || kind === "grain-or-identity")
+        );
+      });
       if (
         destructiveChanges.some(({ node }) => {
           const definition = byId.get(node)?.definition;
@@ -614,13 +652,24 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         }) ||
         files.length !== 1
       )
-        nativeOperations.push({ owner: "warehouse", disposition: "manual" });
-      else
+        nativeOperations.push({
+          owner: "warehouse",
+          disposition: "manual",
+          ...(transitions.length ? { changes: transitions } : {}),
+        });
+      else {
         nativeOperations.push({
           owner: "warehouse",
           disposition: "review-generated-sql",
           artifact: `desired/${files[0]}`,
         });
+        if (transitions.length)
+          nativeOperations.push({
+            owner: "warehouse",
+            disposition: "manual",
+            changes: transitions,
+          });
+      }
     }
   }
   const backfillRequirements = changes.filter(
@@ -630,6 +679,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     ...(schemaState === "drift" || schemaState === "unknown" ? ["reconcile-managed-schema"] : []),
     ...(impact.some(({ certainty }) => certainty === "unknown")
       ? ["review-opaque-dependencies"]
+      : []),
+    ...(changes.some(({ kind }) => kind === "partition-policy-unverified")
+      ? ["review-partition-policy-evidence"]
       : []),
     ...(backfillRequirements.length || destructiveChanges.length
       ? ["expand", "backfill", "validate", "cutover"]

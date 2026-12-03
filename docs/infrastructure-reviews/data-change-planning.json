@@ -7,7 +7,7 @@
       "reason": "Compare reviewed declaration artifacts offline and capture bounded PostgreSQL catalog evidence with the existing Node PostgreSQL driver.",
       "files": {
         "packages/cli/src/commands/data.ts": "c46afed4310f70cb302d042663a723cc158cabd2087ce5b8cd774e82607f8ed8",
-        "packages/cli/src/commands/dataPlan.ts": "8c2eb0f0c826a1b0ae8b861a374f63575f045fe1275dece6a98f3d4b34476ab0"
+        "packages/cli/src/commands/dataPlan.ts": "6a6ba021537573171375751864ffadcfa154005dc50e5ecef44789700510dd52"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -53,10 +53,10 @@
       "files": {
         "packages/warehouse-tooling/package.json": "5179bb969206a4aa2c0c5c2574516dc13389a05fa01d8a508762d8acb1fbbd1d",
         "packages/warehouse-tooling/src/libs/artifactHash.ts": "072044849895b6735ae4eece8b2b90d0a8a6490694c907f42140f66298d97f1b",
-        "packages/warehouse-tooling/src/libs/changePlan.ts": "86469910ef2382699e46218a020949eb5edc75a6f653cb9f1381505fca27f966",
+        "packages/warehouse-tooling/src/libs/changePlan.ts": "c3bb77ff28f781222a5ae6cc690a1530df18b764c352477efd6df4b45b1eae23",
         "packages/warehouse-tooling/src/libs/compiler.ts": "ac04d0f9616657814b6900b13d91fe669083ab4a1d5dbe8a5f3e7d1af6dde846",
         "packages/warehouse-tooling/src/libs/planArtifacts.ts": "4c00eafb056961d7dadd3b493191a3834afcb4a64ce305faacd36f9ffb03fb91",
-        "packages/warehouse-tooling/src/libs/postgresInspection.ts": "e1bd201d3ad85c9737b00bd3ae7ba93b9db055b93554832741ccdad7389ff3c1",
+        "packages/warehouse-tooling/src/libs/postgresInspection.ts": "5602402f1dfef034469f15045ad2667393b1a0b95e0ce7156f96a38bb47a04ee",
         "packages/warehouse-tooling/src/libs/types.ts": "defaa5f6dce08b11c82472b227290bed1be27cec1db105e6eef10f9644020f35",
         "packages/warehouse-tooling/src/planning.ts": "d965a9bdf7a36a4356b46bf03451c8ecc5536fa416d901a8409e3c5b2d8a9dce"
       },

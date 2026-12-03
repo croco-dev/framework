@@ -48,6 +48,10 @@ function code(value: string): string {
   return "`" + printable + "`";
 }
 
+function declarationLabel({ node, kind, field }: ChangePlan["changes"][number]): string {
+  return `${code(node)} ${kind}${field ? ` ${code(field)}` : ""}`;
+}
+
 function renderPlan(plan: ChangePlan): string {
   return [
     "# Data change plan",
@@ -59,8 +63,8 @@ function renderPlan(plan: ChangePlan): string {
     "## Declaration changes",
     "",
     ...plan.changes.map(
-      ({ node, kind, field, location }) =>
-        `- ${code(node)} ${kind}${field ? ` ${code(field)}` : ""} · ${code(`${location.file}:${location.line}`)}`,
+      (change) =>
+        `- ${declarationLabel(change)} · ${code(`${change.location.file}:${change.location.line}`)}`,
     ),
     "",
     "## Schema drift",
@@ -80,10 +84,10 @@ function renderPlan(plan: ChangePlan): string {
     "",
     "## Migration artifacts",
     "",
-    ...plan.nativeOperations.map(
-      ({ owner, disposition, artifact }) =>
-        `- ${owner} · ${disposition}${artifact ? ` · ${code(artifact)}` : ""}`,
-    ),
+    ...plan.nativeOperations.map(({ owner, disposition, artifact, changes }) => {
+      const details = artifact ? [code(artifact)] : (changes?.map(declarationLabel) ?? []);
+      return `- ${[owner, disposition, ...details].join(" · ")}`;
+    }),
     "",
     "## Validation",
     "",
@@ -107,7 +111,7 @@ function validateArgs(raw: readonly string[], args: Record<string, unknown>): vo
       !Object.hasOwn(args, key) ||
       seen.has(key) ||
       !value?.trim() ||
-      value.startsWith("--")
+      (inline === undefined && value.startsWith("-"))
     )
       throw new DataConfigProblem("invalid-plan-arguments", "Invalid data planning arguments.");
     seen.add(key);

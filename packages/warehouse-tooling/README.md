@@ -52,13 +52,15 @@ Generation writes:
 - `migrations/<migration-id>.sql`: PostgreSQL metadata and owned fact-table DDL, sharing the runtime installer's physical lowering.
 - `.croco-data-ownership.json`: digests identifying files owned by this generator.
 
-Review and apply the saved SQL through your existing PostgreSQL migration owner, inside its explicitly owned migration transaction. Runtime constructors do not install schemas. Generated SQL explicitly targets `public`, independent of the migration connection's `search_path`, and checks model metadata bindings to reject conflicting descriptors. The generated SQL installs the declared schema. Changing a fact's semantic hash selects a new physical table. Data migration, cutover, retention, and publication remain explicit runtime/provider responsibilities.
+Review and apply the saved SQL through your existing PostgreSQL migration owner, inside its explicitly owned migration transaction. Runtime constructors do not install schemas. Generated SQL explicitly targets `public`, independent of the migration connection's `search_path`, and checks model metadata bindings to reject conflicting descriptors. It installs warehouse-owned fact tables and metadata. Changing a fact's semantic hash selects a new physical table. Data migration, cutover, retention, and publication remain explicit runtime/provider responsibilities.
 
 Regeneration retains unowned files and historical migrations, removes obsolete owned non-migration files, and rejects edits to owned files or collisions with unowned paths. Reusing a migration ID with different SQL fails; choose a new reviewed migration ID for changed SQL. The writer stages a complete directory and swaps it into place under a generation lock. Keep the ownership file with generated artifacts and use a dedicated output directory.
 
 ## Compare reviewed declarations and PostgreSQL schema
 
 Keep the previous reviewed artifact directory and generate the desired artifacts into a separate directory. Both directories must contain the manifest and the files referenced by its artifact digests. Use artifact directories you control and keep them isolated from concurrent writers during the read. Increment the version of a source, fact, or pipeline when its meaning changes. Existing OLTP sources default to version 1.
+
+Planning from a legacy manifest without a partition policy fingerprint requires a pipeline version increase and explicit policy review. The plan records that the baseline policy could not be verified. If the reviewed baseline source is available, regenerate and review those same declarations with the current compiler to establish the baseline fingerprint before comparing revisions.
 
 Use the same two artifact directories and logical connection ID for every schema snapshot in a plan. The inspected scope is the union of their declared relations. Capture the baseline from a database with the reviewed baseline schema, then capture the actual target. Use a PostgreSQL login with read-only credentials and schema usage. Select the connection URL with an explicit environment variable name. The manifest supplies the logical ID and relation scope.
 

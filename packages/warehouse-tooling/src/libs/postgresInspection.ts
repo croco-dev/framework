@@ -237,8 +237,10 @@ export async function inspectPostgresDataSchema(
     connectionTimeoutMillis: 5000,
     query_timeout: 10000,
   });
+  let connected = false;
   try {
     await client.connect();
+    connected = true;
     await client.query("BEGIN READ ONLY");
     await client.query("SET LOCAL search_path TO pg_catalog");
     await client.query("SET LOCAL DateStyle TO 'ISO, YMD'");
@@ -248,7 +250,7 @@ export async function inspectPostgresDataSchema(
     const { rows } = await client.query<CatalogObject>(INSPECT_OBJECTS, [JSON.stringify(objects)]);
     requirePlanInput(
       rows.length === objects.length && rows.every((row) => row.read_only),
-      "inspection-unavailable",
+      "inspection-read-only-unverified",
     );
     await client.query("COMMIT");
     return {
@@ -262,11 +264,18 @@ export async function inspectPostgresDataSchema(
         attributes: attributeHashes(definition),
       })),
     };
-  } catch {
-    throw new DataConfigProblem(
-      "inspection-unavailable",
-      "PostgreSQL schema inspection did not complete.",
-    );
+  } catch (error) {
+    if (error instanceof DataConfigProblem) throw error;
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    let reason = connected ? "inspection-query-failed" : "inspection-connection-failed";
+    if (code === "28P01" || code === "28000") reason = "inspection-authentication-failed";
+    else if (
+      code === "57014" ||
+      code === "ETIMEDOUT" ||
+      (error instanceof Error && ["Query read timeout", "timeout expired"].includes(error.message))
+    )
+      reason = "inspection-timed-out";
+    throw new DataConfigProblem(reason, "PostgreSQL schema inspection did not complete.");
   } finally {
     await client.end().catch(() => undefined);
   }
