@@ -140,6 +140,10 @@ Problem registry. Diffs classify GraphQL schema breaking changes
 with `graphql`'s schema comparison utilities and treat resolver metadata changes as
 breaking contract drift.
 
+Pass the resolver list used to compile the schema and take its first snapshot before
+compiling another schema. Snapshots include policies from inherited query, mutation, and
+subscription methods that serve a root field in the compiled schema.
+
 Version 2 adds the derived Problem redaction policy to response metadata. Regenerate existing
 version 1 snapshots before comparing them with version 2 output.
 

@@ -1,7 +1,13 @@
 import "reflect-metadata";
+import { graphql } from "graphql";
 import { ProblemCategory } from "@croco/problems-core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { GRAPHQL_GUARDS_KEY, GRAPHQL_INTERCEPTORS_KEY, GRAPHQL_ROLES_KEY } from "../libs/constants";
+import {
+  GRAPHQL_GUARDS_KEY,
+  GRAPHQL_INTERCEPTORS_KEY,
+  GRAPHQL_PROBLEM_RESPONSES_KEY,
+  GRAPHQL_ROLES_KEY,
+} from "../libs/constants";
 import {
   createGraphQLContractSnapshot,
   diffGraphQLContractSnapshots,
@@ -111,6 +117,181 @@ describe("GraphQL contract snapshots", () => {
       ),
     );
   });
+
+  it("records policy on inherited operations and detects its removal with the same SDL", async () => {
+    @GraphQLResolver()
+    class BaseResolver {
+      @Query(() => String, { name: "inheritedHealth" })
+      @UseGuards(AuthGuard)
+      @UseInterceptors(AuditInterceptor)
+      @Roles("operator")
+      @GraphQLProblemResponse({
+        code: "GRAPHQL_INHERITED_HEALTH_UNAVAILABLE",
+        category: ProblemCategory.InternalServerError,
+      })
+      checkHealth(): string {
+        return this.formatHealth();
+      }
+
+      @Roles("viewer")
+      futureHealth(): string {
+        return "future";
+      }
+
+      formatHealth(): string {
+        return "ok";
+      }
+    }
+
+    @GraphQLResolver()
+    class ChildResolver extends BaseResolver {}
+
+    const schema = await buildContractSchema([ChildResolver]);
+    const options = { resolvers: [ChildResolver] };
+    Query(() => String, { name: "inheritedHealth" })(
+      BaseResolver.prototype,
+      "futureHealth",
+      Object.getOwnPropertyDescriptors(BaseResolver.prototype).futureHealth,
+    );
+    const baseline = createGraphQLContractSnapshot(schema, options);
+
+    expect(baseline.operations.map(({ name }) => name)).toEqual(["inheritedHealth"]);
+    expect(baseline.resolvers).toEqual([
+      expect.objectContaining({
+        resolverName: "ChildResolver",
+        methods: [
+          {
+            methodName: "checkHealth",
+            guards: ["AuthGuard"],
+            interceptors: ["AuditInterceptor"],
+            roles: ["operator"],
+            problems: [expect.objectContaining({ code: "GRAPHQL_INHERITED_HEALTH_UNAVAILABLE" })],
+          },
+        ],
+      }),
+    ]);
+
+    @GraphQLResolver()
+    class LaterResolver extends ChildResolver {}
+    await buildContractSchema([LaterResolver]);
+    expect(createGraphQLContractSnapshot(schema, options)).toEqual(baseline);
+
+    for (const key of [
+      GRAPHQL_GUARDS_KEY,
+      GRAPHQL_INTERCEPTORS_KEY,
+      GRAPHQL_ROLES_KEY,
+      GRAPHQL_PROBLEM_RESPONSES_KEY,
+    ]) {
+      Reflect.deleteMetadata(key, BaseResolver.prototype, "checkHealth");
+    }
+    const current = createGraphQLContractSnapshot(schema, options);
+
+    expect(current.sdl).toBe(baseline.sdl);
+    expect(
+      diffGraphQLContractSnapshots(baseline, current).breakingChanges.map(({ code }) => code),
+    ).toEqual([
+      "graphql-resolver-guards-changed",
+      "graphql-resolver-interceptors-changed",
+      "graphql-resolver-problems-changed",
+      "graphql-resolver-roles-changed",
+    ]);
+  });
+
+  it("preserves child overrides and drops an inherited policy when a child replaces its field", async () => {
+    @GraphQLResolver()
+    class BaseResolver {
+      @Query(() => String)
+      status(): string {
+        return "base";
+      }
+
+      @UseGuards(AuthGuard)
+      @Query(() => String, { name: "report" })
+      baseReport(): string {
+        return "base";
+      }
+    }
+
+    @GraphQLResolver()
+    class ChildResolver extends BaseResolver {
+      override status(): string {
+        return "child";
+      }
+
+      @UseInterceptors(AuditInterceptor)
+      childReport(): string {
+        return "child";
+      }
+    }
+
+    const options = { resolvers: [ChildResolver] };
+    const baselineSchema = await buildContractSchema([ChildResolver]);
+    const baseline = createGraphQLContractSnapshot(baselineSchema, options);
+    Query(() => String, { name: "report" })(
+      ChildResolver.prototype,
+      "childReport",
+      Object.getOwnPropertyDescriptors(ChildResolver.prototype).childReport,
+    );
+    const current = createGraphQLContractSnapshot(
+      await buildContractSchema([ChildResolver]),
+      options,
+    );
+
+    expect(current.sdl).toBe(baseline.sdl);
+    expect(diffGraphQLContractSnapshots(baseline, current).breakingChanges).toEqual([
+      expect.objectContaining({
+        code: "graphql-resolver-method-removed",
+        resolverName: "ChildResolver",
+        methodName: "baseReport",
+      }),
+    ]);
+    expect(baseline.resolvers[0]?.methods.map(({ methodName }) => methodName)).toEqual([
+      "baseReport",
+      "childReport",
+    ]);
+    expect(current.resolvers[0]?.methods.map(({ methodName }) => methodName)).toEqual([
+      "childReport",
+    ]);
+    expect(createGraphQLContractSnapshot(baselineSchema, options)).toEqual(baseline);
+  });
+
+  it.each(["unregistered base", "unselected sibling"])(
+    "excludes an inherited operation that TypeGraphQL discarded for %s",
+    async (scenario) => {
+      @GraphQLResolver()
+      class ActualResolver {
+        @Query(() => String, { name: "report" })
+        actualReport(): string {
+          return "actual";
+        }
+      }
+
+      class BaseResolver {
+        @UseGuards(AuthGuard)
+        @Query(() => String, { name: "report" })
+        baseReport(): string {
+          return "base";
+        }
+      }
+      if (scenario === "unselected sibling") {
+        GraphQLResolver()(BaseResolver);
+        GraphQLResolver()(class FirstResolver extends BaseResolver {});
+      }
+
+      @GraphQLResolver()
+      class ChildResolver extends BaseResolver {}
+
+      const resolvers = [ActualResolver, ChildResolver] as const;
+      const schema = await buildContractSchema([...resolvers]);
+      expect(await graphql({ schema, source: "{ report }" })).toEqual({
+        data: { report: "actual" },
+      });
+      const snapshot = createGraphQLContractSnapshot(schema, { resolvers });
+      expect(
+        snapshot.resolvers.find(({ resolverName }) => resolverName === "ChildResolver")?.methods,
+      ).toEqual([]);
+    },
+  );
 
   it("preserves repeated interceptor positions while normalizing independent resolver order", async () => {
     class ZuluInterceptor extends AuditInterceptor {}

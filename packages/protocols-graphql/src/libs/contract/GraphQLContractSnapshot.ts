@@ -82,13 +82,21 @@ type TypeGraphQLResolverMethodMetadata = {
   readonly methodName: string;
 };
 
+type RootHandler = { owner: Function; schemaName: string; methodName: string };
+type RootHandlers = Readonly<Record<GraphQLContractOperationKind, readonly RootHandler[]>>;
+type RootHandlerDeclaration = TypeGraphQLResolverMethodMetadata & {
+  readonly schemaName: string;
+  readonly params?: readonly unknown[];
+};
+const rootHandlersBySchema = new WeakMap<GraphQLSchema, RootHandlers>();
+
 export function createGraphQLContractSnapshot(
   schema: GraphQLSchema,
   options: GraphQLContractSnapshotOptions = {},
 ): GraphQLContractSnapshot {
   const sortedSchema = lexicographicSortSchema(schema);
   const operations = collectOperations(sortedSchema);
-  const resolvers = collectResolvers(options.resolvers ?? getAllResolvers());
+  const resolvers = collectResolvers(schema, options.resolvers ?? getAllResolvers());
 
   return {
     snapshotVersion: "croco.graphql-contract.snapshot.v2",
@@ -161,15 +169,94 @@ function toOperation(
   };
 }
 
-function collectResolvers(resolvers: readonly Function[]): GraphQLContractSnapshotResolver[] {
-  return [...resolvers].map(toResolverSnapshot).sort(compareResolvers);
+function collectResolvers(
+  schema: GraphQLSchema,
+  resolvers: readonly Function[],
+): GraphQLContractSnapshotResolver[] {
+  const inheritedRootMethods = collectInheritedRootMethods(schema, resolvers);
+  return resolvers
+    .map((resolver) => toResolverSnapshot(resolver, inheritedRootMethods.get(resolver)))
+    .sort(compareResolvers);
 }
 
-function toResolverSnapshot(resolver: Function): GraphQLContractSnapshotResolver {
+function collectInheritedRootMethods(
+  schema: GraphQLSchema,
+  resolvers: readonly Function[],
+): Map<Function, Set<string>> {
+  const rootHandlers = getRootHandlers(schema);
+  const selected = new Set(resolvers);
+  const inherited = new Map<Function, Set<string>>();
+  const roots = [
+    [schema.getQueryType(), rootHandlers.query],
+    [schema.getMutationType(), rootHandlers.mutation],
+    [schema.getSubscriptionType(), rootHandlers.subscription],
+  ] as const;
+
+  for (const [root, handlers] of roots) {
+    if (!root) {
+      continue;
+    }
+    const fields = root.getFields();
+    const lastHandlerByField = new Map<string, RootHandler>();
+    for (const handler of handlers) {
+      if (selected.has(handler.owner) && Object.hasOwn(fields, handler.schemaName)) {
+        lastHandlerByField.set(handler.schemaName, handler);
+      }
+    }
+    for (const { owner, methodName } of lastHandlerByField.values()) {
+      const methods = inherited.get(owner) ?? new Set<string>();
+      methods.add(methodName);
+      inherited.set(owner, methods);
+    }
+  }
+  return inherited;
+}
+
+function getRootHandlers(schema: GraphQLSchema): RootHandlers {
+  const existing = rootHandlersBySchema.get(schema);
+  if (existing) {
+    return existing;
+  }
+
+  const storage = getMetadataStorage();
+  const registered = new Set(storage.resolverClassesCache.keys());
+  const resolveOwner = ({
+    target,
+    schemaName,
+    methodName,
+  }: RootHandlerDeclaration): RootHandler => {
+    let owner = target;
+    if (registered.has(target)) {
+      for (const candidate of registered) {
+        if (Object.prototype.isPrototypeOf.call(owner, candidate)) {
+          owner = candidate;
+        }
+      }
+    }
+    return { owner, schemaName, methodName };
+  };
+  // TypeGraphQL initializes params during schema compilation, including for zero-argument handlers.
+  const capture = (declarations: readonly RootHandlerDeclaration[]): RootHandler[] =>
+    declarations.filter(({ params }) => params !== undefined).map(resolveOwner);
+  const handlers = {
+    query: capture(storage.queries),
+    mutation: capture(storage.mutations),
+    subscription: capture(storage.subscriptions),
+  };
+  rootHandlersBySchema.set(schema, handlers);
+  return handlers;
+}
+
+function toResolverSnapshot(
+  resolver: Function,
+  inheritedRootMethods: ReadonlySet<string> | undefined,
+): GraphQLContractSnapshotResolver {
   const metadata = getResolverMetadata(resolver);
   const resolverName = resolver.name || "AnonymousResolver";
   const prototype = resolver.prototype as object | undefined;
-  const methodNames = prototype ? collectMethodNames(resolver, prototype) : [];
+  const methodNames = prototype
+    ? collectMethodNames(resolver, prototype, inheritedRootMethods)
+    : [];
 
   return {
     resolverName,
@@ -180,10 +267,14 @@ function toResolverSnapshot(resolver: Function): GraphQLContractSnapshotResolver
   };
 }
 
-function collectMethodNames(resolver: Function, prototype: object): string[] {
+function collectMethodNames(
+  resolver: Function,
+  prototype: object,
+  inheritedRootMethods: ReadonlySet<string> | undefined,
+): string[] {
   const graphQLMethodNames = collectGraphQLMethodNames(resolver);
 
-  return Object.getOwnPropertyNames(prototype).filter((methodName) => {
+  const methodNames = Object.getOwnPropertyNames(prototype).filter((methodName) => {
     if (methodName === "constructor") {
       return false;
     }
@@ -195,6 +286,24 @@ function collectMethodNames(resolver: Function, prototype: object): string[] {
       (graphQLMethodNames.has(methodName) || hasCrocoContractMethodMetadata(prototype, methodName))
     );
   });
+
+  for (const methodName of inheritedRootMethods ?? []) {
+    if (Object.hasOwn(prototype, methodName)) {
+      continue;
+    }
+    let owner = Reflect.getPrototypeOf(prototype);
+    while (owner && owner !== Object.prototype) {
+      const descriptor = Object.getOwnPropertyDescriptor(owner, methodName);
+      if (descriptor) {
+        if (typeof descriptor.value === "function") {
+          methodNames.push(methodName);
+        }
+        break;
+      }
+      owner = Reflect.getPrototypeOf(owner);
+    }
+  }
+  return methodNames;
 }
 
 function collectGraphQLMethodNames(resolver: Function): ReadonlySet<string> {

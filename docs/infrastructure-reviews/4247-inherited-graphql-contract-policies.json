@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "protocols-graphql",
+      "classification": "pure-contract",
+      "reason": "Record policies from inherited GraphQL root operations so the existing contract diff reports changes with identical SDL.",
+      "files": {
+        "packages/protocols-graphql/src/libs/contract/GraphQLContractSnapshot.ts": "79c0cd97fee1f1bac2d311f1a6487c5aa6271d6732a81f9d1c8e784478ccc4dd"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "GraphQL snapshot generation reads resolver declarations and a compiled schema in memory.",
+          "providers": [],
+          "constraints": [
+            "Snapshot generation has no host capabilities, storage, or lifecycle requirements."
+          ],
+          "references": [
+            "packages/protocols-graphql/src/libs/contract/GraphQLContractSnapshot.ts",
+            "packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "GraphQL snapshot generation reads resolver declarations and a compiled schema in memory.",
+          "providers": [],
+          "constraints": [
+            "Snapshot generation has no host capabilities, storage, or lifecycle requirements."
+          ],
+          "references": [
+            "packages/protocols-graphql/src/libs/contract/GraphQLContractSnapshot.ts",
+            "packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "GraphQL snapshot generation reads resolver declarations and a compiled schema in memory.",
+          "providers": [],
+          "constraints": [
+            "Snapshot generation has no host capabilities, storage, or lifecycle requirements."
+          ],
+          "references": [
+            "packages/protocols-graphql/src/libs/contract/GraphQLContractSnapshot.ts",
+            "packages/protocols-graphql/src/tests/GraphQLContractSnapshot.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
