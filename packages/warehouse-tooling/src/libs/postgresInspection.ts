@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { Socket } from "node:net";
 import { checkServerIdentity } from "node:tls";
 import { parseIntoClientConfig } from "pg-connection-string";
@@ -9,6 +10,8 @@ import { requirePlanInput } from "./planArtifacts";
 import type { Client } from "pg";
 import type { PeerCertificate } from "node:tls";
 import type { DataManifest } from "./types";
+
+const loadDependency = createRequire(import.meta.url);
 
 export type ManagedPostgresObject = {
   readonly schema: string;
@@ -340,8 +343,7 @@ export async function inspectPostgresDataSchema(
       connectionConfig.user && connectionConfig.host && connectionConfig.database,
       "invalid-inspection-connection",
     );
-    const host = connectionConfig.host;
-    const { default: pg } = await import("pg");
+    const host = connectionConfig.host.replace(/^\[(.+)\]$/, "$1");
     // Passing a callback without a URL password prevents pg's ambient password lookup.
     const options = {
       user: connectionConfig.user,
@@ -376,7 +378,9 @@ export async function inspectPostgresDataSchema(
       options: "-c default_transaction_read_only=on",
       stream: () => socket,
     };
-    client = new pg.Client(options);
+    // The JavaScript driver enforces the supplied Node TLS options.
+    const PgClient = loadDependency("pg/lib/client.js") as typeof Client;
+    client = new PgClient(options);
     // The driver also emits transport failures outside the query promise.
     client.on("error", (error: Error) => {
       transportError = error;

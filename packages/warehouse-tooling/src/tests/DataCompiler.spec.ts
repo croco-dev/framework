@@ -635,16 +635,19 @@ describe("data change plan", () => {
         join(directory, "desired/migrations/001_reviewed.sql"),
         "utf8",
       );
-      expect(() =>
-        createDataChangePlan({
-          ...input,
-          applicationMigration: {
-            artifact: "copied.sql",
-            drizzleKitVersion: "0.31.0",
-            sql: generatedSql,
-          },
-        }),
-      ).toThrow(expect.objectContaining({ reason: "conflicting-migration-owners" }));
+      const previousSql = await readFile(
+        join(directory, "baseline/migrations/001_reviewed.sql"),
+        "utf8",
+      );
+      expect(previousSql).not.toBe(generatedSql);
+      for (const sql of [previousSql, generatedSql]) {
+        expect(() =>
+          createDataChangePlan({
+            ...input,
+            applicationMigration: { artifact: "copied.sql", drizzleKitVersion: "0.31.0", sql },
+          }),
+        ).toThrow(expect.objectContaining({ reason: "conflicting-migration-owners" }));
+      }
 
       const unversionedSnapshot = emptyScope(baseline.manifest, unversioned.manifest);
       expect(() =>
@@ -1116,7 +1119,16 @@ describe("data change plan", () => {
           sql: "ALTER TABLE payments DROP COLUMN memo;",
         },
       };
-      expect(createDataChangePlan(removal).schemaState).toBe("matches-reviewed-target");
+      const removedColumn = createDataChangePlan(removal);
+      expect(removedColumn.schemaState).toBe("matches-reviewed-target");
+      expect(removedColumn.nativeOperations).toEqual([
+        unsafeMatch.nativeOperations[0],
+        {
+          owner: "application",
+          disposition: "manual",
+          changes: [{ node: "source:payments", kind: "column-removed", field: "memo", location }],
+        },
+      ]);
       const retainedColumn = createDataChangePlan({
         ...removal,
         actualSnapshot: confirmed,

@@ -7,7 +7,7 @@ import {
 import { requirePlanInput } from "./planArtifacts";
 import type { Column, FactDescriptor } from "@croco/warehouse-core";
 import type { ReviewedDataArtifacts } from "./planArtifacts";
-import type { DataNode, SourceLocation } from "./types";
+import type { DataManifest, DataNode, SourceLocation } from "./types";
 import type { ManagedPostgresObject, PostgresSchemaSnapshot } from "./postgresInspection";
 
 type ChangeKind =
@@ -591,6 +591,22 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     rows.find(
       ({ schema, table }) => schema === node.definition.schema && table === node.definition.table,
     );
+  const unretainedSourceColumn = (id: string, field: string | undefined) => {
+    const previous = previousById.get(id);
+    const column = sourceColumn(previous, field);
+    if (
+      !previous ||
+      !column ||
+      desiredOwners.some(
+        ({ schema, table, columns }) =>
+          schema === previous.definition.schema &&
+          table === previous.definition.table &&
+          columns?.includes(column.name),
+      )
+    )
+      return undefined;
+    return { previous, column };
+  };
   const baselineColumns = (relation: DataNode, name: string) =>
     baseline.manifest.nodes
       .filter(
@@ -624,20 +640,12 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       return true;
     if (node.kind !== "source") return false;
     if (kind === "column-removed") {
-      const previous = previousById.get(id);
-      const column = sourceColumn(previous, field);
-      const reviewed = target && previous && relationFor(target, previous);
+      const removal = unretainedSourceColumn(id, field);
+      const reviewed = target && removal && relationFor(target, removal.previous);
       return (
-        column !== undefined &&
+        removal !== undefined &&
         reviewed?.state === "present" &&
-        !Object.hasOwn(reviewed.attributes, JSON.stringify(["columns", column.name])) &&
-        !desiredOwners.some(
-          ({ schema, table, columns }) =>
-            schema === previous?.definition.schema &&
-            table === previous?.definition.table &&
-            column &&
-            columns?.includes(column.name),
-        )
+        !Object.hasOwn(reviewed.attributes, JSON.stringify(["columns", removal.column.name]))
       );
     }
     if (
@@ -863,9 +871,9 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     desiredCompiler: desired.manifest.compilerVersion,
     desiredProvider: desired.manifest.providerVersion,
   };
-  const warehouseArtifacts = Object.keys(desired.manifest.artifacts)
-    .filter((path) => /^migrations\/[\w-]+\.sql$/.test(path))
-    .sort();
+  const warehouseArtifacts = (artifacts: DataManifest["artifacts"]) =>
+    Object.entries(artifacts).filter(([path]) => /^migrations\/[\w-]+\.sql$/.test(path));
+  const warehouseMigrations = warehouseArtifacts(desired.manifest.artifacts);
   if (applicationMigration) {
     requirePlanInput(
       /^[A-Za-z0-9_-][A-Za-z0-9_./-]*\.sql$/.test(applicationMigration.artifact) &&
@@ -877,19 +885,43 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
     );
     const digest = hashText(applicationMigration.sql);
     requirePlanInput(
-      !warehouseArtifacts.some((path) => desired.manifest.artifacts[path] === digest),
+      ![...warehouseArtifacts(baseline.manifest.artifacts), ...warehouseMigrations].some(
+        ([, warehouseDigest]) => warehouseDigest === digest,
+      ),
       "conflicting-migration-owners",
     );
     artifactHashes[`application/${applicationMigration.artifact}`] = digest;
     toolchainRefs.drizzleKit = applicationMigration.drizzleKitVersion;
   }
-  if (applicationMigration)
+  if (applicationMigration) {
     nativeOperations.push({
       owner: "application",
       disposition: "external-migration",
       artifact: `application/${applicationMigration.artifact}`,
     });
-  else if (!applicationMigration && applicationBindings.length && !applicationTargetMatches)
+    const manual = changes.filter((change) => {
+      const { node, kind, field } = change;
+      const source = byId.get(node);
+      if (source?.definition.owner !== "application" || source.definition.connection !== connection)
+        return false;
+      const column = sourceColumn(source, field);
+      return (
+        kind === "removed" ||
+        kind === "source-type-unverified" ||
+        kind === "source-default-unverified" ||
+        (kind === "column-removed" &&
+          (applicationBindings.includes(change) ||
+            (!target && unretainedSourceColumn(node, field)))) ||
+        (kind === "required-column-added" &&
+          applicationBindings.includes(change) &&
+          previousById.has(node) &&
+          column &&
+          !baselineColumns(source, column.name).length)
+      );
+    });
+    if (manual.length)
+      nativeOperations.push({ owner: "application", disposition: "manual", changes: manual });
+  } else if (applicationBindings.length && !applicationTargetMatches)
     nativeOperations.push({ owner: "application", disposition: "manual" });
   if (bindingChanges.some(({ node }) => byId.get(node)?.definition.owner === "warehouse")) {
     const transitions = backfillRequirements.filter(({ node }) => {
@@ -905,7 +937,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
         const definition = byId.get(node)?.definition;
         return definition?.owner === "warehouse" && definition.connection === connection;
       }) ||
-      warehouseArtifacts.length !== 1
+      warehouseMigrations.length !== 1
     )
       nativeOperations.push({
         owner: "warehouse",
@@ -916,7 +948,7 @@ export function createDataChangePlan(input: DataChangePlanInput): ChangePlan {
       nativeOperations.push({
         owner: "warehouse",
         disposition: "review-generated-sql",
-        artifact: `desired/${warehouseArtifacts[0]}`,
+        artifact: `desired/${warehouseMigrations[0][0]}`,
       });
       if (transitions.length)
         nativeOperations.push({
