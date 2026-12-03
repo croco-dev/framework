@@ -121,7 +121,15 @@ export abstract class BillingStore {
     command: BillingLifecycleCommand,
     leaseDurationMs: number,
   ): Promise<BillingLifecycleCommand | null>;
-  abstract listPendingLifecycleCommands(limit: number): Promise<BillingLifecycleCommand[]>;
+  /**
+   * Lists incomplete commands in creation order when no retry cutoff is supplied. Batch callers
+   * supply an inclusive failure cutoff. Exclude newer failures and active event delivery leases
+   * before applying the limit, and order by update time, creation time, then command key.
+   */
+  abstract listPendingLifecycleCommands(
+    limit: number,
+    retryFailuresThrough?: Date,
+  ): Promise<BillingLifecycleCommand[]>;
 
   // Order
   // Upsert by (billingAccountId, id). Webhook retries must not append duplicate orders.

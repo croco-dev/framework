@@ -84,6 +84,7 @@ export type ReconcileBillingLifecycleCommandsResult = {
 };
 
 const DEFAULT_RECONCILIATION_LIMIT = 100;
+const BATCH_RECONCILIATION_RETRY_DELAY_MS = 30_000;
 const DEFAULT_CHECKOUT_RESERVATION_TTL_MS = 5 * 60 * 1_000;
 const EVENT_DELIVERY_LEASE_MS = 30_000;
 const PROVIDER_FAILURE_DETAIL = "Provider lifecycle command failed";
@@ -402,12 +403,16 @@ export class BillingService {
   }
 
   /**
-   * Retry a bounded, deterministic batch of incomplete lifecycle commands.
+   * Retry a bounded batch of incomplete lifecycle commands. A failed command becomes eligible
+   * for batch retry 30 seconds after its last failure. Active event delivery leases are skipped.
    */
   async reconcilePendingLifecycleCommands(
     limit = DEFAULT_RECONCILIATION_LIMIT,
   ): Promise<ReconcileBillingLifecycleCommandsResult> {
-    const commands = await this.store.listPendingLifecycleCommands(limit);
+    const retryFailuresThrough = new Date(
+      this.clock().getTime() - BATCH_RECONCILIATION_RETRY_DELAY_MS,
+    );
+    const commands = await this.store.listPendingLifecycleCommands(limit, retryFailuresThrough);
     const reconciled: BillingLifecycleCommand[] = [];
 
     for (const command of commands) {

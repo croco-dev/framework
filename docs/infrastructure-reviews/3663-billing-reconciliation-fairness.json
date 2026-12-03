@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "billing-core",
+      "classification": "pure-contract",
+      "reason": "BillingService supplies a failure cutoff to the existing store selector. The rule uses the service clock and the existing lifecycle command and lease evidence.",
+      "files": {
+        "packages/billing-core/src/libs/BillingStore.ts": "55970ff8902a380e5c78605a74b5d46acb952cd916de45d99415ce9529e7d3ab",
+        "packages/billing-core/src/libs/BillingService.ts": "8b20fba07356acd5a8b2d325d45e4c9878557031e9118a199110b18c6fa855b3",
+        "packages/billing-core/src/libs/InMemoryBillingStore.ts": "1a630d8796c79e5030a0186314b0f62b43fcc8fea24ca4bdb0ffe83caa350670"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Computing the batch cutoff and selecting in-memory commands requires no Node Host lifecycle or infrastructure capability.",
+          "providers": ["BillingStore", "InMemoryBillingStore"],
+          "constraints": [
+            "Durable commands depend on the application's existing BillingStore implementation."
+          ],
+          "references": [
+            "packages/billing-core/src/libs/BillingStore.ts",
+            "packages/billing-core/src/tests/BillingService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The domain code uses an injected clock and store contract without Lambda invocation or storage APIs.",
+          "providers": ["BillingStore", "InMemoryBillingStore"],
+          "constraints": [
+            "Durable commands depend on the application's existing BillingStore implementation."
+          ],
+          "references": [
+            "packages/billing-core/src/libs/BillingStore.ts",
+            "packages/billing-core/src/tests/BillingService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The domain code does not depend on a Workers binding or a Cloudflare Container lifecycle.",
+          "providers": ["BillingStore", "InMemoryBillingStore"],
+          "constraints": [
+            "Durable commands depend on the application's existing BillingStore implementation."
+          ],
+          "references": [
+            "packages/billing-core/src/libs/BillingStore.ts",
+            "packages/billing-core/src/tests/BillingService.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "billing-drizzle",
+      "classification": "durable-provider",
+      "reason": "The PostgreSQL query applies batch eligibility before LIMIT using existing JSONB command evidence. The existing database schema and PostgreSQL lease clock continue to serve this path.",
+      "files": {
+        "packages/billing-drizzle/src/libs/DrizzleBillingStore.ts": "bfbdacf3a79ecf565b47538989f9edfe7f43667bb9cb14e1f1c43488f7b07210"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "The Node Host can use the existing Drizzle node-postgres adapter where PostgreSQL is reachable.",
+          "providers": ["@croco/billing-drizzle"],
+          "constraints": [
+            "The application supplies its PostgreSQL pool and applies the billing migrations. The local PostgreSQL suite does not exercise a Kubernetes deployment."
+          ],
+          "references": [
+            "packages/billing-drizzle/README.md",
+            "packages/billing-drizzle/src/tests/DrizzleBillingStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Node-compatible PostgreSQL adapter owns the same query inside a Lambda invocation.",
+          "providers": ["@croco/billing-drizzle"],
+          "constraints": [
+            "The invocation must have PostgreSQL connectivity and await the bounded batch. There is no Lambda execution evidence for this change."
+          ],
+          "references": [
+            "packages/billing-drizzle/README.md",
+            "packages/billing-drizzle/src/libs/DrizzleBillingStore.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The billing store requires the existing node-postgres adapter and has no cataloged Workers path.",
+          "providers": ["@croco/billing-drizzle"],
+          "constraints": [
+            "A Workers-isolate adapter would need its own connection and conformance evidence."
+          ],
+          "references": ["docs/package-catalog.json", "packages/billing-drizzle/README.md"]
+        }
+      }
+    }
+  ]
+}

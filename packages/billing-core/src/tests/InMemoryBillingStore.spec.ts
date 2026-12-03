@@ -666,16 +666,18 @@ describe("InMemoryBillingStore", () => {
         revision: pendingEvent.revision + 1,
         eventDeliveryLeaseUntil: new Date("2026-01-01T00:00:30.000Z"),
       });
+      await expect(store.listPendingLifecycleCommands(1, now)).resolves.toEqual([]);
       await expect(
         store.claimLifecycleEventDelivery(firstClaim ?? pendingEvent, 30_000),
       ).resolves.toBeNull();
 
-      now = new Date("2026-01-01T00:00:31.000Z");
+      now = new Date("2026-01-01T00:00:30.000Z");
+      await expect(store.listPendingLifecycleCommands(1, now)).resolves.toEqual([firstClaim]);
       await expect(
         store.claimLifecycleEventDelivery(firstClaim ?? pendingEvent, 30_000),
       ).resolves.toMatchObject({
         revision: pendingEvent.revision + 2,
-        eventDeliveryLeaseUntil: new Date("2026-01-01T00:01:01.000Z"),
+        eventDeliveryLeaseUntil: new Date("2026-01-01T00:01:00.000Z"),
       });
     });
   });
