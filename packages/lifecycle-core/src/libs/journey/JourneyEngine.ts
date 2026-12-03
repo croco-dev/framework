@@ -1,5 +1,6 @@
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import type {
+  JourneyCheckSnapshot,
   JourneyCommand,
   JourneyDryRunResult,
   JourneyDryRunStep,
@@ -195,13 +196,34 @@ export class JourneyEngine {
       sourceEventId: episode.sourceEventId,
     });
   }
+  private clearUnknown(episode: JourneyEpisode): void {
+    episode.unknownSince = null;
+    episode.unknownSource = null;
+  }
+  private actionUnknownSource(checks: JourneyCheckSnapshot): string {
+    if (checks.consent === "unknown") return "consent";
+    if (checks.resource === "unknown") return "resource";
+    return "goal";
+  }
+  private pendingUnknownSource(episode: JourneyEpisode): string | null {
+    if (episode.unknownSince === null) return null;
+    if (episode.unknownSource !== "goal") return episode.unknownSource;
+
+    // Older episodes could record goal as the source while an action check was still unknown.
+    for (let index = episode.receipts.length - 1; index >= 0; index--) {
+      const receipt = episode.receipts[index];
+      if (receipt.nodeId !== episode.nodeId) break;
+      if (receipt.reason === "action-checks")
+        return receipt.checks ? this.actionUnknownSource(receipt.checks) : "goal";
+    }
+    return "goal";
+  }
   private defer(
     episode: JourneyEpisode,
     definition: JourneyDefinition,
     now: Date,
     source: string,
   ): void {
-    if (episode.unknownSource !== source) episode.unknownSince = null;
     episode.unknownSource = source;
     episode.unknownSince ??= now.toISOString();
     const deadline = this.dateAfter(
@@ -241,26 +263,26 @@ export class JourneyEngine {
     const context = { episode: structuredClone(previous), now };
     const goal = await this.goal(definition, context);
     if (goal === true) {
+      this.clearUnknown(next);
       next.status = "exited";
       next.wakeAt = null;
       this.receipt(next, "goal-achieved", now);
       return this.save(previous, next);
     }
     if (goal === "unknown") {
-      this.defer(next, definition, now, "goal");
+      this.defer(next, definition, now, this.pendingUnknownSource(next) ?? "goal");
       return this.save(previous, next);
     }
-    if (next.unknownSource === "goal") {
-      next.unknownSince = null;
-      next.unknownSource = null;
+    if (previous.wakeAt && Date.parse(previous.wakeAt) > now.getTime()) {
+      if (this.pendingUnknownSource(next) !== "goal") return previous;
+      this.clearUnknown(next);
+      return this.save(previous, next);
     }
-    if (previous.wakeAt && Date.parse(previous.wakeAt) > now.getTime())
-      return next.unknownSince !== previous.unknownSince ? this.save(previous, next) : previous;
     const node = definition.nodes.find((candidate) => candidate.id === previous.nodeId);
     if (!node) throw new JourneyProblem("node", "Pinned node is unavailable");
     if (node.kind === "action") return this.dispatch(previous, next, definition, node, now);
     if (node.kind === "wait") {
-      next.unknownSince = null;
+      this.clearUnknown(next);
       const entered = [...previous.receipts]
         .reverse()
         .find((receipt) => receipt.nodeId === node.id && receipt.reason === "wait-started");
@@ -284,13 +306,14 @@ export class JourneyEngine {
       );
       if (result === "unknown") this.defer(next, definition, now, `condition:${node.id}`);
       else {
+        this.clearUnknown(next);
         this.receipt(next, result ? "matched" : "no-match", now);
         next.nodeId = result ? node.matched : node.unmatched;
         next.status = "running";
         next.wakeAt = null;
-        next.unknownSince = null;
       }
     } else {
+      this.clearUnknown(next);
       next.status = "completed";
       next.wakeAt = null;
       this.receipt(next, "completed", now);
@@ -312,6 +335,7 @@ export class JourneyEngine {
     this.receipt(next, "action-checks", this.now());
     Object.assign(next.receipts[next.receipts.length - 1], { checks, executionReference });
     if (goal === true || latest.consent === false || latest.resource === false) {
+      this.clearUnknown(next);
       next.status = "exited";
       next.wakeAt = null;
       this.receipt(
@@ -326,14 +350,10 @@ export class JourneyEngine {
       return this.save(previous, next);
     }
     if (goal === "unknown" || latest.consent === "unknown" || latest.resource === "unknown") {
-      this.defer(
-        next,
-        definition,
-        now,
-        goal === "unknown" ? "goal" : latest.consent === "unknown" ? "consent" : "resource",
-      );
+      this.defer(next, definition, now, this.actionUnknownSource(checks));
       return this.save(previous, next);
     }
+    this.clearUnknown(next);
     const identity = JSON.stringify([previous.scope, previous.id, node.id]);
     const intent = {
       episodeId: previous.id,
@@ -374,10 +394,7 @@ export class JourneyEngine {
       result === "accepted" ? "running" : result === "rejected" ? "failed" : "indeterminate";
     this.receipt(finalized, `dispatch-${result}`, this.now());
     Object.assign(finalized.receipts[finalized.receipts.length - 1], evidence);
-    if (result === "accepted") {
-      finalized.nodeId = node.next;
-      finalized.unknownSince = null;
-    }
+    if (result === "accepted") finalized.nodeId = node.next;
     // A concurrent operator stop/pause is authoritative after admission; accepted work is not retractable.
     if (
       !(await this.options.store.compareAndSet(admitted.scope, admitted.id, admitted.revision, {
@@ -493,8 +510,7 @@ export class JourneyEngine {
     intent.status = reconciliation.outcome;
     next.status = reconciliation.outcome === "accepted" ? "running" : "failed";
     next.wakeAt = null;
-    next.unknownSince = null;
-    next.unknownSource = null;
+    this.clearUnknown(next);
     this.receipt(next, `reconciled-${reconciliation.outcome}`, this.now());
     if (reconciliation.outcome === "accepted") next.nodeId = node.next;
     next.reconciliations.push(structuredClone(reconciliation));

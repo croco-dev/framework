@@ -258,9 +258,14 @@ revision, while external action keys retain the episode/node identity.
 
 Every tick checks the goal, including a delayed queue delivery. Actions additionally
 recheck current consent and resource validity immediately before admission. Domain
-predicates and these checks are application responsibilities. Unknown results
-persist a retry time and fail with `blocked-unknown-deadline` after the configured
-deadline. Source changes after a successful check remain possible: these reads do
+predicates and these checks are application responsibilities. The first unknown result
+starts the episode's deadline, and later unknown results share it even when their source
+changes. An evaluation that reaches a determinate outcome clears the deadline. A goal
+that becomes determinate before the next wake also clears the deadline if it was the
+only check that returned unknown. A node check that already returned unknown must be
+retried when due. If the episode is still unknown at the deadline, it fails with
+`blocked-unknown-deadline`.
+Source changes after a successful check remain possible: these reads do
 not form a distributed transaction with a message provider.
 
 The store's revision compare-and-set is the dispatch admission boundary. A pause
