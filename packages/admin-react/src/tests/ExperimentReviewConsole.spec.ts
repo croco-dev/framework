@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement as h } from "react";
@@ -97,6 +99,80 @@ async function readySnapshot(
 }
 
 describe("ExperimentReviewConsole", () => {
+  it("retains slice rows across reordering with current and keyless snapshots", async () => {
+    const base = makeDataset();
+    const dataset: ExperimentDatasetInput = {
+      ...base,
+      plan: {
+        ...base.plan,
+        variants: [
+          { id: "A", plannedShare: 0.5 },
+          { id: "A::x", plannedShare: 0.5 },
+        ],
+      },
+      assignments: [
+        { unitId: "delimited-value", variantId: "A", attributes: { tier: "x::y" } },
+        { unitId: "delimited-variant", variantId: "A::x", attributes: { tier: "y" } },
+        { unitId: "number", variantId: "A", attributes: { tier: 1 } },
+        { unitId: "numeric-string", variantId: "A", attributes: { tier: "1" } },
+      ],
+      exposures: [],
+      outcomes: [{ unitId: "number", value: 1, complete: true }],
+    };
+    const snapshot = await readySnapshot(dataset, "tier");
+    const reorderedSnapshot = await readySnapshot(
+      {
+        ...dataset,
+        plan: { ...dataset.plan, variants: dataset.plan.variants.toReversed() },
+        assignments: dataset.assignments.toReversed(),
+      },
+      "tier",
+    );
+    const delimitedValueRow = "A · x::y · assigned 1 · n=1 · estimate 0";
+    const delimitedVariantRow = "A::x · y · assigned 1 · n=1 · estimate 0";
+    const legacySnapshot: ExperimentReviewSnapshot = {
+      ...snapshot,
+      slices: {
+        attribute: "tier",
+        cells: [
+          {
+            variantId: "A",
+            attribute: "tier",
+            attributeValue: "x::y",
+            assigned: 1,
+            n: 1,
+            estimate: 0,
+          },
+          {
+            variantId: "A::x",
+            attribute: "tier",
+            attributeValue: "y",
+            assigned: 1,
+            n: 1,
+            estimate: 0,
+          },
+        ],
+      },
+    };
+    const runner = fileURLToPath(new URL("./experimentReviewConsoleBrowser.cjs", import.meta.url));
+    execFileSync(process.execPath, [runner], {
+      input: JSON.stringify([
+        {
+          snapshot,
+          reorderedSnapshot,
+          rows: [
+            delimitedValueRow,
+            "A · 1 · assigned 1 · n=1 · estimate 1",
+            "A · 1 · assigned 1 · n=1 · estimate 0",
+            delimitedVariantRow,
+          ],
+        },
+        { snapshot: legacySnapshot, rows: [delimitedValueRow, delimitedVariantRow] },
+      ]),
+      timeout: 30000,
+    });
+  }, 35000);
+
   it("displays undefined means separately from observed zeros", async () => {
     const dataset = makeDataset();
     const snapshot = await readySnapshot(

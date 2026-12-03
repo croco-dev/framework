@@ -229,7 +229,11 @@ function createReadyReview({
             snapshot.slices.cells.map((cell) =>
               createElement(
                 "li",
-                { key: `${cell.variantId}::${cell.attributeValue}` },
+                {
+                  key: JSON.stringify(
+                    cell.key === undefined ? [cell.variantId, cell.attributeValue] : [cell.key],
+                  ),
+                },
                 `${cell.variantId} · ${cell.attributeValue} · assigned ${cell.assigned} · n=${cell.n} · estimate ${cell.estimate ?? "unavailable"}`,
               ),
             ),

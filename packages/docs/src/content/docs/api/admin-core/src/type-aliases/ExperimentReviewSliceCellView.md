@@ -33,6 +33,12 @@ title: "ExperimentReviewSliceCellView"
 
 ---
 
+### key?
+
+> `readonly` `optional` **key?**: `string`
+
+---
+
 ### n
 
 > `readonly` **n**: `number`
