@@ -3,6 +3,7 @@ import { ClerkAuthProvider, type ClerkAuthOptions } from "./ClerkAuthProvider";
 import { ClerkSessionProvider } from "./ClerkSessionProvider";
 import {
   ClerkExternalServiceProblem,
+  ClerkJwksFailure,
   ClerkTokenVerificationProblem,
   ClerkTokenVerificationUpstreamProblem,
 } from "./problems/ClerkProblems";
@@ -84,9 +85,14 @@ export class ClerkWorkersAuthProvider extends ClerkAuthProvider implements AuthP
       // SDK error messages may contain unlabeled tokens/keys. Keep only the stable classification.
       if (error instanceof ClerkTokenVerificationProblem) throw new ClerkTokenVerificationProblem();
       if (error instanceof ClerkTokenVerificationUpstreamProblem) {
-        throw new ClerkTokenVerificationUpstreamProblem({
-          status: error.extensions?.upstreamStatus ?? 503,
-        });
+        const status = error.extensions?.upstreamStatus;
+        throw new ClerkTokenVerificationUpstreamProblem(
+          new ClerkJwksFailure(
+            "Upstream JWKS request failed",
+            error.extensions?.retryable === true,
+            typeof status === "number" ? status : undefined,
+          ),
+        );
       }
       throw error;
     }

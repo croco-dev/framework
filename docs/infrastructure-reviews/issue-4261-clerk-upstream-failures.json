@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "auth-clerk",
+      "classification": "pure-contract",
+      "reason": "Classify Clerk SDK response and connection errors from the existing authentication and Backend API paths.",
+      "files": {
+        "packages/auth-clerk/src/libs/ClerkAuthProvider.ts": "d8484d6ade9cc4ae748988f936367fcd334979b111f784fe90d1cb4b4c4f220e",
+        "packages/auth-clerk/src/libs/ClerkWorkersAuthProvider.ts": "3552bcc18c454f15b905cc05d151a52f038aa723ed68be6681e70bec62c1a8e3",
+        "packages/auth-clerk/src/libs/clerkOperation.ts": "eb9621e432d8144f6a6fc4969cb60bb2094289f57391ecb57a8da99877cf87cb",
+        "packages/auth-clerk/src/libs/problems/ClerkProblems.ts": "0c705f7d69814d43575a72a892b13793d4a08d4a56768c89e9bf9b6961e42bfc"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The Node provider classifies SDK errors without using Kubernetes APIs, storage, or host lifecycle hooks.",
+          "providers": ["@croco/auth-clerk"],
+          "constraints": [],
+          "references": ["packages/auth-clerk/src/tests/ClerkUpstreamFailures.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The same provider classification has no Lambda invocation, storage, or lifecycle requirements.",
+          "providers": ["@croco/auth-clerk"],
+          "constraints": [],
+          "references": ["packages/auth-clerk/src/tests/ClerkUpstreamFailures.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The Workers provider shares error classification with the Node provider without requiring a binding, storage, or lifecycle change.",
+          "providers": ["@croco/auth-clerk"],
+          "constraints": [],
+          "references": ["packages/auth-clerk/src/tests/ClerkWorkersAuthProvider.spec.ts"]
+        }
+      }
+    }
+  ]
+}

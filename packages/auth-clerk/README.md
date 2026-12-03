@@ -89,6 +89,8 @@ await organizations.createOrganization({
 `provider`, `operation`, `retryable`, 선택적 `upstreamStatus`만 포함되며 SDK 요청, credential,
 원본 오류 메시지는 노출하지 않습니다. 단일 리소스 조회의 not-found는 계속 `null`을 반환하고,
 목록과 mutation의 실패는 Problem으로 전달합니다. 패키지는 자동 retry를 수행하지 않습니다.
+조회 호출에서 응답을 받기 전에 연결이 끊기면 `retryable: true`를 반환합니다.
+같은 연결 오류가 쓰기 호출에서 발생하면 요청의 반영 여부를 알 수 없어 `retryable: false`를 반환합니다.
 
 ### 4. 테넌트 매핑
 
@@ -162,7 +164,8 @@ const diagnostics = new ClerkAuthDiagnosticsProvider({
 - 누락 credentials는 `null`을 반환하고, 무효 token과 malformed claim은 stable Clerk
   Problem code로 실패합니다.
 - Clerk upstream 실패는 secret 값을 redaction한 `auth-clerk/token-verification-upstream-failed`
-  Problem으로 정규화하고 retryable evidence를 노출합니다.
+  Problem으로 정규화합니다. 원격 JWKS의 `408`, `429`, `5xx`, 연결 실패, 해석할 수 없는
+  응답은 `retryable: true`로 표시합니다. SDK가 HTTP 상태를 보존하면 `upstreamStatus`에도 포함합니다.
 - Clerk 웹훅은 서명 성공/실패, handler가 등록된 malformed payload, user/org/membership
   이벤트 분기, 검증된 delivery ID의 중복 및 동시 처리를 검증합니다.
 - `ClerkTenantMapper`는 Clerk org ID를 Croco tenant ID로 매핑하고, 미등록 org는 `null`을

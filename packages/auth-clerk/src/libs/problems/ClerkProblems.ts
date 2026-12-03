@@ -1,3 +1,4 @@
+import { TokenVerificationErrorReason } from "@clerk/backend/errors";
 import type { ProblemOptions } from "@croco/problems-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import { redactSensitiveValue } from "../redaction";
@@ -76,7 +77,7 @@ export class ClerkTokenVerificationProblem extends Problem {
   readonly category = ProblemCategory.Unauthorized;
 
   constructor(error?: unknown, operation: ClerkTokenVerificationOperation = "verifyToken") {
-    const status = getUpstreamStatus(error);
+    const status = getTokenVerificationStatus(error);
     const detail = redactSensitiveValue(getErrorMessage(error));
 
     super(undefined, undefined, detail, {
@@ -101,8 +102,8 @@ export class ClerkTokenVerificationUpstreamProblem extends Problem {
   readonly category = ProblemCategory.InternalServerError;
 
   constructor(error: unknown, operation: ClerkTokenVerificationOperation = "verifyToken") {
-    const status = getUpstreamStatus(error);
-    const retryable = isRetryableClerkAuthError(error);
+    const status = getTokenVerificationStatus(error);
+    const retryable = isRetryableTokenVerificationError(error);
     const detail = redactSensitiveValue(getErrorMessage(error));
 
     super(undefined, undefined, `Clerk ${operation} failed: ${detail}`, {
@@ -183,6 +184,7 @@ export class ClerkExternalServiceProblem extends Problem {
 export function createClerkOperationProblem(
   error: unknown,
   operation: string,
+  readOnly = false,
 ): ClerkExternalServiceProblem {
   const status = getUpstreamStatus(error);
 
@@ -190,7 +192,9 @@ export function createClerkOperationProblem(
     extensions: {
       operation,
       provider: "clerk",
-      retryable: isRetryableClerkAuthError(error),
+      retryable:
+        isRetryableClerkAuthError(error) ||
+        (readOnly && status === undefined && isClerkBackendConnectionFailure(error)),
       ...(status !== undefined ? { upstreamStatus: status } : {}),
     },
   });
@@ -211,7 +215,7 @@ export function isClerkResourceNotFoundError(
 export function isRetryableClerkAuthError(error: unknown): boolean {
   const status = getUpstreamStatus(error);
   if (status !== undefined) {
-    return status === 408 || status === 429 || status >= 500;
+    return isRetryableStatus(status);
   }
 
   const message = getErrorMessage(error).toLowerCase();
@@ -232,19 +236,65 @@ export function createClerkTokenVerificationProblem(
   error: unknown,
   operation: ClerkTokenVerificationOperation = "verifyToken",
 ): ClerkTokenVerificationProblem | ClerkTokenVerificationUpstreamProblem {
-  return isUpstreamClerkAuthError(error)
+  return isRetryableTokenVerificationError(error)
     ? new ClerkTokenVerificationUpstreamProblem(error, operation)
     : new ClerkTokenVerificationProblem(error, operation);
 }
 
-function isUpstreamClerkAuthError(error: unknown): boolean {
+export class ClerkJwksFailure {
+  constructor(
+    readonly message: string,
+    readonly retryable: boolean,
+    readonly status?: number,
+  ) {}
+}
+
+const CLERK_TOKEN_ERROR_REASONS = new Set(Object.values(TokenVerificationErrorReason));
+
+function getTokenVerificationStatus(error: unknown): number | undefined {
   const status = getUpstreamStatus(error);
+  if (status !== undefined) return status;
+  if (asRecord(error)?.reason !== TokenVerificationErrorReason.RemoteJWKFailedToLoad)
+    return undefined;
+
+  // Clerk Backend 1.x keeps the JWKS HTTP status in this specific SDK error message.
+  const match = /^Error loading Clerk JWKS from https?:\/\/\S+ with code=([45]\d{2})$/.exec(
+    getErrorMessage(error),
+  );
+  return match ? Number(match[1]) : undefined;
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function isRetryableTokenVerificationError(error: unknown): boolean {
+  if (error instanceof ClerkJwksFailure) return error.retryable;
+  const status = getTokenVerificationStatus(error);
+  if (status !== undefined) return isRetryableStatus(status);
+
+  const reason = asRecord(error)?.reason;
+  if (typeof reason === "string" && CLERK_TOKEN_ERROR_REASONS.has(reason)) return false;
 
   return (
-    status === 408 ||
-    status === 429 ||
-    (status !== undefined && status >= 500) ||
+    (error instanceof Error && isFetchFailureMessage(error.message)) ||
     isRetryableClerkAuthError(error)
+  );
+}
+
+function isClerkBackendConnectionFailure(error: unknown): boolean {
+  const record = asRecord(error);
+  if (record?.code !== "api_response_error" || !Array.isArray(record.errors)) return false;
+
+  return record.errors.some((entry: unknown) => {
+    const cause = asRecord(entry);
+    return cause?.code === "unexpected_error" && isFetchFailureMessage(cause.message);
+  });
+}
+
+function isFetchFailureMessage(message: unknown): boolean {
+  return (
+    message === "fetch failed" || message === "terminated" || message === "Network connection lost."
   );
 }
 

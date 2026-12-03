@@ -1,8 +1,11 @@
 import { verifyToken } from "@clerk/backend";
+import { TokenVerificationErrorReason } from "@clerk/backend/errors";
+import { decodeJwt } from "@clerk/backend/jwt";
 import type { AuthProvider, AuthUser } from "@croco/auth-core";
 import {
   ClerkMalformedClaimProblem,
   ClerkTokenVerificationProblem,
+  ClerkJwksFailure,
   createClerkTokenVerificationProblem,
 } from "./problems/ClerkProblems";
 import type { AuthorizationHeaderCarrier } from "./types";
@@ -144,15 +147,8 @@ export class ClerkAuthProvider implements AuthProvider<AuthorizationHeaderCarrie
       return null;
     }
 
+    const verified = await verifyClerkToken(token, this.options);
     try {
-      const verified = await verifyToken(token, {
-        secretKey: this.options.secretKey,
-        ...(this.options.jwtKey === undefined ? {} : { jwtKey: this.options.jwtKey }),
-        // The pinned SDK mishandles missing/array audiences; validate verified claims below.
-        ...(this.options.authorizedParties === undefined
-          ? {}
-          : { authorizedParties: this.options.authorizedParties }),
-      });
       if (!isObjectRecord(verified)) {
         throw new ClerkMalformedClaimProblem("sub");
       }
@@ -198,5 +194,58 @@ export class ClerkAuthProvider implements AuthProvider<AuthorizationHeaderCarrie
 
       throw createClerkTokenVerificationProblem(error);
     }
+  }
+}
+
+async function verifyClerkToken(token: string, options: ClerkAuthOptions) {
+  try {
+    return await verifyToken(token, {
+      secretKey: options.secretKey,
+      ...(options.jwtKey === undefined ? {} : { jwtKey: options.jwtKey }),
+      // The pinned SDK mishandles missing/array audiences; the provider validates verified claims.
+      ...(options.authorizedParties === undefined
+        ? {}
+        : { authorizedParties: options.authorizedParties }),
+    });
+  } catch (error) {
+    if (isUnreadableRemoteJwks(error, token, options)) {
+      throw createClerkTokenVerificationProblem(
+        new ClerkJwksFailure("Clerk JWKS response could not be read", true),
+      );
+    }
+    if (
+      error instanceof SyntaxError ||
+      (isObjectRecord(error) && error.reason === TokenVerificationErrorReason.InvalidSecretKey)
+    ) {
+      throw new ClerkTokenVerificationProblem();
+    }
+    throw createClerkTokenVerificationProblem(error);
+  }
+}
+
+function isUnreadableRemoteJwks(error: unknown, token: string, options: ClerkAuthOptions): boolean {
+  if (options.jwtKey || !options.secretKey) return false;
+  if (
+    isObjectRecord(error) &&
+    error.reason === TokenVerificationErrorReason.RemoteJWKFailedToLoad &&
+    typeof error.message === "string" &&
+    error.message.startsWith("The JWKS endpoint did not contain any signing keys.")
+  ) {
+    return true;
+  }
+  if (!(error instanceof SyntaxError || error instanceof TypeError)) return false;
+
+  // The SDK exposes raw parser errors from both its JWT and JWKS inputs. It reports
+  // claim and signature rejections with typed reasons once the token can be decoded.
+  try {
+    const { header, payload } = decodeJwt(token);
+    return (
+      isObjectRecord(header) &&
+      typeof header.kid === "string" &&
+      isObjectRecord(payload) &&
+      !Array.isArray(payload)
+    );
+  } catch {
+    return false;
   }
 }
