@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "meta-vite",
+      "classification": "protocol-render",
+      "reason": "Pages can place typed deferred regions within their existing request-scoped streaming SSR tree.",
+      "files": {
+        "packages/meta-vite/src/index.ts": "e2590448cdd4b27dbab7c5375a114a56b3c407753603ab8d9feb6ce490498259",
+        "packages/meta-vite/src/libs/render/deferredRegions.ts": "8d01e2c4e1ecacc103ac249251a871cc545d6c0bce102c74650fd016e5c6bd8d",
+        "packages/meta-vite/src/libs/render/defineDeferredRegion.ts": "4a46ea958f8b2c85ef745351bd97be0688d571aa9279ad83d4f55c28bf84f5ed",
+        "packages/meta-vite/src/libs/render/renderServer.ts": "0720cbfc40fbb7df7a7c0a118219e35f7f21602363fc86fb05e6af29b54dbb71",
+        "packages/meta-vite/src/libs/routes/shell.ts": "a437de4b25c23d22853cd61ff280087c151719897b653a757db4583946d21d27",
+        "packages/meta-vite/src/libs/routes/validatePageRoute.ts": "c58a78f477894e5170c497d8d587e5c9ec54a3333053c031ad69976080993391"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The existing Node host streams the critical page and completes the typed outlet over a real HTTP socket.",
+          "providers": ["@croco/meta-vite/createNodeHandler"],
+          "constraints": [
+            "Outlet state is request-scoped and rendered on the server.",
+            "A proxy must forward chunks without buffering for shell-first delivery. No Kubernetes deployment was exercised."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/providers/node.ts",
+            "packages/meta-vite/src/tests/real-http-stream.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/meta-vite/src/tests/real-http-stream.spec.ts",
+            "testName": "real HTTP shell-first stream flushes the typed outlet fallback inside the page over a Node socket",
+            "sha256": "29a03d1eb8d592e86307f2bf48e964a8176e38d529ebe784f776419a12b15794"
+          }
+        },
+        "aws-lambda": {
+          "result": "supported",
+          "reason": "The Lambda API Gateway adapter returns buffered HTML with outlet rendering, fallback and isolated request data.",
+          "providers": ["@croco/meta-vite/createLambdaHandler"],
+          "constraints": [
+            "The adapter buffers the whole response and enforces the SSR buffer limit.",
+            "No deployed AWS function was exercised."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/providers/lambda.ts",
+            "packages/meta-vite/src/tests/defineDeferredRegion.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "lambda",
+            "path": "packages/meta-vite/src/tests/defineDeferredRegion.spec.ts",
+            "testName": "defineDeferredRegion buffers isolated request data on Lambda and logs a loader failure once across its outlets",
+            "sha256": "cc3b89ce77c2f4dd7f783c1f462dab3e6c02e2ba8d11085d70a76c91c44bb26d"
+          }
+        },
+        "cloudflare": {
+          "result": "unverified",
+          "host": "workers",
+          "reason": "The existing Workers adapter shares the streaming render path. Typed outlets lack an isolate execution receipt.",
+          "providers": ["@croco/meta-vite/createCloudflareHandler"],
+          "constraints": [
+            "Requires the existing React Web Streams SSR entrypoint.",
+            "No typed outlet run in a Workers isolate is claimed."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/providers/cloudflare.ts",
+            "packages/meta-vite/src/libs/render/renderServer.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

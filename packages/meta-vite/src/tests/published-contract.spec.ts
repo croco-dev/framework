@@ -353,6 +353,7 @@ describe("published @croco/meta-vite contract", () => {
           "@types/node@^22",
           "@types/react@^19",
           "react@19.3.1",
+          "react-dom@19.3.1",
           "vite@6.4.3",
           "zod@^4.6.6",
         ]);
@@ -383,6 +384,33 @@ describe("published @croco/meta-vite contract", () => {
         );
         writeTypeScriptConfig(rootConsumerRoot);
         run("node", [tscPath(), "-p", join(rootConsumerRoot, "tsconfig.json")], rootConsumerRoot);
+        run(
+          "node",
+          [
+            "--input-type=module",
+            "--eval",
+            [
+              "import assert from 'node:assert/strict';",
+              "import { createRequire } from 'node:module';",
+              "import { createElement } from 'react';",
+              "import * as esm from '@croco/meta-vite';",
+              "const cjs = createRequire(import.meta.url)('@croco/meta-vite');",
+              "for (const [outletModule, serverModule] of [[cjs, esm], [esm, cjs]]) {",
+              "  const region = outletModule.defineDeferredRegion({ id: 'benefits', loader: async () => ({ points: 20 }) });",
+              "  const routes = new serverModule.RouteRegistry();",
+              "  routes.register({ path: '/', regions: [region], component: ({ regions }) =>",
+              "    createElement(region.Outlet, { reader: regions, fallback: null, children: ({ points }) => createElement('p', null, points + ' points') }),",
+              "  });",
+              "  const response = await new serverModule.RenderServer(routes.compile()).handle(new Request('https://example.com/'));",
+              "  assert.equal(response.status, 200);",
+              "  const html = await response.text();",
+              "  assert.match(html, /<p>20 points<\\/p>/);",
+              "  assert.doesNotMatch(html, /data-region=/);",
+              "}",
+            ].join("\n"),
+          ],
+          rootConsumerRoot,
+        );
 
         writeConsumerPackageJson(redisConsumerRoot, tarballs);
         installMetaViteConsumer(redisConsumerRoot, tarballs, [

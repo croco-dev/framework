@@ -5,12 +5,18 @@ prev: false
 title: "DeferredRegionDefinition"
 ---
 
-> **DeferredRegionDefinition** = `object`
+> **DeferredRegionDefinition**\<`Value`\> = `object`
 
 Deferred (non-critical) region declared by a page route.
 Regions render behind a Suspense boundary after the critical shell flushes.
 Loaders run with the request AbortSignal so client disconnect, region
 timeout, or overall deadline cancels upstream work.
+
+## Type Parameters
+
+### Value
+
+`Value` = `unknown`
 
 ## Properties
 
@@ -22,7 +28,7 @@ timeout, or overall deadline cancels upstream work.
 
 ### loader
 
-> `readonly` **loader**: [`DeferredRegionLoader`](/api/meta-vite/src/type-aliases/deferredregionloader/)
+> `readonly` **loader**: [`DeferredRegionLoader`](/api/meta-vite/src/type-aliases/deferredregionloader/)\<`Value`\>
 
 ---
 

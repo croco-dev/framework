@@ -4,11 +4,79 @@ import { createApp } from "@croco/transports-http";
 import { describe, expect, it } from "vitest";
 import { createIsrMiddleware } from "../libs/isr/isrMiddleware";
 import { createNodeHandler } from "../libs/providers/node";
+import { defineDeferredRegion } from "../libs/render/defineDeferredRegion";
 import { RenderServer } from "../libs/render/renderServer";
+import { RouteRegistry } from "../libs/routes/routeRegistry";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CrocoFetchHandler } from "../libs/render/types";
 
 describe("real HTTP shell-first stream", () => {
+  it("flushes the typed outlet fallback inside the page over a Node socket", async () => {
+    const gate = createLatch();
+    const recommendations = defineDeferredRegion({
+      id: "recommendations",
+      loader: async () => {
+        await gate.promise;
+        return { title: "Trail shoe" };
+      },
+    });
+    const routes = new RouteRegistry();
+    routes.register({
+      path: "/pdp",
+      regions: [recommendations],
+      component: ({ regions }) =>
+        createElement(
+          "main",
+          null,
+          createElement("a", { href: "/buy" }, "Buy now"),
+          createElement(
+            "section",
+            { id: "recommendations" },
+            createElement(recommendations.Outlet, {
+              reader: regions,
+              fallback: createElement("p", null, "Loading recommendations"),
+              children: ({ title }) => createElement("h2", null, title),
+            }),
+          ),
+        ),
+    });
+    const server = new RenderServer(routes.compile());
+    const { origin, close } = await startHonoFixture((request, context) =>
+      server.handle(request, context),
+    );
+    try {
+      const response = await fetch(`${origin}/pdp`, { signal: AbortSignal.timeout(3000) });
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let html = "";
+      while (!html.includes("</section>")) {
+        const chunk = await reader?.read();
+        if (!chunk || chunk.done) break;
+        html += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-croco-delivery")).toBe("stream; host=node");
+      expect(html).toContain('<a href="/buy">Buy now</a>');
+      const section = html.slice(
+        html.indexOf('<section id="recommendations">'),
+        html.indexOf("</section>"),
+      );
+      expect(section).toContain("<p>Loading recommendations</p>");
+      expect(html).not.toContain("Trail shoe");
+
+      gate.release();
+      for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader?.read()) {
+        html += decoder.decode(chunk.value, { stream: true });
+      }
+      html += decoder.decode();
+      expect(html).toContain("<h2>Trail shoe</h2>");
+      expect(html).not.toContain('data-region="recommendations"');
+    } finally {
+      gate.release();
+      await close();
+    }
+  });
+
   it("flushes the shell over a socket before the deferred region resolves", async () => {
     const region = createLatch();
     const server = new RenderServer([

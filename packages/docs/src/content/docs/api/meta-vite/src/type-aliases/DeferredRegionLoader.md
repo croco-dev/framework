@@ -5,7 +5,13 @@ prev: false
 title: "DeferredRegionLoader"
 ---
 
-> **DeferredRegionLoader** = (`input?`) => `Promise`\<`unknown`\>
+> **DeferredRegionLoader**\<`Value`\> = (`input?`) => `Promise`\<`Value`\>
+
+## Type Parameters
+
+### Value
+
+`Value` = `unknown`
 
 ## Parameters
 
@@ -15,4 +21,4 @@ title: "DeferredRegionLoader"
 
 ## Returns
 
-`Promise`\<`unknown`\>
+`Promise`\<`Value`\>

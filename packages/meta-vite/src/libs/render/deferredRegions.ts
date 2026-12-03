@@ -1,6 +1,18 @@
 import type { DeferredRegionDefinition, DeferredRegionLoaderInput } from "../routes/shell";
 import { isObservableDuration } from "./shellStream";
 
+// Match declarations and readers across the published ESM and CommonJS entry points.
+export const readPlacedRegion = Symbol.for("@croco/meta-vite.readPlacedRegion");
+export const placedRegion = Symbol.for("@croco/meta-vite.placedRegion");
+
+export function isPlacedRegion(definition: DeferredRegionDefinition): boolean {
+  return Object.hasOwn(definition, placedRegion);
+}
+
+export type PlacedRegionResult<Value> =
+  | { readonly status: "loaded"; readonly value: Value }
+  | { readonly status: "failed" };
+
 /**
  * Per-request deferred region store.
  * RenderServer creates one store per request and passes its reader through
@@ -10,30 +22,43 @@ import { isObservableDuration } from "./shellStream";
 export type DeferredRegionReader = {
   readonly signal: AbortSignal;
   readRegion(id: string): Promise<unknown>;
+  [readPlacedRegion]?<Value>(
+    definition: DeferredRegionDefinition<Value>,
+  ): Promise<PlacedRegionResult<Value>>;
 };
 
 export function createDeferredRegionStore(
   regions: readonly DeferredRegionDefinition[],
   signal: AbortSignal,
   regionTimeoutMs: number,
-  input?: Omit<DeferredRegionLoaderInput, "signal">,
+  input?: Omit<DeferredRegionLoaderInput, "signal"> & {
+    readonly onPlacedRegionFailure?: (id: string, error: unknown) => void;
+  },
 ): { readonly reader: DeferredRegionReader; readonly settle: () => Promise<RegionSettleCounts> } {
+  const { reader, settle } = createRenderDeferredRegionStore(
+    regions,
+    signal,
+    regionTimeoutMs,
+    input,
+  );
+  return { reader, settle };
+}
+
+export function createRenderDeferredRegionStore(
+  regions: readonly DeferredRegionDefinition[],
+  signal: AbortSignal,
+  regionTimeoutMs: number,
+  input?: Parameters<typeof createDeferredRegionStore>[3],
+) {
+  const { onPlacedRegionFailure, ...loaderInput } = input ?? {};
   const started = new Map<string, Promise<unknown>>();
-  const regionCount = new Set(regions.map(({ id }) => id)).size;
+  const placedResults = new Map<string, Promise<PlacedRegionResult<unknown>>>();
   const counts: RegionSettleCounts = { settled: 0, failed: 0, cancelled: 0 };
   let firstRegionStartedAt: number | undefined;
+  let lastRegionSettledAt: number | undefined;
   const recordSettlement = (outcome: "settled" | "failed" | "cancelled") => {
     counts[outcome] += 1;
-    if (
-      !signal.aborted &&
-      firstRegionStartedAt !== undefined &&
-      counts.settled + counts.failed + counts.cancelled === regionCount
-    ) {
-      const elapsed = performance.now() - firstRegionStartedAt;
-      if (isObservableDuration(elapsed, input?.context?.platform)) {
-        counts.regionsDurationMs = elapsed;
-      }
-    }
+    lastRegionSettledAt = signal.aborted ? undefined : performance.now();
   };
 
   const reader: DeferredRegionReader = {
@@ -50,7 +75,7 @@ export function createDeferredRegionStore(
       }
 
       if (!signal.aborted) firstRegionStartedAt ??= performance.now();
-      const task = runRegion(definition, signal, regionTimeoutMs, input).then(
+      const task = runRegion(definition, signal, regionTimeoutMs, loaderInput).then(
         (value) => {
           recordSettlement("settled");
           return value;
@@ -63,15 +88,53 @@ export function createDeferredRegionStore(
       started.set(id, task);
       return task;
     },
+    [readPlacedRegion]<Value>(definition: DeferredRegionDefinition<Value>) {
+      const { id } = definition;
+      if (regions.find((region) => region.id === id) !== definition) {
+        throw new DeferredRegionUnknownError(id);
+      }
+
+      let result = placedResults.get(id);
+      if (!result) {
+        result = reader.readRegion(id).then(
+          (value) => ({ status: "loaded", value }),
+          (error: unknown) => {
+            onPlacedRegionFailure?.(id, error);
+            return { status: "failed" };
+          },
+        );
+        placedResults.set(id, result);
+      }
+      // Identity validation above ties this result to the definition's loader.
+      return result as Promise<PlacedRegionResult<Value>>;
+    },
+  };
+
+  const settleStarted = async (): Promise<RegionSettleCounts> => {
+    await Promise.allSettled(started.values());
+    if (
+      firstRegionStartedAt !== undefined &&
+      lastRegionSettledAt !== undefined &&
+      counts.settled + counts.failed + counts.cancelled === started.size
+    ) {
+      const elapsed = lastRegionSettledAt - firstRegionStartedAt;
+      if (isObservableDuration(elapsed, input?.context?.platform)) {
+        counts.regionsDurationMs = elapsed;
+      }
+    }
+    return { ...counts };
   };
 
   return {
     reader,
-    settle: async () => {
-      // Start every declared region so orphan work cannot linger behind a
-      // single consumed region, then wait for all of them to settle.
-      await Promise.allSettled(regions.map((region) => reader.readRegion(region.id)));
-      return { ...counts };
+    settleStarted,
+    settle: () => {
+      for (const region of regions) {
+        if (!isPlacedRegion(region)) {
+          void reader.readRegion(region.id);
+        }
+      }
+      return settleStarted();
     },
   };
 }
@@ -125,34 +188,29 @@ async function runRegion(
 
   const timeoutMs = normalizeTimeout(definition.timeoutMs, defaultTimeoutMs);
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  // Per-region controller: the loader observes this signal so a region
-  // timeout aborts upstream work (the race alone would only ignore the
-  // result). Parent aborts forward into the region controller.
   const regionController = new AbortController();
-  const forwardAbort = () => {
-    regionController.abort(signal.reason);
+  let rejectAbort: ((error: Error) => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    rejectAbort = reject;
+  });
+  const abortRegion = (reason: unknown) => {
+    rejectAbort?.(toDeferredRegionAbortError(reason));
+    regionController.abort(reason);
   };
-  if (signal.aborted) {
-    forwardAbort();
-  } else {
-    signal.addEventListener("abort", forwardAbort, { once: true });
-  }
+  const forwardAbort = () => abortRegion(signal.reason);
+  signal.addEventListener("abort", forwardAbort, { once: true });
 
   try {
-    const loaderResult = definition.loader({ ...input, signal: regionController.signal });
-    if (timeoutMs === undefined) {
-      return await loaderResult;
-    }
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        const error = new DeferredRegionTimeoutError(definition.id, timeoutMs);
-        regionController.abort(error);
-        reject(error);
-      }, timeoutMs);
+    const loaderResult = new Promise<unknown>((resolve) => {
+      resolve(definition.loader({ ...input, signal: regionController.signal }));
     });
-
-    return await Promise.race([loaderResult, timeoutPromise]);
+    if (timeoutMs !== undefined) {
+      timeoutId = setTimeout(
+        () => abortRegion(new DeferredRegionTimeoutError(definition.id, timeoutMs)),
+        timeoutMs,
+      );
+    }
+    return await Promise.race([loaderResult, aborted]);
   } finally {
     if (timeoutId !== undefined) {
       clearTimeout(timeoutId);

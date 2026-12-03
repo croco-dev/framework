@@ -30,9 +30,11 @@ import type { RscSsrCodec } from "../rsc/ssrDecode";
 import { decodeFlightToHtmlStream } from "../rsc/ssrDecode";
 import { encodePagePath } from "../routes/encodePagePath";
 import type { HeadMetadata } from "../routes/head";
+import { ShellRouteDefinitionError } from "../routes/routeRegistry";
 import type { ShellDecision, ShellRenderOptions, ShellSettleSummary } from "../routes/shell";
 import type { RenderRouteComponentProps, RenderRouteIR } from "../routes/types";
-import { createDeferredRegionStore } from "./deferredRegions";
+import { validateDeferredRegionIds } from "../routes/validatePageRoute";
+import { createRenderDeferredRegionStore, isPlacedRegion } from "./deferredRegions";
 import type { RegionSettleCounts } from "./deferredRegions";
 import { createSsrDocument, createSsrHtmlShell } from "./documentShell";
 import {
@@ -72,6 +74,12 @@ export class RenderServer {
     private readonly routes: RenderRouteIR[],
     private readonly rscOptions: RscRenderOptions = {},
   ) {
+    for (const route of routes) {
+      validateDeferredRegionIds(route.path, route.regions ?? []);
+      if (route.mode !== "ssr" && route.regions?.some(isPlacedRegion)) {
+        throw new ShellRouteDefinitionError(route.path, route.mode);
+      }
+    }
     this.rscBuild = rscOptions.build;
     this.rscEncoder = rscOptions.encodeFlight;
     this.rscClientManifestVersion = resolveRscClientManifestVersion(rscOptions);
@@ -184,15 +192,25 @@ export class RenderServer {
       lifetime.dispose();
     };
 
+    const store = createRenderDeferredRegionStore(
+      route.regions ?? [],
+      controller.signal,
+      policy.regionTimeoutMs,
+      {
+        request,
+        ...(context ? { context } : {}),
+        onPlacedRegionFailure: (id, error) =>
+          reportShellFailure(
+            "SSR deferred region failed",
+            { route: route.path, region: id, error },
+            route.path,
+          ),
+      },
+    );
+
     try {
       const module = await lifetime.run(() => route.componentLoader());
       lifetime.check();
-      const store = createDeferredRegionStore(
-        route.regions ?? [],
-        controller.signal,
-        policy.regionTimeoutMs,
-        { request, ...(context ? { context } : {}) },
-      );
       const props = this.createComponentProps(request, context, store.reader);
       // The html shell (doctype/head) wraps the streamed React tree below:
       // renderToReadableStream emits the shell element first, so head metadata
@@ -208,7 +226,9 @@ export class RenderServer {
             module.default,
             props,
             route.path,
-            (route.regions ?? []).map((region) => region.id),
+            (route.regions ?? [])
+              .filter((region) => !isPlacedRegion(region))
+              .map((region) => region.id),
           ),
         ),
       );
@@ -316,12 +336,7 @@ export class RenderServer {
         // The shell has not committed, so deadline and client abort return 503.
         const reason = wasAborted ? controller.signal.reason : error;
         const abortReason = this.toAbortReason(reason, request.signal.aborted);
-        const counts = await createDeferredRegionStore(
-          route.regions ?? [],
-          controller.signal,
-          policy.regionTimeoutMs,
-          { request, ...(context ? { context } : {}) },
-        ).settle();
+        const counts = await store.settle();
         reportShellSettle(streamOptions, {
           delivery: policy.delivery,
           platform: context?.platform ?? "unknown",
@@ -334,13 +349,12 @@ export class RenderServer {
         });
         return this.createHtmlResponse("<h1>Service Unavailable</h1>", 503, FALLBACK_HEAD_500);
       }
+      const counts = await store.settleStarted();
       reportShellSettle(streamOptions, {
         delivery: policy.delivery,
         platform: context?.platform ?? "unknown",
         shellCommitted: false,
-        regionsSettled: 0,
-        regionsFailed: 0,
-        regionsCancelled: 0,
+        ...summarizeRegionSettlement(counts),
         bytes: 0,
         timedOut: this.timedOutFor(error, request.signal.aborted),
         clientAborted: request.signal.aborted,

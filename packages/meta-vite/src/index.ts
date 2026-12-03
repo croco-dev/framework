@@ -165,6 +165,11 @@ export {
   DeferredRegionUnknownError,
 } from "./libs/render/deferredRegions";
 export type { DeferredRegionReader } from "./libs/render/deferredRegions";
+export { defineDeferredRegion } from "./libs/render/defineDeferredRegion";
+export type {
+  DeferredRegionOutletProps,
+  PlacedDeferredRegion,
+} from "./libs/render/defineDeferredRegion";
 export { RenderServer } from "./libs/render/renderServer";
 export {
   applyShellStreamHeaders,
