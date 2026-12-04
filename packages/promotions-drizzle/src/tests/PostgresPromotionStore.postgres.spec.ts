@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { PostgresPromotionStore } from "../index";
+import { PostgresPromotionStore, PromotionPersistenceProblem } from "../index";
 import type { PromotionPgDatabase, PromotionPgExecutor } from "../index";
-import { OfferService } from "@croco/promotions-core";
+import { claimFingerprint, OfferService } from "@croco/promotions-core";
 import {
   InvalidOfferPolicyProblem,
   OfferBudgetExhaustedProblem,
@@ -117,7 +117,19 @@ describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
           now: createdAt,
         });
       const boundary = new Date(now.getTime() + 1);
-      await reserve("later", new Date(now.getTime() + 2));
+      const { claim: later } = await reserve("later", new Date(now.getTime() + 2));
+      const invalidClaim = {
+        ...later,
+        id: "oldest",
+        logicalKey: "oldest",
+        createdAt: new Date(Number.NaN),
+      };
+      await store.transact(async (tx) => {
+        await expect(
+          tx.saveClaim(invalidClaim, claimFingerprint(invalidClaim)),
+        ).rejects.toBeInstanceOf(PromotionPersistenceProblem);
+      });
+      await expect(store.getClaim(invalidClaim.id)).resolves.toBeNull();
       await reserve("\u{10000}", boundary);
       await store.transact((tx) =>
         tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),

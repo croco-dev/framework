@@ -58,7 +58,7 @@
       "classification": "durable-provider",
       "reason": "Recovery pages use the saved claim creation time and a deterministic ID order. The existing schema serves this query.",
       "files": {
-        "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts": "dd3658cd56fb0667b5d3961a0475c8213bc9563335e382ce70e8b4ade4361703"
+        "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts": "7e0acd68771778dfb38196b884e73e5239282cb741c01408b29c49192ad559d6"
       },
       "catalogRuntimes": ["node", "lambda"],
       "profiles": {

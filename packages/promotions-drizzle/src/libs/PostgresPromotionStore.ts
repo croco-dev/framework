@@ -368,6 +368,8 @@ class PostgresPromotionTx implements PromotionTx {
     fingerprint: string,
   ): Promise<{ readonly created: boolean; readonly claim: OfferClaim }> {
     return run("save promotion claim", async () => {
+      // A caller may catch a validation error and let the transaction commit.
+      const document = reviveClaim(claim);
       const inserted = await this.executor.execute(sql`
         INSERT INTO croco_promotion_claims (
           claim_id, quote_id, logical_key, fingerprint, family_id, benefit_cycle_id,
@@ -375,12 +377,12 @@ class PostgresPromotionTx implements PromotionTx {
         ) VALUES (
           ${claim.id}, ${claim.quoteId}, ${claim.logicalKey}, ${fingerprint},
           ${claim.familyId}, ${claim.benefitCycleId}, ${JSON.stringify(claim.subject)}::jsonb,
-          ${JSON.stringify(claim)}::jsonb, ${claim.state}, ${claim.stackingGroup ?? null}, ${claim.updatedAt}
+          ${JSON.stringify(document)}::jsonb, ${claim.state}, ${claim.stackingGroup ?? null}, ${document.updatedAt}
         )
         ON CONFLICT (logical_key) DO NOTHING
         RETURNING claim_id
       `);
-      if (inserted.rows.length > 0) return { created: true, claim: reviveClaim(claim) };
+      if (inserted.rows.length > 0) return { created: true, claim: document };
       const existing = await this.executor.execute(sql`
         SELECT document, fingerprint FROM croco_promotion_claims
         WHERE logical_key = ${claim.logicalKey}
