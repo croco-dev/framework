@@ -203,6 +203,28 @@ Serialize reads of an existing claim with its state transitions until commit or 
 
 ---
 
+### listOverdueReservedClaims()?
+
+> `optional` **listOverdueReservedClaims**(`cutoff`, `limit`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+Select reserved claims whose quotes expire at or before the cutoff, then apply the limit.
+
+#### Parameters
+
+##### cutoff
+
+`Date`
+
+##### limit
+
+`number`
+
+#### Returns
+
+`Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+---
+
 ### readBudgetReserved()
 
 > **readBudgetReserved**(`policyId`, `version`): `Promise`\<`string`\>

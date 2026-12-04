@@ -282,6 +282,32 @@ Test and console support: read-only audit trail in insertion order.
 
 ---
 
+### listOverdueReservedClaims()
+
+> **listOverdueReservedClaims**(`cutoff`, `limit`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+Select reserved claims whose quotes expire at or before the cutoff, then apply the limit.
+
+#### Parameters
+
+##### cutoff
+
+`Date`
+
+##### limit
+
+`number`
+
+#### Returns
+
+`Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
+
+#### Implementation of
+
+[`PromotionTx`](/api/promotions-core/src/interfaces/promotiontx/).[`listOverdueReservedClaims`](/api/promotions-core/src/interfaces/promotiontx/#listoverduereservedclaims)
+
+---
+
 ### readBudgetReserved()
 
 > **readBudgetReserved**(`policyId`, `version`): `Promise`\<`string`\>
