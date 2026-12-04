@@ -1,8 +1,10 @@
 import { basename, dirname, resolve } from "node:path";
 import { defineCommand } from "citty";
 import { DataConfigProblem } from "@croco/warehouse-tooling";
+import { applyPostgresDataPlan } from "@croco/warehouse-tooling/apply";
 import {
   createDataChangePlan,
+  inspectPostgresApplyTarget,
   inspectPostgresDataSchema,
   parsePlanJson,
   readPlanArtifact,
@@ -22,6 +24,8 @@ const commonArgs = {
 };
 const inspectArgs = {
   ...commonArgs,
+  format: textArg("Output format (json, markdown, or apply-target)"),
+  "apply-role": textArg("Reviewed PostgreSQL login for apply-target output"),
   "connection-env": {
     ...textArg("Environment variable containing the selected PostgreSQL URL"),
     required: true,
@@ -37,6 +41,14 @@ const planArgs = {
   ),
   "drizzle-kit-version": textArg("Drizzle Kit version that generated the application SQL"),
   "reviewed-plan": textArg("Verify a saved plan against these inputs"),
+};
+const applyArgs = {
+  plan: { ...textArg("Workspace-relative reviewed execution plan"), required: true },
+  "approved-sha256": {
+    ...textArg("SHA-256 of the independently approved plan file"),
+    required: true,
+  },
+  cwd: textArg("Repository working directory"),
 };
 
 function code(value: string): string {
@@ -139,8 +151,15 @@ export function createDataPlanAction(action: "plan" | "inspect") {
       try {
         validateArgs(rawArgs, argumentsForAction);
         const markdown = args.format === "markdown";
-        if (args.format && args.format !== "json" && !markdown)
-          throw new DataConfigProblem("invalid-plan-format", "Choose json or markdown.");
+        const targetIdentity = action === "inspect" && args.format === "apply-target";
+        if (args.format && args.format !== "json" && !markdown && !targetIdentity)
+          throw new DataConfigProblem("invalid-plan-format", "Choose a supported output format.");
+        const applyRole = option("apply-role");
+        if (targetIdentity !== Boolean(applyRole))
+          throw new DataConfigProblem(
+            "invalid-apply-role",
+            "Specify --apply-role with --format apply-target.",
+          );
         const [baseline, desired] = await Promise.all([
           readReviewedDataArtifacts(resolve(cwd, args.baseline)),
           readReviewedDataArtifacts(resolve(cwd, args.desired)),
@@ -159,6 +178,25 @@ export function createDataPlanAction(action: "plan" | "inspect") {
               "missing-inspection-connection",
               "Set the selected connection environment variable.",
             );
+          if (targetIdentity && applyRole) {
+            if (
+              ![baseline.manifest, desired.manifest].some((manifest) =>
+                manifest.connections.some((ref) => ref.id === connection),
+              )
+            )
+              throw new DataConfigProblem(
+                "invalid-plan-connection",
+                "Select a connection declared by the reviewed manifests.",
+              );
+            runtime.stdout(
+              JSON.stringify(
+                await inspectPostgresApplyTarget(connectionString, applyRole),
+                null,
+                2,
+              ),
+            );
+            return;
+          }
           const artifact = await inspectPostgresDataSchema(
             [baseline.manifest, desired.manifest],
             connection,
@@ -224,3 +262,42 @@ export function createDataPlanAction(action: "plan" | "inspect") {
     },
   });
 }
+
+export const dataApplyAction = defineCommand({
+  meta: {
+    name: "apply",
+    description: "Apply or reconcile reviewed PostgreSQL warehouse operations",
+  },
+  args: applyArgs,
+  async run({ args, rawArgs }) {
+    const runtime = getCrocoCommandRuntime();
+    const cancellation = new AbortController();
+    const cancel = () => cancellation.abort();
+    process.on("SIGINT", cancel);
+    process.on("SIGTERM", cancel);
+    try {
+      validateArgs(rawArgs, applyArgs);
+      const result = await applyPostgresDataPlan({
+        workspace: resolve(runtime.cwd, args.cwd ?? "."),
+        plan: args.plan,
+        approvedHash: args["approved-sha256"],
+        connection: ({ env }) => runtime.env[env],
+        signal: cancellation.signal,
+      });
+      runtime.stdout(JSON.stringify(result, null, 2));
+      if (result.state !== "verified") runtime.setExitCode(1);
+    } catch (error) {
+      runtime.stderr(
+        JSON.stringify({
+          code: "DATA_APPLY_FAILED",
+          reason:
+            error instanceof DataConfigProblem ? error.reason : "operation-result-unavailable",
+        }),
+      );
+      runtime.setExitCode(1);
+    } finally {
+      process.off("SIGINT", cancel);
+      process.off("SIGTERM", cancel);
+    }
+  },
+});

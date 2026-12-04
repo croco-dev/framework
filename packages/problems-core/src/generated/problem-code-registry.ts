@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1199;
+  readonly problemCount: 1200;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -16699,6 +16699,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "migration-runner/operation-plan";
+      readonly category: "Conflict";
+      readonly status: 409;
+      readonly title: "Conflict";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#migration-runner-operation-plan";
+      readonly recovery: {
+        readonly cause: "The operation order, provider support, or returned receipt could not verify the reviewed plan.";
+        readonly userAction: "Check the operation plan and provider before attempting another apply.";
+        readonly operatorAction: "Compare dependencies, supported operation modes, and recorded receipt identities with the reviewed plan. Reconcile the provider state before resubmitting an operation.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "public";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.error";
+          readonly severity: "error";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "migration-runner/transaction-required";
       readonly category: "ValidationError";
       readonly status: 422;
@@ -24368,7 +24388,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1199,
+  problemCount: 1200,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -43723,6 +43743,30 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         telemetry: {
           eventName: "croco.problem.info",
           severity: "info",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "migration-runner/operation-plan",
+      category: "Conflict",
+      status: 409,
+      title: "Conflict",
+      cookbookPath: "/reference/problem-recovery-cookbook/#migration-runner-operation-plan",
+      recovery: {
+        cause:
+          "The operation order, provider support, or returned receipt could not verify the reviewed plan.",
+        userAction: "Check the operation plan and provider before attempting another apply.",
+        operatorAction:
+          "Compare dependencies, supported operation modes, and recorded receipt identities with the reviewed plan. Reconcile the provider state before resubmitting an operation.",
+        retryability: "not-retryable",
+        redactionPolicy: "public",
+        telemetry: {
+          eventName: "croco.problem.error",
+          severity: "error",
           attributes: ["problem.code", "problem.category", "problem.status"],
         },
       },

@@ -502,6 +502,7 @@ RFC 7807 Problem Details를 표현하는 기본 추상 에러 클래스입니다
 - [`MigrationTransactionRequiredProblem`](/api/migration-runner/src/classes/migrationtransactionrequiredproblem/)
 - [`MissingDownFunctionProblem`](/api/migration-runner/src/classes/missingdownfunctionproblem/)
 - [`MissingUpFunctionProblem`](/api/migration-runner/src/classes/missingupfunctionproblem/)
+- [`OperationPlanProblem`](/api/migration-runner/src/classes/operationplanproblem/)
 - [`UnsupportedDialectProblem`](/api/migration-runner/src/classes/unsupporteddialectproblem/)
 - [`UnsupportedMigrationQueryResultProblem`](/api/migration-runner/src/classes/unsupportedmigrationqueryresultproblem/)
 - [`NotificationDefaultProviderConflictProblem`](/api/notifications-core/src/classes/notificationdefaultproviderconflictproblem/)

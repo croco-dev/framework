@@ -19,6 +19,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./apply": {
+      "types": "./dist/apply.d.ts",
+      "import": "./dist/apply.js"
+    },
     "./offline": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -35,6 +39,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./apply": {
+        "types": "./dist/apply.d.ts",
+        "import": "./dist/apply.js"
       },
       "./offline": {
         "types": "./dist/index.d.ts",
@@ -60,6 +68,7 @@
   },
   "dependencies": {
     "@croco/etl-core": "workspace:*",
+    "@croco/migration-runner": "workspace:*",
     "@croco/problems-core": "workspace:*",
     "@croco/warehouse-core": "workspace:*",
     "@croco/warehouse-postgres": "workspace:*",

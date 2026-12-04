@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { Socket } from "node:net";
+import { isIPv4, Socket } from "node:net";
 import { checkServerIdentity } from "node:tls";
 import { parseIntoClientConfig } from "pg-connection-string";
 import { hash } from "./artifactHash";
@@ -30,6 +30,12 @@ export type PostgresSchemaSnapshot = {
     readonly state: "present" | "missing" | "unknown";
     readonly attributes: Readonly<Record<string, string>>;
   }[];
+};
+
+export type PostgresApplyTarget = {
+  readonly endpoint: string;
+  readonly database: string;
+  readonly owner: string;
 };
 
 function isIdentifier(value: unknown): value is string {
@@ -295,14 +301,85 @@ export async function inspectPostgresDataSchema(
     manifests.some((manifest) => manifest.connections.some((ref) => ref.id === connection)),
     "invalid-plan-connection",
   );
-  requirePlanInput(/^postgres(?:ql)?:\/\//.test(connectionString), "invalid-inspection-connection");
   const objects = managedPostgresObjects(manifests, connection);
   requirePlanInput(objects.length > 0, "empty-inspection-scope");
+  return withPostgresPlanClient(connectionString, "inspect", async (client) => {
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL ROLE NONE");
+    const snapshot = await readPostgresPlanSnapshot(client, objects, connection, true);
+    await client.query("COMMIT");
+    return snapshot;
+  });
+}
+
+async function databaseFingerprint(client: Client): Promise<string> {
+  const { rows } = await client.query<{ system: string; database: string }>(
+    `SELECT control.system_identifier::text AS system, db.oid::text AS database
+     FROM pg_control_system() control CROSS JOIN pg_database db
+     WHERE db.datname = current_database()`,
+  );
+  requirePlanInput(rows[0], "postgres-target-identity-unavailable");
+  return hash(rows[0]);
+}
+
+export async function inspectPostgresApplyTarget(
+  connectionString: string,
+  owner: string,
+): Promise<PostgresApplyTarget> {
+  requirePlanInput(isIdentifier(owner), "invalid-apply-owner");
+  return withPostgresPlanClient(connectionString, "target", async (client, endpoint) => {
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL ROLE NONE");
+    const database = await databaseFingerprint(client);
+    await client.query("COMMIT");
+    return { endpoint, database, owner: hash(owner) };
+  });
+}
+
+export async function readPostgresPlanSnapshot(
+  client: Client,
+  objects: readonly ManagedPostgresObject[],
+  connection: string,
+  readOnly: boolean,
+): Promise<PostgresSchemaSnapshot> {
+  const { rows } = await client.query<CatalogObject>(INSPECT_OBJECTS, [JSON.stringify(objects)]);
+  requirePlanInput(
+    rows.length === objects.length && rows.every((row) => row.read_only === readOnly),
+    readOnly ? "inspection-read-only-unverified" : "apply-writable-session-unverified",
+  );
+  return {
+    formatVersion: 1,
+    connection,
+    scopeHash: hash(objects),
+    objects: rows.map(({ schema, table, state, definition }) => ({
+      schema,
+      table,
+      state,
+      attributes: attributeHashes(definition),
+    })),
+  };
+}
+
+export async function withPostgresPlanClient<T>(
+  connectionString: string,
+  access:
+    | "inspect"
+    | "target"
+    | { readonly target: PostgresApplyTarget; readonly signal?: AbortSignal },
+  run: (client: Client, endpoint: string) => Promise<T>,
+): Promise<T> {
+  const readOnly = typeof access === "string";
+  const target = readOnly ? undefined : access.target;
+  const signal = readOnly ? undefined : access.signal;
+  requirePlanInput(/^postgres(?:ql)?:\/\//.test(connectionString), "invalid-inspection-connection");
   const socket = new Socket();
+  const abort = () => socket.destroy();
   let client: Client | undefined;
   let transportError: Error | undefined;
   let connected = false;
   try {
+    requirePlanInput(!signal?.aborted, "apply-cancelled");
+    signal?.addEventListener("abort", abort, { once: true });
     const url = new URL(connectionString);
     const params = url.searchParams;
     requirePlanInput(
@@ -320,22 +397,14 @@ export async function inspectPostgresDataSchema(
       params.getAll("uselibpqcompat").at(-1) !== "true",
       "invalid-inspection-connection",
     );
-    const tlsFiles: Partial<Record<"key" | "cert" | "ca", Buffer>> = {};
+    const tlsPaths: Partial<Record<"key" | "cert" | "ca", string>> = {};
     for (const [name, field] of [
       ["sslkey", "key"],
       ["sslcert", "cert"],
       ["sslrootcert", "ca"],
     ] as const) {
       const path = params.getAll(name).at(-1);
-      if (path) {
-        const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-        try {
-          requirePlanInput((await file.stat()).isFile(), "inspection-connection-failed");
-          tlsFiles[field] = await file.readFile();
-        } finally {
-          await file.close();
-        }
-      }
+      if (path) tlsPaths[field] = path;
       params.delete(name);
     }
     const connectionConfig = parseIntoClientConfig(url.href);
@@ -344,10 +413,41 @@ export async function inspectPostgresDataSchema(
       "invalid-inspection-connection",
     );
     const host = connectionConfig.host.replace(/^\[(.+)\]$/, "$1");
+    const useTls =
+      connectionConfig.ssl !== false &&
+      (connectionConfig.ssl !== undefined || Object.keys(tlsPaths).length > 0);
+    const socketHost = access !== "inspect" && !useTls && host === "localhost" ? "127.0.0.1" : host;
+    if (access !== "inspect") {
+      requirePlanInput(!tlsPaths.ca, "apply-ca-must-use-node-trust");
+      const local =
+        socketHost.startsWith("/") ||
+        socketHost === "::1" ||
+        (isIPv4(socketHost) && socketHost.startsWith("127."));
+      requirePlanInput(
+        (local && !useTls) || (useTls && params.getAll("sslmode").at(-1) === "verify-full"),
+        "unverified-apply-tls",
+      );
+    }
+    if (target)
+      requirePlanInput(target.owner === hash(connectionConfig.user), "postgres-target-mismatch");
+    const tlsFiles: Partial<Record<"key" | "cert" | "ca", Buffer>> = {};
+    for (const field of ["key", "cert", "ca"] as const) {
+      const path = tlsPaths[field];
+      if (!path) continue;
+      const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+      try {
+        requirePlanInput((await file.stat()).isFile(), "inspection-connection-failed");
+        tlsFiles[field] = await file.readFile();
+      } finally {
+        await file.close();
+      }
+    }
+    const endpoint = hash([socketHost, Number(port), connectionConfig.database, useTls]);
+    if (target) requirePlanInput(target.endpoint === endpoint, "postgres-target-mismatch");
     // Passing a callback without a URL password prevents pg's ambient password lookup.
     const options = {
       user: connectionConfig.user,
-      host,
+      host: socketHost,
       database: connectionConfig.database,
       port: Number(port),
       password:
@@ -358,24 +458,29 @@ export async function inspectPostgresDataSchema(
             "PostgreSQL schema inspection did not complete.",
           );
         }),
-      ssl:
-        connectionConfig.ssl === false ||
-        (connectionConfig.ssl === undefined && !Object.keys(tlsFiles).length)
-          ? false
-          : {
-              rejectUnauthorized: true,
-              checkServerIdentity: (_hostname: string, certificate: PeerCertificate) =>
-                checkServerIdentity(host, certificate),
-              ...(typeof connectionConfig.ssl === "object" ? connectionConfig.ssl : {}),
-              ...tlsFiles,
-            },
+      ssl: useTls
+        ? {
+            ...(typeof connectionConfig.ssl === "object" ? connectionConfig.ssl : {}),
+            rejectUnauthorized:
+              access !== "inspect" ||
+              typeof connectionConfig.ssl !== "object" ||
+              connectionConfig.ssl.rejectUnauthorized !== false,
+            checkServerIdentity: (_hostname: string, certificate: PeerCertificate) =>
+              checkServerIdentity(host, certificate),
+            ...tlsFiles,
+          }
+        : false,
       sslnegotiation: params.getAll("sslnegotiation").at(-1) || "postgres",
       replication: "false",
       client_encoding: "UTF8",
-      application_name: "croco-data-inspect",
+      application_name: readOnly ? "croco-data-inspect" : "croco-data-apply",
       connectionTimeoutMillis: 5000,
-      query_timeout: 10000,
-      options: "-c default_transaction_read_only=on",
+      query_timeout: readOnly ? 10000 : 61000,
+      options: [
+        `-c default_transaction_read_only=${readOnly ? "on" : "off"}`,
+        "-c search_path=pg_catalog -c DateStyle=ISO,YMD -c TimeZone=UTC -c IntervalStyle=postgres",
+        `-c statement_timeout=${readOnly ? "8s" : "60s"}`,
+      ].join(" "),
       stream: () => socket,
     };
     // The JavaScript driver enforces the supplied Node TLS options.
@@ -385,35 +490,31 @@ export async function inspectPostgresDataSchema(
     client.on("error", (error: Error) => {
       transportError = error;
     });
+    requirePlanInput(!signal?.aborted, "apply-cancelled");
     await client.connect();
     connected = true;
-    await client.query("BEGIN READ ONLY");
-    await client.query("SET LOCAL ROLE NONE");
-    await client.query("SET LOCAL search_path TO pg_catalog");
-    await client.query("SET LOCAL DateStyle TO 'ISO, YMD'");
-    await client.query("SET LOCAL TimeZone TO 'UTC'");
-    await client.query("SET LOCAL IntervalStyle TO 'postgres'");
-    await client.query("SET LOCAL statement_timeout TO '8s'");
-    const { rows } = await client.query<CatalogObject>(INSPECT_OBJECTS, [JSON.stringify(objects)]);
-    requirePlanInput(
-      rows.length === objects.length && rows.every((row) => row.read_only),
-      "inspection-read-only-unverified",
-    );
-    await client.query("COMMIT");
+    if (target) {
+      await client.query("SET SESSION ROLE NONE");
+      const { rows } = await client.query<{ owner: string }>("SELECT current_user AS owner");
+      requirePlanInput(
+        rows[0] &&
+          target.owner === hash(rows[0].owner) &&
+          target.database === (await databaseFingerprint(client)),
+        "postgres-target-mismatch",
+      );
+    }
+    const result = await run(client, endpoint);
     if (transportError) throw transportError;
-    return {
-      formatVersion: 1,
-      connection,
-      scopeHash: hash(objects),
-      objects: rows.map(({ schema, table, state, definition }) => ({
-        schema,
-        table,
-        state,
-        attributes: attributeHashes(definition),
-      })),
-    };
+    return result;
   } catch (error) {
     if (error instanceof DataConfigProblem) throw error;
+    if (!readOnly)
+      throw new DataConfigProblem(
+        connected ? "apply-session-interrupted" : "apply-connection-failed",
+        connected
+          ? "The PostgreSQL session ended without a confirmed result. Reconcile the reviewed plan before retrying."
+          : "PostgreSQL could not open the selected apply connection.",
+      );
     const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
     let reason = connected ? "inspection-query-failed" : "inspection-connection-failed";
     if (code === "28P01" || code === "28000") reason = "inspection-authentication-failed";
@@ -436,6 +537,7 @@ export async function inspectPostgresDataSchema(
         ]);
       }
     } finally {
+      signal?.removeEventListener("abort", abort);
       clearTimeout(cleanupDeadline);
       socket.destroy();
     }

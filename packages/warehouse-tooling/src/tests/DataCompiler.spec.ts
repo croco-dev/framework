@@ -12,7 +12,7 @@ import { hash } from "../libs/artifactHash";
 import { createDataChangePlan, verifyDataChangePlan } from "../libs/changePlan";
 import { managedPostgresObjects, postgresColumnTypeHash } from "../libs/postgresInspection";
 import { generateDataArtifacts } from "../libs/generate";
-import { readReviewedDataArtifacts } from "../libs/planArtifacts";
+import { readReviewedDataArtifacts, readWorkspaceDataArtifacts } from "../libs/planArtifacts";
 import {
   connectionRef,
   defineDataConfig,
@@ -407,6 +407,25 @@ describe("data change plan", () => {
     });
     return readReviewedDataArtifacts(path);
   }
+
+  it("rejects a non-string node ID in a manifest matching the approved hash", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));
+    try {
+      const { manifest } = await review(fixture(), join(directory, "desired"));
+      const invalid = {
+        ...manifest,
+        nodes: manifest.nodes.map((node) => ({ ...node, id: null })),
+      };
+      await writeFile(join(directory, "desired/manifest.json"), JSON.stringify(invalid));
+      await expect(
+        readWorkspaceDataArtifacts(directory, "desired", hash(invalid)),
+      ).rejects.toMatchObject({
+        reason: "invalid-plan-node",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 
   it("separates documentation-only changes and detects a changed artifact", async () => {
     const directory = await mkdtemp(join(tmpdir(), "croco-test-plan-"));

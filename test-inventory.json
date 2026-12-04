@@ -4464,6 +4464,12 @@
       "owner": "@croco/migration-runner"
     },
     {
+      "path": "packages/migration-runner/src/tests/OperationDriver.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/migration-runner"
+    },
+    {
       "path": "packages/migration-runner/src/tests/PublishedCli.spec.ts",
       "lane": "published",
       "qualifiers": [],

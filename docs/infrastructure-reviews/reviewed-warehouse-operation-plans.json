@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "runtime-adapter",
+      "reason": "Operators can apply approved PostgreSQL warehouse operations through a dedicated CLI command.",
+      "files": {
+        "packages/cli/src/commands/data.ts": "5aace5cc467637e934e25672d034d15d6042c7083359432f2e5f165f592fc7b2",
+        "packages/cli/src/commands/dataPlan.ts": "b8f6238bedd932d45c8f75463f81ccbf223066e2e1ef215052cbc8cacc333c3f"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The operator command uses Node and PostgreSQL. Its deployment job has no Kubernetes execution evidence.",
+          "providers": ["@croco/warehouse-tooling/apply", "pg"],
+          "constraints": [
+            "A direct session-affine PostgreSQL connection, reviewed artifacts, and the warehouse migration role are required."
+          ],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "The operation executor requires an operator-owned process, local artifacts, and a stable PostgreSQL session. No Lambda handler is supplied.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The command and PostgreSQL adapter use Node filesystem and socket APIs. No Workers or Node Container integration is supplied.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/commands/dataPlan.ts",
+            "packages/cli/src/tests/Data.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "migration-runner",
+      "classification": "pure-contract",
+      "reason": "The provider-independent operation contract validates ordering, execution modes, and receipt identity.",
+      "files": {
+        "packages/migration-runner/src/index.ts": "3f99edf2e0f44b1092376f19ee3a2e8740cc7fcde4318fa64ce803540dc740e7",
+        "packages/migration-runner/src/libs/OperationDriver.ts": "85090d361e96447db9c9b9d454b7037b6d9870a2e25f5120d2aaf43c66d81a01"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/migration-runner/src/libs/OperationDriver.ts",
+            "packages/migration-runner/src/tests/OperationDriver.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/migration-runner/src/libs/OperationDriver.ts",
+            "packages/migration-runner/src/tests/OperationDriver.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/migration-runner/src/libs/OperationDriver.ts",
+            "packages/migration-runner/src/tests/OperationDriver.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The generated Problem registry describes the operation-plan diagnostic and its recovery.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "064c020cadfa373598dbbb4de71b9d125f4a808c5c9df62e7c099e555ab4be00"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "This change adds pure contract or diagnostic behavior without host, storage, connection, or lifecycle requirements.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        }
+      }
+    },
+    {
+      "package": "warehouse-tooling",
+      "classification": "durable-provider",
+      "reason": "The Node PostgreSQL adapter applies reviewed artifacts and reconciles operation receipts on the target.",
+      "files": {
+        "packages/warehouse-tooling/package.json": "c61eafabd67a9bca1d46a04078a43affaca11af17c7610b3b9b69732df016eee",
+        "packages/warehouse-tooling/src/apply.ts": "eac12e04b509b9211c8e0ed9782da6917cc56d7a30eb1b0d2711120533147a95",
+        "packages/warehouse-tooling/src/libs/changePlan.ts": "0ff6e63e07b94be1e643f1fdde593cac6319e207afea04e19f71dcce24e8a4c4",
+        "packages/warehouse-tooling/src/libs/planArtifacts.ts": "68fe60c10520e363843887eae0ae60c447de7f9d3f64b890f7e94b631169eaf3",
+        "packages/warehouse-tooling/src/libs/postgresInspection.ts": "954fc59df65bc2a0505c2593d62a53daed121b0a4f499a30a5c885e722686fb8",
+        "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts": "fa1239640aac514da45fb9319908dfaeb89ef85c22c7d49fda956560a1a3aa4c",
+        "packages/warehouse-tooling/src/libs/postgresOperationPlan.ts": "9d571e61b79ab5542df33dcdd58605fe635e6ee4af6239ea06579c3fa088896a",
+        "packages/warehouse-tooling/src/planning.ts": "e80fa51e0b315627a502230727febfefd0963a50ba0c1a8cb565a0038a95ef49"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The operator command uses Node and PostgreSQL. Its deployment job has no Kubernetes execution evidence.",
+          "providers": ["@croco/migration-runner", "pg"],
+          "constraints": [
+            "A direct session-affine PostgreSQL connection, reviewed artifacts, and the warehouse migration role are required."
+          ],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "The operation executor requires an operator-owned process, local artifacts, and a stable PostgreSQL session. No Lambda handler is supplied.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The command and PostgreSQL adapter use Node filesystem and socket APIs. No Workers or Node Container integration is supplied.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/postgresOperationDriver.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.integration.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
