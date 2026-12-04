@@ -33,6 +33,14 @@ claims that still need recovery. Custom stores can implement
 method can still return the first batch through `listClaims`, and a request with
 `after` raises `OfferRecoveryPagingUnsupportedProblem`.
 
+Use `expireOverdueClaims({ now, limit })` to release the budget held by overdue
+reservations. The in-memory and PostgreSQL stores apply `limit` after filtering
+for reserved claims whose quotes expire at or before `now`. Repeat the sweep to
+process additional overdue claims. Custom stores can implement
+`PromotionTx.listOverdueReservedClaims` for the same behavior. Older stores
+still inspect the first `limit` reservations, where a live quote can occupy
+a batch slot.
+
 Fulfillment admits a reserved claim only before its quote expires. At or after
 expiry, it returns an `expired` claim and releases the budget in the same
 transaction as the expiry audit, even when the expiry sweep has not run.

@@ -102,6 +102,8 @@ export interface PromotionTx {
     states: readonly OfferClaimState[],
   ): Promise<number>;
   listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]>;
+  /** Select reserved claims whose quotes expire at or before the cutoff, then apply the limit. */
+  listOverdueReservedClaims?(cutoff: Date, limit: number): Promise<readonly OfferClaim[]>;
   recordAudit(entry: OfferAuditEntry): Promise<void>;
 }
 

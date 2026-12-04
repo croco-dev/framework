@@ -98,6 +98,12 @@ function matchesSubject(candidate: OfferSubject, filter: OfferSubject): boolean 
   );
 }
 
+function validateClaimListLimit(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new InvalidOfferPolicyProblem("list limit must be an integer between 1 and 1000");
+  }
+}
+
 function compareClaimPosition(
   left: Pick<OfferClaim, "createdAt" | "id">,
   right: Pick<OfferClaim, "createdAt" | "id">,
@@ -332,6 +338,21 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
     return this.selectClaims(filter);
   }
 
+  async listOverdueReservedClaims(cutoff: Date, limit: number): Promise<readonly OfferClaim[]> {
+    validateClaimListLimit(limit);
+    const claims: OfferClaim[] = [];
+    const cutoffTime = cutoff.getTime();
+    for (const claim of this.state.claims.values()) {
+      if (claim.state !== "reserved") continue;
+      const quote = this.state.quotes.get(claim.quoteId);
+      if (quote && quote.expiresAt.getTime() <= cutoffTime) {
+        claims.push(cloneClaim(claim));
+        if (claims.length === limit) break;
+      }
+    }
+    return claims;
+  }
+
   async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
     const { after } = filter;
     if (after !== undefined) {
@@ -350,9 +371,7 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
     page?: Pick<ListClaimsPageFilter, "after">,
   ): readonly OfferClaim[] {
     const limit = filter.limit ?? 100;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-      throw new InvalidOfferPolicyProblem("list limit must be an integer between 1 and 1000");
-    }
+    validateClaimListLimit(limit);
     const result: OfferClaim[] = [];
     const after = page?.after;
     for (const claim of this.state.claims.values()) {

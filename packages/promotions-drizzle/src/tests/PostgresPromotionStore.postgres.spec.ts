@@ -66,6 +66,145 @@ function database(
 }
 
 describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
+  it("processes disjoint expiry batches that release the same policy budgets", async () => {
+    const require = createRequire(import.meta.url);
+    const { Pool: PgPool } = require("pg") as {
+      Pool: new (options: { connectionString: string }) => Pool;
+    };
+    const pool = new PgPool({ connectionString: url as string });
+    const resume = latch();
+    let pauseBeforeSecondBudget = false;
+    let secondPid = 0;
+    const store = new PostgresPromotionStore(
+      database(pool, async (text) => {
+        if (pauseBeforeSecondBudget && text.includes("SET budget_reserved =")) {
+          pauseBeforeSecondBudget = false;
+          await resume.promise;
+        }
+      }),
+    );
+    const competingStore = new PostgresPromotionStore(
+      database(pool, async (text, client) => {
+        if (text.includes("SET TRANSACTION ISOLATION LEVEL")) {
+          const pid = await client.query("SELECT pg_backend_pid() AS pid");
+          secondPid = Number(pid.rows[0]?.pid);
+        }
+      }),
+    );
+    const start = new Date("2026-10-01T00:00:00Z");
+    const earlyCutoff = new Date(start.getTime() + 120_000);
+    const lateCutoff = new Date(start.getTime() + 240_000);
+    const subject: OfferSubject = {
+      appId: "shop",
+      environment: "test",
+      tenantId: "tenant-a",
+      kind: "customer",
+      id: "one",
+    };
+    const fulfillment: OfferFulfillmentPort = {
+      fulfill: async () => ({ outcome: "granted", grantRef: "grant" }),
+      check: async () => null,
+    };
+    const service = new OfferService({ store, fulfillment, clock: () => start });
+    const competitor = new OfferService({
+      store: competingStore,
+      fulfillment,
+      clock: () => start,
+    });
+    await pool.query(
+      readFileSync(new URL("../../migrations/0001_promotions.up.sql", import.meta.url), "utf8"),
+    );
+    const sweeps: Promise<unknown>[] = [];
+    try {
+      for (const id of ["a", "b"]) {
+        await service.registerPolicy({
+          id,
+          version: 1,
+          benefitCycleId: "cycle",
+          benefit: { kind: "trial-credits", creditAmount: "30", walletKey: "trial" },
+          eligibility: { revision: "r1" },
+          startsAt: start,
+          endsAt: new Date("2026-12-31T00:00:00Z"),
+          perSubjectLimit: 6,
+          budget: { total: "150", perClaim: "30" },
+          actorId: "operator",
+          reason: "expiry batching",
+          idempotencyKey: id,
+        });
+      }
+      for (const [id, policyId, quoteTtlMs] of [
+        ["00-active", "a", 300_000],
+        ["10-old-b", "b", 240_000],
+        ["20-old-a", "a", 180_000],
+        ["30-new-a", "a", 120_000],
+        ["40-new-b", "b", 60_000],
+        ["50-new-c", "a", 90_000],
+      ] as const) {
+        const quote = await service.quoteOffer({
+          policy: { id: policyId, version: 1 },
+          subject,
+          now: start,
+          quoteTtlMs,
+        });
+        await service.reserveClaim({
+          quoteId: quote.id,
+          subject,
+          logicalKey: id,
+          claimId: id,
+          now: start,
+        });
+      }
+      await expect(
+        service.expireOverdueClaims({ now: new Date(-8_640_000_000_000_000), limit: 2 }),
+      ).resolves.toEqual([]);
+
+      pauseBeforeSecondBudget = true;
+      const early = service.expireOverdueClaims({ now: earlyCutoff, limit: 2 });
+      const earlyResult = Promise.allSettled([early]);
+      sweeps.push(earlyResult);
+      await vi.waitFor(() => expect(pauseBeforeSecondBudget).toBe(false));
+
+      const late = competitor.expireOverdueClaims({ now: lateCutoff, limit: 2 });
+      const lateResult = Promise.allSettled([late]);
+      sweeps.push(lateResult);
+      await vi.waitFor(async () => {
+        expect(secondPid).toBeGreaterThan(0);
+        const blocked = await pool.query("SELECT cardinality(pg_blocking_pids($1)) AS count", [
+          secondPid,
+        ]);
+        expect(Number(blocked.rows[0]?.count)).toBeGreaterThan(0);
+      });
+      resume.release();
+
+      await expect(early).resolves.toMatchObject([{ id: "30-new-a" }, { id: "40-new-b" }]);
+      await expect(late).resolves.toMatchObject([{ id: "10-old-b" }, { id: "20-old-a" }]);
+      await expect(
+        service.expireOverdueClaims({ now: lateCutoff, limit: 2 }),
+      ).resolves.toMatchObject([{ id: "50-new-c", state: "expired" }]);
+      expect((await store.getClaim("00-active"))?.state).toBe("reserved");
+      expect(await store.transact((tx) => tx.readBudgetReserved("a", 1))).toBe("30");
+      expect(await store.transact((tx) => tx.readBudgetReserved("b", 1))).toBe("0");
+      const audits = await pool.query(
+        "SELECT target_id FROM croco_promotion_audit WHERE action = 'claim.expired' ORDER BY target_id",
+      );
+      expect(audits.rows.map((row) => row.target_id)).toEqual([
+        "10-old-b",
+        "20-old-a",
+        "30-new-a",
+        "40-new-b",
+        "50-new-c",
+      ]);
+      expect(await service.expireOverdueClaims({ now: lateCutoff, limit: 2 })).toEqual([]);
+    } finally {
+      resume.release();
+      await Promise.all(sweeps);
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.down.sql", import.meta.url), "utf8"),
+      );
+      await pool.end();
+    }
+  });
+
   it("advances past unresolved claims in claim creation order", async () => {
     const require = createRequire(import.meta.url);
     const { Pool: PgPool } = require("pg") as {
@@ -291,8 +430,15 @@ function latch() {
 }
 
 describe.skipIf(!url)("PostgreSQL promotion expiry admission", () => {
-  it.each(["fulfill first", "sweep first", "admitted first", "expires while waiting"] as const)(
-    "serializes %s with the competing transaction",
+  const expiryAdmissionRaces = [
+    "fulfill first",
+    "sweep first",
+    "admitted first",
+    "expires while waiting",
+    "overlapping sweeps",
+  ] as const;
+  it.each(expiryAdmissionRaces)(
+    "serializes %s with a competing transaction that attempts to change the same reservation",
     async (scenario) => {
       const require = createRequire(import.meta.url);
       const { Pool: PgPool } = require("pg") as {
@@ -389,7 +535,7 @@ describe.skipIf(!url)("PostgreSQL promotion expiry admission", () => {
         first =
           scenario === "expires while waiting"
             ? storeA.transact((tx) => tx.getClaim(claim.id))
-            : scenario === "sweep first"
+            : scenario === "sweep first" || scenario === "overlapping sweeps"
               ? serviceA.expireOverdueClaims({ now: expiry })
               : serviceA.fulfillClaim({ claimId: claim.id });
         const firstResult = Promise.allSettled([first]);
@@ -416,6 +562,12 @@ describe.skipIf(!url)("PostgreSQL promotion expiry admission", () => {
             status: "rejected",
             reason: expect.any(OfferClaimStateConflictProblem),
           });
+        } else if (scenario === "overlapping sweeps") {
+          expect(results[0]).toMatchObject({
+            status: "fulfilled",
+            value: [{ id: claim.id, state: "expired" }],
+          });
+          expect(results[1]).toMatchObject({ status: "fulfilled", value: [] });
         } else {
           expect(results[1]?.status).toBe("fulfilled");
         }

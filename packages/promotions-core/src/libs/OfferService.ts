@@ -532,14 +532,18 @@ export class OfferService {
     readonly now?: Date;
     readonly limit?: number;
   }): Promise<readonly OfferClaim[]> {
-    const now = input.now ?? this.now();
+    const now = input.now === undefined ? this.now() : new Date(input.now.getTime());
+    if (!Number.isFinite(now.getTime())) {
+      throw new InvalidOfferPolicyProblem("expiry cutoff must be a valid date");
+    }
     const limit = input.limit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       throw new InvalidOfferPolicyProblem("limit must be an integer between 1 and 1000");
     }
     return this.store.transact(async (tx) => {
-      const candidates = await tx.listClaims({ states: ["reserved"], limit });
-      const overdue = new Map<string, { claim: OfferClaim; quote: OfferQuote }>();
+      const candidates = await (tx.listOverdueReservedClaims?.(now, limit) ??
+        tx.listClaims({ states: ["reserved"], limit }));
+      const overdue: { claim: OfferClaim; quote: OfferQuote }[] = [];
       // Lock candidates in claim-id order before touching any budget row.
       // Otherwise a sweep holding a budget could wait for a claim whose writer
       // is waiting for that same budget to reject or expire it.
@@ -550,18 +554,24 @@ export class OfferService {
         const quote = await tx.getQuote(candidate.quoteId);
         if (!quote || quote.expiresAt.getTime() > now.getTime()) continue;
         const current = await tx.getClaim(candidate.id);
-        if (current?.state === "reserved") overdue.set(current.id, { claim: current, quote });
+        if (current?.state === "reserved") overdue.push({ claim: current, quote });
       }
-      const expired: OfferClaim[] = [];
-      for (const candidate of candidates) {
-        const current = overdue.get(candidate.id);
-        if (!current) continue;
-        const { claim, quote } = current;
+      // Different batches can share budgets even when their claim locks do not overlap.
+      overdue.sort(({ claim: left }, { claim: right }) => {
+        if (left.policyId < right.policyId) return -1;
+        if (left.policyId > right.policyId) return 1;
+        return left.policyVersion - right.policyVersion;
+      });
+      const expired = new Map<string, OfferClaim>();
+      for (const { claim, quote } of overdue) {
         const policy = await tx.getPolicy(claim.policyId, claim.policyVersion);
         if (!policy) continue;
-        expired.push(await this.expireClaim(tx, claim, quote, policy, now));
+        expired.set(claim.id, await this.expireClaim(tx, claim, quote, policy, now));
       }
-      return expired;
+      return candidates.flatMap(({ id }) => {
+        const claim = expired.get(id);
+        return claim ? [claim] : [];
+      });
     });
   }
 

@@ -620,6 +620,38 @@ describe("OfferService", () => {
     expect(reservedLeft).toBe("30");
   });
 
+  it("fills each expiry batch with due reservations and releases each budget hold once", async () => {
+    const { service, store } = serviceWith();
+    await service.registerPolicy(trialPolicy({ budget: { total: "120", perClaim: "30" } }));
+    const policy = { id: "welcome-trial", version: 1 };
+    const cutoff = new Date(now.getTime() + 120_000);
+    for (const [id, quoteTtlMs] of [
+      ["active", 180_000],
+      ["due-a", 120_000],
+      ["due-b", 60_000],
+      ["due-c", 90_000],
+    ] as const) {
+      const quote = await service.quoteOffer({ policy, subject, now, quoteTtlMs });
+      await service.reserveClaim({ quoteId: quote.id, subject, logicalKey: id, claimId: id, now });
+    }
+
+    const sweep = () => service.expireOverdueClaims({ now: cutoff, limit: 2 });
+    const first = await sweep();
+    expect(first).toHaveLength(2);
+    const remaining = (await Promise.all([sweep(), sweep()])).flat();
+    expect(remaining).toHaveLength(1);
+    expect([...first, ...remaining].map(({ id }) => id).sort()).toEqual([
+      "due-a",
+      "due-b",
+      "due-c",
+    ]);
+    expect((await store.getClaim("active"))?.state).toBe("reserved");
+    expect(await store.transact((tx) => tx.readBudgetReserved(policy.id, policy.version))).toBe(
+      "30",
+    );
+    expect(await sweep()).toEqual([]);
+  });
+
   it("fulfills supported discount providers without ledger movement", async () => {
     const { service } = serviceWith();
     await service.registerPolicy(
