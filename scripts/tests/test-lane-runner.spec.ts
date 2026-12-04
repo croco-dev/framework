@@ -35,6 +35,7 @@ import { assertLaneReportShape } from "../test-evidence-reconcile.mts";
 import type { TestInventory } from "../test-inventory.mts";
 
 const REAL_TURBO_TEST_TIMEOUT_MS = 120_000;
+const REAL_PLAYWRIGHT_TEST_TIMEOUT_MS = 30_000;
 const PACKAGE_MANAGER = (
   JSON.parse(readFileSync(resolve(import.meta.dirname, "../../package.json"), "utf8")) as {
     readonly packageManager: string;
@@ -601,19 +602,12 @@ describe("test lane runner", () => {
     }
   });
 
-  it("rejects partial files from real no-browser Playwright execution", () => {
+  function runNoBrowserPlaywrightLane(
+    fixtures: Readonly<Record<string, string>>,
+    projects = "[{ name: 'first' }]",
+  ) {
     const root = mkdtempSync(join(tmpdir(), "croco-playwright-lane-"));
     const packageRoot = join(root, "packages", "a");
-    const names = [
-      "all-skipped",
-      "failed",
-      "partial",
-      "passed",
-      "project-skip",
-      "unexpected-pass",
-      "expected-failure",
-      "mixed-expected",
-    ];
     try {
       mkdirSync(packageRoot, { recursive: true });
       writeFileSync(
@@ -627,133 +621,109 @@ describe("test lane runner", () => {
         "dir",
       );
       writeFileSync(
+        join(packageRoot, "playwright.config.cjs"),
+        `module.exports = { workers: 1, projects: ${projects} };`,
+      );
+      const prelude = "const { test, expect } = require('@playwright/test');\n";
+      const filenames = Object.keys(fixtures)
+        .sort()
+        .map((name) => `${name}.spec.cjs`);
+      for (const [name, source] of Object.entries(fixtures)) {
+        writeFileSync(join(packageRoot, `${name}.spec.cjs`), prelude + source);
+      }
+      writeFileSync(
         join(packageRoot, "package.json"),
         JSON.stringify({
           name: "@croco/a",
           private: true,
-          scripts: {
-            "test:integration": "playwright test expected-failure.spec.cjs mixed-expected.spec.cjs",
-          },
+          scripts: { "test:integration": `playwright test ${filenames.join(" ")}` },
         }),
       );
-      writeFileSync(
-        join(packageRoot, "playwright.config.cjs"),
-        `module.exports = {
-        workers: 1, projects: [{ name: 'first' }, { name: 'second' }],
-      };`,
-      );
-      const prelude = "const { test, expect } = require('@playwright/test');\n";
-      const sources = [
-        "test.skip('all skipped', () => {});",
-        "test('fails', () => expect(1).toBe(2)); test.skip('failure skip', () => {});",
-        "test.describe.configure({ retries: 1 }); test('passes', () => expect(1).toBe(1)); test('retry succeeds', ({}, info) => expect(info.retry).toBe(1)); test('expected failure', () => { test.fail(); expect(1).toBe(2); }); test.describe('nested', () => { test.skip('not executed', () => {}); });",
-        "test('passes', () => expect(1).toBe(1));",
-        "test('project-specific', ({}, info) => { test.skip(info.project.name === 'second', 'project skip'); expect(1).toBe(1); });",
-        "test('unexpectedly passes', () => { test.fail(); expect(1).toBe(1); });",
-        "test('expected failure', () => { test.fail(); expect(1).toBe(2); });",
-        "test('passes', () => expect(1).toBe(1)); test('expected failure', () => { test.fail(); expect(1).toBe(2); });",
-      ];
-      names.forEach((name, index) =>
-        writeFileSync(join(packageRoot, `${name}.spec.cjs`), prelude + sources[index]),
-      );
-      const expectedFailures = runTestLane({
+      return runTestLane({
         rootDir: root,
         lane: "integration",
         inventory: {
           version: 1,
           exceptions: [],
-          tests: ["expected-failure", "mixed-expected"].map((name) => ({
-            path: `packages/a/${name}.spec.cjs`,
-            lane: "integration" as const,
+          tests: filenames.map((filename) => ({
+            path: `packages/a/${filename}`,
+            lane: "integration",
             qualifiers: [],
             owner: "@croco/a",
           })),
         },
-        scriptResolver: () => "playwright test expected-failure.spec.cjs mixed-expected.spec.cjs",
       });
-      expect(expectedFailures.commands[0]?.exitCode).toBe(0);
-      expect(expectedFailures.executedPaths).toEqual([
-        "packages/a/expected-failure.spec.cjs",
-        "packages/a/mixed-expected.spec.cjs",
-      ]);
-      expect(expectedFailures.skippedFiles).toEqual([]);
-      expect(expectedFailures.status).toBe("passed");
-      assertLaneReportShape(expectedFailures);
-      writeFileSync(
-        join(packageRoot, "package.json"),
-        JSON.stringify({
-          name: "@croco/a",
-          private: true,
-          scripts: { "test:integration": "playwright test partial.spec.cjs" },
-        }),
-      );
-      // A successful Playwright process with skips still produces incomplete lane evidence.
-      const partial = runTestLane({
-        rootDir: root,
-        lane: "integration",
-        inventory: {
-          version: 1,
-          exceptions: [],
-          tests: [
-            {
-              path: "packages/a/partial.spec.cjs",
-              lane: "integration",
-              qualifiers: [],
-              owner: "@croco/a",
-            },
-          ],
-        },
-        scriptResolver: () => "playwright test partial.spec.cjs",
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it(
+    "rejects partial files from real no-browser Playwright execution",
+    () => {
+      const partial = runNoBrowserPlaywrightLane({
+        "expected-failure": "test('expected failure', () => { test.fail(); expect(1).toBe(2); });",
+        "mixed-expected": `
+          test('passes', () => expect(1).toBe(1));
+          test('expected failure', () => { test.fail(); expect(1).toBe(2); });
+        `,
+        partial: `
+          test.describe.configure({ retries: 1 });
+          test('passes', () => expect(1).toBe(1));
+          test('retry succeeds', ({}, info) => expect(info.retry).toBe(1));
+          test('expected failure', () => { test.fail(); expect(1).toBe(2); });
+          test.describe('nested', () => { test.skip('not executed', () => {}); });
+        `,
       });
       expect(partial.commands[0]?.exitCode).toBe(0);
       assertLaneReportShape(partial);
-      expect(partial.executedPaths).toEqual([]);
+      expect(partial.executedPaths).toEqual([
+        "packages/a/expected-failure.spec.cjs",
+        "packages/a/mixed-expected.spec.cjs",
+      ]);
       expect(partial.skippedFiles).toEqual([
-        expect.objectContaining({ status: "partially-executed", passedAssertions: 6 }),
+        expect.objectContaining({
+          path: "packages/a/partial.spec.cjs",
+          status: "partially-executed",
+          passedAssertions: 3,
+          skippedAssertions: [{ name: "nested > not executed [first]", status: "skipped" }],
+        }),
       ]);
       expect(partial.status).toBe("failed");
       expect(partial.diagnostics).toContainEqual(
         expect.objectContaining({ code: "TEST_LANE_EXECUTION_INCOMPLETE" }),
       );
-      // Retry semantics were checked above; keep the full-file matrix free of duplicate retries.
-      writeFileSync(
-        join(packageRoot, "partial.spec.cjs"),
-        prelude +
-          "test('passes', () => expect(1).toBe(1)); test.describe('nested', () => { test.skip('not executed', () => {}); });",
-      );
-      writeFileSync(
-        join(packageRoot, "package.json"),
-        JSON.stringify({
-          name: "@croco/a",
-          private: true,
-          scripts: {
-            "test:integration": `playwright test ${names
-              .toSorted()
-              .map((name) => `${name}.spec.cjs`)
-              .join(" ")}`,
-          },
-        }),
-      );
-      const report = runTestLane({
-        rootDir: root,
-        lane: "integration",
-        inventory: {
-          version: 1,
-          exceptions: [],
-          tests: names.map((name) => ({
-            path: `packages/a/${name}.spec.cjs`,
-            lane: "integration" as const,
-            qualifiers: [],
-            owner: "@croco/a",
-          })),
+    },
+    REAL_PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "rejects skipped files and unexpected passes from real no-browser Playwright execution",
+    () => {
+      // Playwright records a statically skipped project case without starting a worker for it.
+      const report = runNoBrowserPlaywrightLane(
+        {
+          "all-skipped": "test.skip('all skipped', () => {});",
+          failed: `
+          test('fails', () => expect(1).toBe(2));
+          test.skip('failure skip', () => {});
+        `,
+          passed: "test('passes', () => expect(1).toBe(1));",
+          "project-skip": `
+          test('project-specific pass', () => expect(1).toBe(1));
+          test.skip('project-specific skip', { tag: '@second' }, () => {});
+        `,
+          "unexpected-pass":
+            "test('unexpectedly passes', () => { test.fail(); expect(1).toBe(1); });",
         },
-      });
+        `[
+        { name: 'first', grepInvert: /@second/ },
+        { name: 'second', testMatch: '**/project-skip.spec.cjs', grep: /@second/ },
+      ]`,
+      );
+      expect(report.commands[0]?.exitCode).toBe(1);
       expect(report.status).toBe("failed");
-      expect(report.executedPaths).toEqual([
-        "packages/a/expected-failure.spec.cjs",
-        "packages/a/mixed-expected.spec.cjs",
-        "packages/a/passed.spec.cjs",
-      ]);
+      expect(report.executedPaths).toEqual(["packages/a/passed.spec.cjs"]);
       expect(report.skippedFiles).toEqual([
         expect.objectContaining({
           path: "packages/a/all-skipped.spec.cjs",
@@ -766,28 +736,19 @@ describe("test lane runner", () => {
           passedAssertions: 0,
         }),
         expect.objectContaining({
-          path: "packages/a/partial.spec.cjs",
-          status: "partially-executed",
-          passedAssertions: 2,
-          skippedAssertions: [
-            { name: "nested > not executed [first]", status: "skipped" },
-            { name: "nested > not executed [second]", status: "skipped" },
-          ],
-        }),
-        expect.objectContaining({
           path: "packages/a/project-skip.spec.cjs",
           status: "partially-executed",
           passedAssertions: 1,
+          skippedAssertions: [{ name: "project-specific skip [second]", status: "skipped" }],
         }),
       ]);
       expect(report.diagnostics).toContainEqual(
         expect.objectContaining({ code: "TEST_LANE_EXECUTION_SKIPPED" }),
       );
       assertLaneReportShape(report);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
+    },
+    REAL_PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
 
   it("does not credit an ambiguous Playwright basename", () => {
     const root = mkdtempSync(join(tmpdir(), "croco-playwright-report-"));
