@@ -5571,7 +5571,28 @@ importers:
       '@croco/triggers-core':
         specifier: workspace:*
         version: link:../triggers-core
+      '@opentelemetry/api':
+        specifier: ^1.9.0
+        version: 1.9.0
+      '@opentelemetry/context-async-hooks':
+        specifier: ^2.9.0
+        version: 2.9.0(@opentelemetry/api@1.9.0)
+      '@opentelemetry/core':
+        specifier: ^2.9.0
+        version: 2.9.0(@opentelemetry/api@1.9.0)
+      '@opentelemetry/otlp-transformer':
+        specifier: ^0.220.0
+        version: 0.220.0(@opentelemetry/api@1.9.0)
+      '@opentelemetry/resources':
+        specifier: ^2.9.0
+        version: 2.9.0(@opentelemetry/api@1.9.0)
+      '@opentelemetry/sdk-trace':
+        specifier: ^2.9.0
+        version: 2.9.0(@opentelemetry/api@1.9.0)
     devDependencies:
+      '@croco/telemetry-api':
+        specifier: workspace:*
+        version: link:../telemetry-api
       esbuild:
         specifier: 0.27.7
         version: 0.27.7

@@ -223,6 +223,13 @@ unavailable for this profile. `profile:check` validates the bootstrap graph whil
 `profile:smoke:real` refuses full SaaS promotion. Real provider support and certification
 require separate implementation, connection and execution evidence.
 
+Set the Worker binding `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to a complete OTLP/HTTP
+JSON traces URL to export fetch-handler spans. If the collector requires authorization,
+set `CROCO_WORKER_OTLP_AUTHORIZATION` as a Wrangler secret. `pnpm worker:smoke`
+exercises the generated Worker with a local OTLP receiver. See the
+[Worker telemetry contract](../preset-cloudflare/README.md#worker-otlp-traces) for sampling,
+redaction and delivery behavior.
+
 ### Security dependency resolution
 
 Generated pnpm workspaces pin `graphql-scalars` to `2.0.1` and `systeminformation` to

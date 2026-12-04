@@ -516,7 +516,13 @@ it('real host', async () => {
       const sqsExample = "packages/tasks-sqs/README.md";
       write(root, sqsExample, readFileSync(join(repository, sqsExample), "utf8"));
       const apiTemplate = "packages/create-croco-app/templates/saas/apps/api-server/src";
-      for (const file of ["compositionRoot.ts", "index.ts", "lambda.ts", "worker.ts"]) {
+      for (const file of [
+        "compositionRoot.ts",
+        "index.ts",
+        "lambda.ts",
+        "worker.ts",
+        "workerBootstrap.ts.hbs",
+      ]) {
         write(
           root,
           `${apiTemplate}/${file}`,

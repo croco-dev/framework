@@ -34487,6 +34487,49 @@
               "source": "./cron"
             }
           ]
+        },
+        {
+          "exportPath": "./telemetry",
+          "kind": "code",
+          "targets": [
+            {
+              "conditions": ["types"],
+              "target": "./dist/telemetry.d.mts"
+            },
+            {
+              "conditions": ["import"],
+              "target": "./dist/telemetry.mjs"
+            }
+          ],
+          "sourceEntrypoint": "packages/preset-cloudflare/src/telemetry.ts",
+          "runtimeExports": [
+            {
+              "name": "CLOUDFLARE_TELEMETRY_TOKEN",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "const"
+            },
+            {
+              "name": "cloudflareWorkersTelemetry",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "function"
+            }
+          ],
+          "typeExports": [
+            {
+              "name": "CloudflareWorkersTelemetry",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            },
+            {
+              "name": "CloudflareWorkersTelemetryOptions",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            }
+          ]
         }
       ]
     },

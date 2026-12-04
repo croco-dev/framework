@@ -21,6 +21,13 @@ describe("Cloudflare SaaS bootstrap capability boundary", () => {
           moduleNames: ["@croco/preset-cloudflare/host"],
           capabilities: ["runtime.host"],
         },
+        {
+          factoryExport: "cloudflareWorkersTelemetry",
+          pluginName: "cloudflare-workers-telemetry",
+          packageName: "@croco/preset-cloudflare",
+          moduleNames: ["@croco/preset-cloudflare/telemetry"],
+          capabilities: ["telemetry.runtime"],
+        },
       ],
     });
     expect(manifest.capabilities.find(({ capability }) => capability === "runtime")).toMatchObject({

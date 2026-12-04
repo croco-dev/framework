@@ -34,6 +34,10 @@ export const ENVIRONMENT_VARIABLE_CATALOG = {
     description: "Cloudinary URL for generated object storage.",
     secret: true,
   },
+  CROCO_WORKER_OTLP_AUTHORIZATION: {
+    description: "Optional Authorization header for the Worker OTLP trace collector.",
+    secret: true,
+  },
   DATABASE_URL: {
     description: "Database connection URL.",
     secret: true,
