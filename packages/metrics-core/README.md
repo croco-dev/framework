@@ -10,6 +10,12 @@ MRR, churn, NRR, GRR, Quick Ratio, LTV, carrying capacity를 계산하는 SaaS �
 배정 원천에서 cluster별 variant를 바로잡은 뒤 다시 계산하세요. 한 variant 안의 여러 구성원은 계속
 하나의 cluster 표본으로 계산하며, `randomizationUnit: "unit"`에서는 이 제약을 적용하지 않습니다.
 
+사전 처치 속성별 slice에서 `assigned`는 해당 속성값을 가진 구성원 수이고, `n`은 그 구성원들이 속한
+cluster 수입니다. 각 cluster의 평균은 해당 slice에 속한 구성원의 유효한 결과로 계산하며, 결과가 있는
+cluster의 평균에 동일한 가중치를 줍니다. 속성값이 없거나 `null`, 빈 문자열이면 `__missing__`에
+포함됩니다. 구성원들의 속성값이 서로 다르면 같은 cluster가 여러 slice에 한 번씩 집계될 수 있으므로,
+slice별 `n`을 합산해 variant의 cluster 수를 구할 수 없습니다.
+
 ## 배정자당 수납·환불·비용 비교
 
 `OutcomeLedgerNormalizer`와 `compareAssignedOutcomes`는 고정 배정표에 포함된 모든 unit을 분모로 사용합니다.

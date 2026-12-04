@@ -279,14 +279,59 @@ describe("ExperimentReview", () => {
         { unitId: "t1-u0", value: 0, complete: true },
       ],
     });
-    const review = summarizeExperiment(input);
+    const review = summarizeExperiment({ ...input, sliceAttribute: "tier" });
     expect(review.primary.control?.n).toBe(2);
     expect(review.primary.treatment?.n).toBe(2);
     // Control cluster means: [1, 0] -> 0.5; treatment means: [0.5, 0] -> 0.25.
     expect(review.primary.control?.estimate).toBeCloseTo(0.5, 10);
     expect(review.primary.treatment?.estimate).toBeCloseTo(0.25, 10);
     expect(review.primary.control?.funnel.assigned).toBe(3);
+    expect(review.slices?.cells["control::free"]).toMatchObject({
+      assigned: 3,
+      n: 2,
+      estimate: 0.5,
+    });
+    expect(review.slices?.cells["treatment::free"]).toMatchObject({
+      assigned: 3,
+      n: 2,
+      estimate: 0.25,
+    });
     expect(review.srm.status).toBe("not_assessed");
+  });
+
+  it("uses only matching members of each cluster in a slice, including the missing bucket", () => {
+    const dataset = makeDataset();
+    const review = summarizeExperiment({
+      ...dataset,
+      plan: { ...dataset.plan, randomizationUnit: "cluster", outcomeKind: "mean" },
+      assignments: [
+        { unitId: "c0-free", variantId: "control", clusterId: "c0", attributes: { tier: "free" } },
+        { unitId: "c0-missing", variantId: "control", clusterId: "c0", attributes: {} },
+        { unitId: "c0-null", variantId: "control", clusterId: "c0", attributes: { tier: null } },
+        { unitId: "c1-empty", variantId: "control", clusterId: "c1", attributes: { tier: "" } },
+        { unitId: "c2-missing", variantId: "control", clusterId: "c2", attributes: {} },
+      ],
+      exposures: [],
+      outcomes: [
+        { unitId: "c0-free", value: 20, complete: true },
+        { unitId: "c0-missing", value: 2, complete: true },
+        { unitId: "c0-null", value: 6, complete: true },
+        { unitId: "c1-empty", value: 12, complete: true },
+        { unitId: "c2-missing", value: null, complete: true },
+      ],
+      sliceAttribute: "tier",
+    });
+
+    expect(review.slices?.cells["control::free"]).toMatchObject({
+      assigned: 1,
+      n: 1,
+      estimate: 20,
+    });
+    expect(review.slices?.cells["control::__missing__"]).toMatchObject({
+      assigned: 4,
+      n: 3,
+      estimate: 8,
+    });
   });
 
   it.each([false, true])("rejects cross-variant clusters with reversed order %s", (reverse) => {
