@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "promotions-core",
+      "classification": "pure-contract",
+      "reason": "Filter reserved claims by quote expiry before applying the sweep limit. The transaction selects candidates and the service owns the claim transition and budget release.",
+      "files": {
+        "packages/promotions-core/src/libs/InMemoryPromotionStore.ts": "318bb47cd8003c8da154af1df21c4cc8be5346c1ee3d0dae54c8061b551a931e",
+        "packages/promotions-core/src/libs/OfferService.ts": "b65072f2d49c9dd95e816c9f587936536f55a852ce4a79e6be49f398af3428cd",
+        "packages/promotions-core/src/libs/PromotionStore.ts": "c903676001fae9c0dcb9b808f59b4fce85de7901079a4ccd92c88730a854238e"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The cutoff and the in-memory claim selection use no host bindings, connections, or lifecycle hooks. Application durability depends on the selected store.",
+          "providers": ["PromotionTx", "InMemoryPromotionStore"],
+          "constraints": [
+            "The in-memory adapter holds reservations only for the life of the process."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The cutoff and the in-memory claim selection use no host bindings, connections, or lifecycle hooks. Application durability depends on the selected store.",
+          "providers": ["PromotionTx", "InMemoryPromotionStore"],
+          "constraints": [
+            "The in-memory adapter holds reservations only for the life of the process."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The cutoff and the in-memory claim selection use no host bindings, connections, or lifecycle hooks. Application durability depends on the selected store.",
+          "providers": ["PromotionTx", "InMemoryPromotionStore"],
+          "constraints": [
+            "The in-memory adapter holds reservations only for the life of the process."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "promotions-drizzle",
+      "classification": "durable-provider",
+      "reason": "Select overdue reservations from the existing claim and quote tables. Claim transitions and budget updates use the existing transaction and schema.",
+      "files": {
+        "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts": "939540a1162f3b880dc04819e277d26af36527d6e4a44f3c0dfd0bf7bcb94aca"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "The Node Host uses the existing PostgreSQL provider and connection pool.",
+          "providers": ["@croco/promotions-drizzle"],
+          "constraints": [
+            "Apply the existing promotion schema and supply a pinned PostgreSQL transaction connection.",
+            "Local PostgreSQL coverage does not exercise a Kubernetes deployment."
+          ],
+          "references": [
+            "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Node-compatible adapter runs the sweep in the invocation.",
+          "providers": ["@croco/promotions-drizzle"],
+          "constraints": [
+            "Provide PostgreSQL connectivity and finish the transaction before the invocation returns.",
+            "Lambda execution is unverified."
+          ],
+          "references": [
+            "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The existing PostgreSQL adapter has no Workers isolate integration.",
+          "providers": ["@croco/promotions-drizzle"],
+          "constraints": ["The sweep uses the existing Node PostgreSQL transaction boundary."],
+          "references": [
+            "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

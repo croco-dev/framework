@@ -58,6 +58,21 @@ const CLAIM_STATES: readonly OfferClaimState[] = [
 ];
 const ISO_DATE_SUFFIX_LENGTH = 20;
 
+function storedDatePosition(value: SQL): SQL {
+  // JSON dates are UTC ISO strings. Signed years need numeric ordering.
+  return sql`
+    left(${value}, ${-ISO_DATE_SUFFIX_LENGTH})::integer,
+    convert_to(right(${value}, ${ISO_DATE_SUFFIX_LENGTH}), 'UTF8')
+  `;
+}
+
+function datePosition(value: Date): SQL {
+  return sql`
+    ${value.getUTCFullYear()}::integer,
+    convert_to(${value.toISOString().slice(-ISO_DATE_SUFFIX_LENGTH)}, 'UTF8')
+  `;
+}
+
 function asDate(value: unknown, field: string): Date {
   const date = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(date.getTime())) {
@@ -235,19 +250,14 @@ async function listClaimsWith(
   const benefitCycleId: string | null = filter.benefitCycleId ?? null;
   const stackingGroup: string | null = filter.stackingGroup ?? null;
   const subjectJson: string | null = filter.subject ? JSON.stringify(filter.subject) : null;
-  const createdAt = sql`document->>'createdAt'`;
-  // Claim documents use UTC ISO strings, including signed years outside PostgreSQL's ISO grammar.
   const recoveryPosition = sql`
-    left(${createdAt}, ${-ISO_DATE_SUFFIX_LENGTH})::integer,
-    convert_to(right(${createdAt}, ${ISO_DATE_SUFFIX_LENGTH}), 'UTF8'),
-    convert_to(claim_id, 'UTF8')
+    ${storedDatePosition(sql`document->>'createdAt'`)}, convert_to(claim_id, 'UTF8')
   `;
   const order = page ? recoveryPosition : sql`created_at, claim_id`;
   const after = page?.after;
   const continuation = after
     ? sql`AND (${recoveryPosition}) > (
-        ${after.createdAt.getUTCFullYear()}::integer,
-        convert_to(${after.createdAt.toISOString().slice(-ISO_DATE_SUFFIX_LENGTH)}, 'UTF8'),
+        ${datePosition(after.createdAt)},
         convert_to(${after.id}, 'UTF8')
       )`
     : sql``;
@@ -536,6 +546,20 @@ class PostgresPromotionTx implements PromotionTx {
 
   async listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]> {
     return run("list promotion claims", () => listClaimsWith(this.executor, filter));
+  }
+
+  async listOverdueReservedClaims(cutoff: Date, limit: number): Promise<readonly OfferClaim[]> {
+    return run("list overdue promotion reservations", async () => {
+      const result = await this.executor.execute(sql`
+        SELECT claim.document FROM croco_promotion_claims AS claim
+        JOIN croco_promotion_quotes AS quote ON quote.quote_id = claim.quote_id
+        WHERE claim.state = 'reserved'
+          AND (${storedDatePosition(sql`quote.document->>'expiresAt'`)}) <= (${datePosition(cutoff)})
+        ORDER BY claim.created_at, claim.claim_id
+        LIMIT ${assertLimit(limit, 100)}
+      `);
+      return result.rows.map((row) => reviveClaim(row.document));
+    });
   }
 
   private async lockReservation(identity: readonly string[]): Promise<void> {
