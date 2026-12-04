@@ -6903,7 +6903,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:134:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:135:1` (problem-class)
 
 <a id="auth-clerk-external-service-error"></a>
 
@@ -6921,7 +6921,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:174:5` (problem-constructor)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:175:5` (problem-constructor)
 
 <a id="auth-clerk-invalid-webhook-payload"></a>
 
@@ -6939,7 +6939,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:19:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:20:1` (problem-class)
 
 <a id="auth-clerk-malformed-claim"></a>
 
@@ -6957,7 +6957,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:123:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:124:1` (problem-class)
 
 <a id="auth-clerk-public-user-data-missing"></a>
 
@@ -6975,7 +6975,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:161:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:162:1` (problem-class)
 
 <a id="auth-clerk-token-verification-failed"></a>
 
@@ -6993,7 +6993,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:74:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:75:1` (problem-class)
 
 <a id="auth-clerk-token-verification-upstream-failed"></a>
 
@@ -7011,7 +7011,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:99:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:100:1` (problem-class)
 
 <a id="auth-clerk-unexpected-tenant-mapping-claim"></a>
 
@@ -7029,7 +7029,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:149:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:150:1` (problem-class)
 
 <a id="auth-clerk-webhook-delivery-failed"></a>
 
@@ -7047,7 +7047,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:55:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:56:1` (problem-class)
 
 <a id="auth-clerk-webhook-delivery-in-flight"></a>
 
@@ -7065,7 +7065,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:36:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:37:1` (problem-class)
 
 <a id="auth-clerk-webhook-verification-failed"></a>
 
@@ -7083,7 +7083,7 @@ Sources:
 
 Sources:
 
-- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:8:1` (problem-class)
+- `packages/auth-clerk/src/libs/problems/ClerkProblems.ts:9:1` (problem-class)
 
 <a id="auth-core-api-key-creation-failed"></a>
 

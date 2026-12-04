@@ -83,6 +83,13 @@
           "owner": "kang-heewon",
           "reason": "Gitleaks reports the public ApiKeyManager.ts SHA-256 digest in the tenant-scoped API key revoke and rotate infrastructure review as a generic API key. The digest was recomputed from the source file and matches exactly. The exception covers this single public review record across squash commits. Re-review the record by the deadline.",
           "reviewBy": "2027-01-31"
+        },
+        {
+          "kind": "path",
+          "value": "^docs/infrastructure-reviews/issue-4261-clerk-upstream-failures\\.json$",
+          "owner": "kang-heewon",
+          "reason": "Gitleaks classifies the public ClerkAuthProvider.ts and ClerkWorkersAuthProvider.ts SHA-256 digests in the #4261 infrastructure review as generic API keys. Both digests match the tracked source bytes. This anchored path covers only the single public review record across squash commits. Re-review the record by the deadline.",
+          "reviewBy": "2027-01-31"
         }
       ],
       "ignoreFingerprints": [

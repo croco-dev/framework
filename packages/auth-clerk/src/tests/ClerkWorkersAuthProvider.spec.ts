@@ -100,9 +100,17 @@ const bundled = await build({
 
 async function fixture(
   run: (mf: Miniflare) => Promise<void>,
-  upstreamStatus = 200,
-  userId = "user_abc",
-  expireAt = Date.now() + 60000,
+  {
+    sessionStatus = 200,
+    userId = "user_abc",
+    expireAt = Date.now() + 60000,
+    jwksResponse,
+  }: {
+    sessionStatus?: number;
+    userId?: string;
+    expireAt?: number;
+    jwksResponse?: () => Response;
+  } = {},
 ) {
   let revoked = false;
   const mf = new Miniflare({
@@ -117,6 +125,7 @@ async function fixture(
         return new Response("Missing secret binding", { status: 401 });
       }
       if (url.hostname === "api.clerk.com" && url.pathname === "/v1/jwks") {
+        if (jwksResponse) return jwksResponse();
         return Response.json({
           keys: [
             {
@@ -136,7 +145,7 @@ async function fixture(
       }
       if (request.method === "POST" && url.pathname.endsWith("/revoke")) revoked = true;
       return Response.json(
-        upstreamStatus === 200
+        sessionStatus === 200
           ? {
               object: "session",
               id: "sess_active",
@@ -147,7 +156,7 @@ async function fixture(
               updated_at: 1700000001000,
             }
           : { errors: [{ message: secretKey, code: "fixture_error" }] },
-        { status: upstreamStatus },
+        { status: sessionStatus },
       );
     },
   });
@@ -194,6 +203,41 @@ describe("Clerk Workers authentication subset (actual workerd, synthetic upstrea
       });
       expect(response.status, await response.clone().text()).toBe(200);
     });
+  });
+  it("reports a Clerk JWKS rate limit as an upstream Problem", async () => {
+    await fixture(
+      async (mf) => {
+        const response = await mf.dispatchFetch(url.replace("/auth?", "/remote-key?"), {
+          headers: { Authorization: `Bearer ${mint()}` },
+        });
+        expect(response.status).toBe(500);
+        expect(await response.json()).toMatchObject({
+          code: "auth-clerk/token-verification-upstream-failed",
+          retryable: true,
+          upstreamStatus: 429,
+        });
+      },
+      { jwksResponse: () => Response.json({ errors: [] }, { status: 429 }) },
+    );
+  });
+  it("omits unobserved status and response details for unreadable JWKS", async () => {
+    const body = "<html>upstream-fixture-body</html>";
+    await fixture(
+      async (mf) => {
+        const response = await mf.dispatchFetch(url.replace("/auth?", "/remote-key?"), {
+          headers: { Authorization: `Bearer ${mint()}` },
+        });
+        const problem = await response.json();
+        expect(response.status).toBe(500);
+        expect(problem).toMatchObject({
+          code: "auth-clerk/token-verification-upstream-failed",
+          retryable: true,
+        });
+        expect(problem).not.toHaveProperty("upstreamStatus");
+        expect(JSON.stringify(problem)).not.toContain("upstream-fixture-body");
+      },
+      { jwksResponse: () => new Response(body, { status: 502 }) },
+    );
   });
   it("accepts allowed-origin cookie writes and rejects ambiguous session cookies", async () => {
     await fixture(async (mf) => {
@@ -274,9 +318,7 @@ describe("Clerk Workers authentication subset (actual workerd, synthetic upstrea
           (await mf.dispatchFetch(url, { headers: { Authorization: `Bearer ${mint()}` } })).status,
         ).toBe(401);
       },
-      200,
-      "user_abc",
-      1,
+      { expireAt: 1 },
     );
   });
   it("rejects a wrong signature and does not expose token material", async () => {
@@ -322,18 +364,20 @@ describe("Clerk Workers authentication subset (actual workerd, synthetic upstrea
           (await mf.dispatchFetch(url, { headers: { Authorization: `Bearer ${mint()}` } })).status,
         ).toBe(401);
       },
-      200,
-      "user_other",
+      { userId: "user_other" },
     );
   });
   it("fails closed on upstream errors with redacted Problem output", async () => {
-    await fixture(async (mf) => {
-      const response = await mf.dispatchFetch(url, {
-        headers: { Authorization: `Bearer ${mint()}` },
-      });
-      expect(response.status).toBe(500);
-      expect(JSON.stringify(await response.json())).not.toContain(secretKey);
-    }, 503);
+    await fixture(
+      async (mf) => {
+        const response = await mf.dispatchFetch(url, {
+          headers: { Authorization: `Bearer ${mint()}` },
+        });
+        expect(response.status).toBe(500);
+        expect(JSON.stringify(await response.json())).not.toContain(secretKey);
+      },
+      { sessionStatus: 503 },
+    );
   });
   it("keeps missing credentials anonymous and never falls back from an invalid header", async () => {
     await fixture(async (mf) => {

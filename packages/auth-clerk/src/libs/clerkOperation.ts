@@ -3,30 +3,33 @@ import {
   isClerkResourceNotFoundError,
 } from "./problems/ClerkProblems";
 
-type ClerkOperation =
-  | "organizations.createOrganization"
-  | "organizations.createOrganizationInvitation"
-  | "organizations.createOrganizationMembership"
-  | "organizations.deleteOrganization"
-  | "organizations.deleteOrganizationMembership"
-  | "organizations.getOrganization"
-  | "organizations.getOrganizationInvitationList"
-  | "organizations.getOrganizationList"
-  | "organizations.getOrganizationMembershipList"
-  | "organizations.revokeOrganizationInvitation"
-  | "organizations.updateOrganization"
-  | "organizations.updateOrganizationMembership"
-  | "sessions.getSession"
-  | "sessions.getSessionList"
-  | "sessions.revokeSession"
-  | "users.banUser"
-  | "users.createUser"
-  | "users.deleteUser"
-  | "users.getUser"
-  | "users.getUserList"
-  | "users.unbanUser"
-  | "users.updateUser"
-  | "users.updateUserMetadata";
+const CLERK_OPERATION_KIND = {
+  "organizations.createOrganization": "write",
+  "organizations.createOrganizationInvitation": "write",
+  "organizations.createOrganizationMembership": "write",
+  "organizations.deleteOrganization": "write",
+  "organizations.deleteOrganizationMembership": "write",
+  "organizations.getOrganization": "read",
+  "organizations.getOrganizationInvitationList": "read",
+  "organizations.getOrganizationList": "read",
+  "organizations.getOrganizationMembershipList": "read",
+  "organizations.revokeOrganizationInvitation": "write",
+  "organizations.updateOrganization": "write",
+  "organizations.updateOrganizationMembership": "write",
+  "sessions.getSession": "read",
+  "sessions.getSessionList": "read",
+  "sessions.revokeSession": "write",
+  "users.banUser": "write",
+  "users.createUser": "write",
+  "users.deleteUser": "write",
+  "users.getUser": "read",
+  "users.getUserList": "read",
+  "users.unbanUser": "write",
+  "users.updateUser": "write",
+  "users.updateUserMetadata": "write",
+} as const;
+
+type ClerkOperation = keyof typeof CLERK_OPERATION_KIND;
 
 export async function executeClerkOperation<T>(
   operation: ClerkOperation,
@@ -35,7 +38,7 @@ export async function executeClerkOperation<T>(
   try {
     return await execute();
   } catch (error: unknown) {
-    throw createClerkOperationProblem(error, operation);
+    throw createClerkOperationProblem(error, operation, CLERK_OPERATION_KIND[operation] === "read");
   }
 }
 
@@ -51,6 +54,6 @@ export async function executeClerkLookup<T>(
       return null;
     }
 
-    throw createClerkOperationProblem(error, operation);
+    throw createClerkOperationProblem(error, operation, CLERK_OPERATION_KIND[operation] === "read");
   }
 }

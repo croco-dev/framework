@@ -18,5 +18,6 @@ paths = [
   '''^docs/infrastructure-reviews/3295-codegen-cwd\.json$''',
   '''^docs/infrastructure-reviews/3710-di-check-working-directory\.json$''',
   '''^docs/infrastructure-reviews/api-key-tenant-scoped-revoke-rotate\.json$''',
+  '''^docs/infrastructure-reviews/issue-4261-clerk-upstream-failures\.json$''',
   '''(^|/)packages/[^/]+/src/tests/.*\.spec\.ts$''',
 ]
