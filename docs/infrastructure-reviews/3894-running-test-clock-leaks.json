@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "testing",
+      "classification": "pure-contract",
+      "reason": "Include executing virtual clock callbacks in TestKernel leak diagnostics until their promises settle.",
+      "files": {
+        "packages/testing/src/libs/TestRuntime.ts": "dcadcd898fe0026abbe7f580006ad7c46ce0bae58bb142ff7b684811f10249af"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The change reports outstanding work in a local test clock. It requires no Kubernetes Node Host capability, storage, or deployment lifecycle.",
+          "providers": [],
+          "constraints": [
+            "Leak detection uses the existing in-memory scheduler in the Node test harness."
+          ],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestKernel.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The change reports outstanding work in a local test clock. It requires no AWS Lambda Host capability, storage, or deployment lifecycle.",
+          "providers": [],
+          "constraints": [
+            "Leak detection uses the existing in-memory scheduler in the Node test harness."
+          ],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestKernel.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The change reports outstanding work in a local test clock. It requires no Cloudflare Workers and Node Container Hosts capability, storage, or deployment lifecycle.",
+          "providers": [],
+          "constraints": [
+            "Leak detection uses the existing in-memory scheduler in the Node test harness."
+          ],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestKernel.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

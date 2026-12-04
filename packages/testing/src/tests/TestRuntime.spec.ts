@@ -123,16 +123,21 @@ describe("TestRuntime", () => {
   it("keeps async sleeps beyond an advance horizon pending until the next advance", async () => {
     const clock = fixedClock("2026-01-01T00:00:00.000Z");
     const events: string[] = [];
-    clock.schedule(async () => {
-      events.push("entered");
-      await clock.sleep(10);
-      events.push("finished");
-    }, 0);
+    clock.schedule(
+      async () => {
+        events.push("entered");
+        await clock.sleep(10);
+        events.push("finished");
+      },
+      0,
+      "callback",
+    );
 
     await clock.advanceBy(5);
     expect(events).toEqual(["entered"]);
     expect(clock.now.toISOString()).toBe("2026-01-01T00:00:00.005Z");
     expect(clock.pendingWork).toMatchObject([
+      { dueAt: "2026-01-01T00:00:00.000Z", source: "callback" },
       { dueAt: "2026-01-01T00:00:00.010Z", source: "sleep" },
     ]);
 
@@ -364,17 +369,21 @@ describe("TestRuntime", () => {
     const clock = fixedClock("2026-01-01T00:00:00.000Z");
     let repeat = true;
     let finished = false;
-    clock.schedule(async () => {
-      while (repeat) await clock.sleep(1, "loop-sleep");
-      finished = true;
-    }, 0);
+    clock.schedule(
+      async () => {
+        while (repeat) await clock.sleep(1, "loop-sleep");
+        finished = true;
+      },
+      0,
+      "sleep-loop",
+    );
 
     await expect(clock.drain()).rejects.toMatchObject({
       code: "testing/test-runtime-drain-limit",
       extensions: { limit: 10_000 },
     });
     expect(finished).toBe(false);
-    expect(clock.pendingWork).toMatchObject([{ source: "loop-sleep" }]);
+    expect(clock.pendingWork).toMatchObject([{ source: "sleep-loop" }, { source: "loop-sleep" }]);
     repeat = false;
     await clock.drain();
     expect(finished).toBe(true);

@@ -89,7 +89,7 @@ export class TestClock {
   private currentTimeMs: number;
   private scheduledSequence = 0;
   private readonly scheduled = new Map<string, ScheduledEntry>();
-  private readonly running = new Set<Promise<void>>();
+  private readonly running = new Map<Promise<void>, ScheduledEntry>();
   private readonly failures: unknown[] = [];
   private readonly workListeners = new Set<() => void>();
 
@@ -106,7 +106,7 @@ export class TestClock {
   }
 
   get pendingWork(): readonly TestScheduledWork[] {
-    return [...this.scheduled.values()]
+    return [...this.scheduled.values(), ...this.running.values()]
       .sort((left, right) => left.dueAtMs - right.dueAtMs || left.sequence - right.sequence)
       .map(({ dueAtMs, id, source }) => ({ dueAt: new Date(dueAtMs).toISOString(), id, source }));
   }
@@ -162,7 +162,7 @@ export class TestClock {
           this.workListeners.add(notify);
         });
         try {
-          await Promise.race([...this.running, scheduled]);
+          await Promise.race([...this.running.keys(), scheduled]);
         } finally {
           this.workListeners.delete(notify);
         }
@@ -188,7 +188,7 @@ export class TestClock {
             this.failures.push(reason);
           },
         );
-        this.running.add(completion);
+        this.running.set(completion, next);
       }
       await this.settleContinuations();
     }
