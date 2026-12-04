@@ -24,9 +24,14 @@ const definition: JourneyDefinition = {
     { id: "end", kind: "end" },
   ],
 };
+const actionDefinition: JourneyDefinition = {
+  ...definition,
+  entry: "send",
+  nodes: definition.nodes.slice(1),
+};
 function setup(store = new InMemoryJourneyStore(), registeredDefinition = definition) {
   let now = 0;
-  let goal: boolean | "unknown" = false;
+  const goalCheck = vi.fn<() => Promise<boolean | "unknown">>().mockResolvedValue(false);
   let consent: boolean | "unknown" = true;
   let condition: boolean | "unknown" = false;
   const dispatch = vi.fn(async () => "accepted" as const);
@@ -34,7 +39,7 @@ function setup(store = new InMemoryJourneyStore(), registeredDefinition = defini
     store,
     now: () => new Date(now),
     predicates: {
-      bought: { validate: () => {}, evaluate: async () => goal },
+      bought: { validate: () => {}, evaluate: goalCheck },
       eligible: { validate: () => {}, evaluate: async () => condition },
     },
     actions: { message: { validate: () => {}, capability: "message", dispatch } },
@@ -46,11 +51,12 @@ function setup(store = new InMemoryJourneyStore(), registeredDefinition = defini
     store,
     engine,
     dispatch,
+    goalCheck,
     time: (value: number) => {
       now = value;
     },
     goal: (value: boolean | "unknown") => {
-      goal = value;
+      goalCheck.mockResolvedValue(value);
     },
     condition: (value: boolean | "unknown") => {
       condition = value;
@@ -97,6 +103,116 @@ describe("JourneyEngine", () => {
     expect((await f.engine.tick(scope, entry.id)).reason).toBe("blocked-unknown-deadline");
     expect(f.dispatch).not.toHaveBeenCalled();
   });
+  it("keeps the episode deadline when consent and goal alternate as unknown", async () => {
+    const f = setup(new InMemoryJourneyStore(), actionDefinition);
+    f.consent("unknown");
+    await f.engine.enter("purchase", "1", entry);
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(10);
+    f.goal("unknown");
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(15);
+    f.goal(false);
+    // The action is not due, so this tick cannot establish that consent recovered.
+    expect((await f.engine.tick(scope, entry.id)).wakeAt).toBe(new Date(20).toISOString());
+    f.time(20);
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(30);
+    f.goal("unknown");
+    expect(await f.engine.tick(scope, entry.id)).toMatchObject({
+      status: "failed",
+      reason: "blocked-unknown-deadline",
+      wakeAt: null,
+    });
+    expect((await f.store.get(scope, entry.id))?.status).toBe("failed");
+    expect(f.dispatch).not.toHaveBeenCalled();
+  });
+  it.each([
+    { journey: definition, recoveryAt: 5, wakeAt: 10 },
+    { journey: definition, recoveryAt: 10, wakeAt: 3600010 },
+    { journey: actionDefinition, recoveryAt: 6, wakeAt: 10 },
+  ])(
+    "starts a fresh deadline after the goal recovers at $recoveryAt ms",
+    async ({ journey, recoveryAt, wakeAt }) => {
+      const f = setup(new InMemoryJourneyStore(), journey);
+      f.goal("unknown");
+      await f.engine.enter("purchase", "1", entry);
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+      f.time(recoveryAt);
+      f.goal(false);
+      expect(await f.engine.tick(scope, entry.id)).toMatchObject({
+        wakeAt: new Date(wakeAt).toISOString(),
+        unknownSince: null,
+        unknownSource: null,
+      });
+      f.time(20);
+      f.goal("unknown");
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+      f.time(30);
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+      f.time(50);
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("blocked-unknown-deadline");
+    },
+  );
+  it("clears the deadline when the goal recovers after a successful consent recheck", async () => {
+    const f = setup(new InMemoryJourneyStore(), actionDefinition);
+    f.consent("unknown");
+    await f.engine.enter("purchase", "1", entry);
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(10);
+    f.consent(true);
+    f.goalCheck.mockResolvedValueOnce(false).mockResolvedValueOnce("unknown");
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(15);
+    expect(await f.engine.tick(scope, entry.id)).toMatchObject({
+      wakeAt: new Date(20).toISOString(),
+      unknownSince: null,
+      unknownSource: null,
+    });
+    f.time(20);
+    f.goal("unknown");
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(30);
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+    f.time(50);
+    expect((await f.engine.tick(scope, entry.id)).reason).toBe("blocked-unknown-deadline");
+    expect(f.dispatch).not.toHaveBeenCalled();
+  });
+  it.each([0, 10])(
+    "retains the stored legacy deadline after goal became unknown at %i ms",
+    async (storedSince) => {
+      const f = setup(new InMemoryJourneyStore(), actionDefinition);
+      f.consent("unknown");
+      if (storedSince === 0)
+        f.goalCheck.mockResolvedValueOnce(false).mockResolvedValueOnce("unknown");
+      await f.engine.enter("purchase", "1", entry);
+      let deferred = await f.engine.tick(scope, entry.id);
+      if (storedSince === 10) {
+        f.time(10);
+        f.goal("unknown");
+        deferred = await f.engine.tick(scope, entry.id);
+        f.goal(false);
+      }
+      const wakeAt = new Date(storedSince + 10).toISOString();
+      // The old engine recorded goal as the source in both cases and reset the start on a source switch.
+      expect(
+        await f.store.compareAndSet(scope, entry.id, deferred.revision, {
+          ...deferred,
+          revision: deferred.revision + 1,
+          wakeAt,
+          unknownSource: "goal",
+          unknownSince: new Date(storedSince).toISOString(),
+        }),
+      ).toBe(true);
+      f.time(storedSince + 5);
+      expect((await f.engine.tick(scope, entry.id)).wakeAt).toBe(wakeAt);
+      f.time(storedSince + 10);
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("unknown-deferred");
+      f.time(storedSince + 30);
+      expect((await f.engine.tick(scope, entry.id)).reason).toBe("blocked-unknown-deadline");
+      expect(f.dispatch).not.toHaveBeenCalled();
+    },
+  );
   it("does not mutate store or dispatch during dry-run and isolates scope", async () => {
     const f = setup();
     await f.engine.dryRun("purchase", "1", entry);

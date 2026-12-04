@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "lifecycle-core",
+      "classification": "pure-contract",
+      "reason": "JourneyEngine preserves the start of an episode's unknown interval across different checks and clears it when evaluation reaches a determinate outcome. The episode fields and store interface retain their existing shape.",
+      "files": {
+        "packages/lifecycle-core/src/libs/journey/JourneyEngine.ts": "efaa0b789edd0283038ed7ced684034c8a8307f59e40be3fc354705e950ea03c"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The deadline uses the configured clock and the existing episode store. It does not require a Kubernetes Node Host capability.",
+          "providers": [],
+          "constraints": ["No new storage or host lifecycle requirement."],
+          "references": ["packages/lifecycle-core/src/tests/JourneyEngine.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The deadline is computed from persisted episode data without relying on Lambda invocation lifetime.",
+          "providers": [],
+          "constraints": ["No new storage or host lifecycle requirement."],
+          "references": ["packages/lifecycle-core/src/tests/JourneyEngine.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The deadline calculation needs no Workers binding or Node Container capability.",
+          "providers": [],
+          "constraints": ["No new storage or host lifecycle requirement."],
+          "references": ["packages/lifecycle-core/src/tests/JourneyEngine.spec.ts"]
+        }
+      }
+    }
+  ]
+}
