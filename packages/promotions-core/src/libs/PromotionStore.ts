@@ -1,5 +1,6 @@
 import type {
   ListClaimsFilter,
+  ListClaimsPageFilter,
   OfferAuditEntry,
   OfferClaim,
   OfferClaimState,
@@ -112,4 +113,5 @@ export interface PromotionStore {
   getClaim(claimId: string): Promise<OfferClaim | null>;
   getClaimByLogicalKey(logicalKey: string): Promise<OfferClaim | null>;
   listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]>;
+  listClaimsPage?(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]>;
 }

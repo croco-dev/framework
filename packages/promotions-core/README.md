@@ -23,6 +23,16 @@ credit ledger with a deterministic idempotency key: retries after response
 loss confirm the original grant instead of paying twice. Grants whose outcome
 stays unclear become `indeterminate` with their budget locked until
 `reconcileClaim` observes the grant or an operator resolves the claim.
+
+To resume pending claims after a restart, call `recoverPendingClaims({ limit })`
+and pass the last claim as `after` on the next call. Continue until the page is
+empty, even when claims on earlier pages remain indeterminate. Each page reads
+the current pending states. Start a later sweep without `after` to revisit
+claims that still need recovery. Custom stores can implement
+`PromotionStore.listClaimsPage` to support continuation. A store without that
+method can still return the first batch through `listClaims`, and a request with
+`after` raises `OfferRecoveryPagingUnsupportedProblem`.
+
 Fulfillment admits a reserved claim only before its quote expires. At or after
 expiry, it returns an `expired` claim and releases the budget in the same
 transaction as the expiry audit, even when the expiry sweep has not run.

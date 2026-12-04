@@ -19,6 +19,7 @@ import {
 } from "@croco/promotions-core";
 import type {
   ListClaimsFilter,
+  ListClaimsPageFilter,
   OfferAuditEntry,
   OfferClaim,
   OfferClaimState,
@@ -55,6 +56,7 @@ const CLAIM_STATES: readonly OfferClaimState[] = [
   "rejected",
   "indeterminate",
 ];
+const ISO_DATE_SUFFIX_LENGTH = 20;
 
 function asDate(value: unknown, field: string): Date {
   const date = value instanceof Date ? value : new Date(String(value));
@@ -202,14 +204,29 @@ export class PostgresPromotionStore implements PromotionStore {
   async listClaims(filter: ListClaimsFilter): Promise<readonly OfferClaim[]> {
     return run("list promotion claims", () => listClaimsWith(this.database, filter));
   }
+
+  async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
+    const { after } = filter;
+    if (after !== undefined) {
+      if (typeof after?.id !== "string") {
+        throw new InvalidOfferPolicyProblem("after.id must be a string");
+      }
+      if (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime())) {
+        throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+      }
+    }
+    return run("list promotion claims page", () => listClaimsWith(this.database, filter, filter));
+  }
 }
 
 async function listClaimsWith(
   executor: PromotionPgExecutor,
   filter: ListClaimsFilter,
+  page?: Pick<ListClaimsPageFilter, "after">,
 ): Promise<readonly OfferClaim[]> {
   const limit = assertLimit(filter.limit, 100);
   const states = filter.states ?? [...CLAIM_STATES];
+  if (page && states.length === 0) return [];
   const stateList = sql.join(
     states.map((state) => sql`${state}`),
     sql`, `,
@@ -218,6 +235,22 @@ async function listClaimsWith(
   const benefitCycleId: string | null = filter.benefitCycleId ?? null;
   const stackingGroup: string | null = filter.stackingGroup ?? null;
   const subjectJson: string | null = filter.subject ? JSON.stringify(filter.subject) : null;
+  const createdAt = sql`document->>'createdAt'`;
+  // Claim documents use UTC ISO strings, including signed years outside PostgreSQL's ISO grammar.
+  const recoveryPosition = sql`
+    left(${createdAt}, ${-ISO_DATE_SUFFIX_LENGTH})::integer,
+    convert_to(right(${createdAt}, ${ISO_DATE_SUFFIX_LENGTH}), 'UTF8'),
+    convert_to(claim_id, 'UTF8')
+  `;
+  const order = page ? recoveryPosition : sql`created_at, claim_id`;
+  const after = page?.after;
+  const continuation = after
+    ? sql`AND (${recoveryPosition}) > (
+        ${after.createdAt.getUTCFullYear()}::integer,
+        convert_to(${after.createdAt.toISOString().slice(-ISO_DATE_SUFFIX_LENGTH)}, 'UTF8'),
+        convert_to(${after.id}, 'UTF8')
+      )`
+    : sql``;
   const result = await executor.execute(sql`
     SELECT document FROM croco_promotion_claims
     WHERE (${familyId}::text IS NULL OR family_id = ${familyId})
@@ -225,7 +258,8 @@ async function listClaimsWith(
       AND (${stackingGroup}::text IS NULL OR stacking_group = ${stackingGroup})
       AND state IN (${stateList})
       AND (${subjectJson}::jsonb IS NULL OR subject = ${subjectJson}::jsonb)
-    ORDER BY created_at, claim_id
+      ${continuation}
+    ORDER BY ${order}
     LIMIT ${limit}
   `);
   return result.rows.map((row) => reviveClaim(row.document));
@@ -334,6 +368,8 @@ class PostgresPromotionTx implements PromotionTx {
     fingerprint: string,
   ): Promise<{ readonly created: boolean; readonly claim: OfferClaim }> {
     return run("save promotion claim", async () => {
+      // A caller may catch a validation error and let the transaction commit.
+      const document = reviveClaim(claim);
       const inserted = await this.executor.execute(sql`
         INSERT INTO croco_promotion_claims (
           claim_id, quote_id, logical_key, fingerprint, family_id, benefit_cycle_id,
@@ -341,12 +377,12 @@ class PostgresPromotionTx implements PromotionTx {
         ) VALUES (
           ${claim.id}, ${claim.quoteId}, ${claim.logicalKey}, ${fingerprint},
           ${claim.familyId}, ${claim.benefitCycleId}, ${JSON.stringify(claim.subject)}::jsonb,
-          ${JSON.stringify(claim)}::jsonb, ${claim.state}, ${claim.stackingGroup ?? null}, ${claim.updatedAt}
+          ${JSON.stringify(document)}::jsonb, ${claim.state}, ${claim.stackingGroup ?? null}, ${document.updatedAt}
         )
         ON CONFLICT (logical_key) DO NOTHING
         RETURNING claim_id
       `);
-      if (inserted.rows.length > 0) return { created: true, claim: reviveClaim(claim) };
+      if (inserted.rows.length > 0) return { created: true, claim: document };
       const existing = await this.executor.execute(sql`
         SELECT document, fingerprint FROM croco_promotion_claims
         WHERE logical_key = ${claim.logicalKey}

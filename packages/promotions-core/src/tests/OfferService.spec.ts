@@ -3,21 +3,25 @@ import { CreditLedgerService, InMemoryCreditLedgerStore } from "@croco/credits-c
 import { InMemoryPromotionStore, OfferService } from "../index";
 import { FirstPartyCreditGrantAdapter } from "../credit-grant";
 import {
+  InvalidOfferPolicyProblem,
   OfferBudgetExhaustedProblem,
   OfferDuplicateClaimProblem,
   OfferExpiredProblem,
   OfferFulfillmentFailedProblem,
   OfferNotEligibleProblem,
   OfferQuoteMismatchProblem,
+  OfferRecoveryPagingUnsupportedProblem,
   OfferStackingConflictProblem,
   OfferSubjectLimitReachedProblem,
   OfferUnsupportedBenefitProblem,
 } from "../index";
 import type {
   EligibilityVerdict,
+  ListClaimsPageFilter,
   OfferEligibilityHook,
   OfferFulfillmentPort,
   OfferSubject,
+  PromotionStore,
   RegisterOfferPolicyInput,
 } from "../index";
 
@@ -460,6 +464,99 @@ describe("OfferService", () => {
     const balance = await ledger.getBalance(accountId);
     expect(balance.available).toBe("30");
     expect(balance.lifetimeGranted).toBe("30");
+  });
+
+  it("resumes recovery after a full page of indeterminate claims", async () => {
+    const { service, store } = serviceWith({ port: stubPort("unknown").port });
+    await service.registerPolicy(trialPolicy({ budget: { total: "120", perClaim: "30" } }));
+    const quote = await service.quoteOffer({
+      policy: { id: "welcome-trial", version: 1 },
+      subject,
+      now,
+    });
+    const reserve = (claimId: string, createdAt: Date) =>
+      service.reserveClaim({
+        quoteId: quote.id,
+        subject,
+        logicalKey: claimId,
+        claimId,
+        now: createdAt,
+      });
+    const boundary = new Date(now.getTime() + 1);
+    await expect(reserve("invalid", new Date(Number.NaN))).rejects.toBeInstanceOf(
+      InvalidOfferPolicyProblem,
+    );
+    await reserve("later", new Date(now.getTime() + 2));
+    await reserve("\u{10000}", boundary);
+    await store.transact((tx) =>
+      tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),
+    );
+    const attemptedAt = new Date(now.getTime() + 3);
+    for (const [id, createdAt] of [
+      ["\uE000", boundary],
+      ["oldest", now],
+    ] as const) {
+      await reserve(id, createdAt);
+      expect((await service.fulfillClaim({ claimId: id, now: attemptedAt })).state).toBe(
+        "indeterminate",
+      );
+    }
+    const restarted = new OfferService({ store, fulfillment: stubPort().port });
+    const first = await restarted.recoverPendingClaims({ limit: 2 });
+    expect(first.map(({ state }) => state)).toEqual(["indeterminate", "indeterminate"]);
+    const next = { limit: 2, after: first.at(-1) };
+    const second = await restarted.recoverPendingClaims(next);
+    expect(second.map(({ id, state }) => ({ id, state }))).toEqual([
+      { id: "\u{10000}", state: "fulfilling" },
+      { id: "later", state: "reserved" },
+    ]);
+    expect(first.map(({ id }) => id)).toEqual(["oldest", "\uE000"]);
+    const complete = { limit: 2, after: second.at(-1) };
+    expect(await restarted.recoverPendingClaims(complete)).toEqual([]);
+    expect(await store.listClaimsPage({ states: [] })).toEqual([]);
+    await expect(store.listClaimsPage({ states: [], limit: 0 })).rejects.toBeInstanceOf(
+      InvalidOfferPolicyProblem,
+    );
+    for (const after of [
+      { id: "later", createdAt: new Date(Number.NaN) },
+      { id: "later", createdAt: now.toISOString() },
+      { createdAt: now },
+      null,
+    ]) {
+      await expect(
+        restarted.recoverPendingClaims({ after: after as ListClaimsPageFilter["after"] }),
+      ).rejects.toBeInstanceOf(InvalidOfferPolicyProblem);
+    }
+  });
+
+  it("keeps the first recovery batch for stores without paging and rejects continuation", async () => {
+    const { service, store } = serviceWith();
+    await service.registerPolicy(trialPolicy());
+    const quote = await service.quoteOffer({
+      policy: { id: "welcome-trial", version: 1 },
+      subject,
+      now,
+    });
+    const { claim } = await service.reserveClaim({
+      quoteId: quote.id,
+      subject,
+      logicalKey: "pending",
+      now,
+    });
+    const legacy: PromotionStore = {
+      transact: store.transact.bind(store),
+      getPolicy: store.getPolicy.bind(store),
+      latestPolicyVersion: store.latestPolicyVersion.bind(store),
+      getQuote: store.getQuote.bind(store),
+      getClaim: store.getClaim.bind(store),
+      getClaimByLogicalKey: store.getClaimByLogicalKey.bind(store),
+      listClaims: store.listClaims.bind(store),
+    };
+    const recovery = new OfferService({ store: legacy, fulfillment: stubPort().port });
+    expect(await recovery.recoverPendingClaims({ limit: 1 })).toEqual([claim]);
+    await expect(recovery.recoverPendingClaims({ limit: 1, after: claim })).rejects.toBeInstanceOf(
+      OfferRecoveryPagingUnsupportedProblem,
+    );
   });
 
   it("rejects failed grants and releases the budget", async () => {

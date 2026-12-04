@@ -3,17 +3,22 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { PostgresPromotionStore } from "../index";
+import { PostgresPromotionStore, PromotionPersistenceProblem } from "../index";
 import type { PromotionPgDatabase, PromotionPgExecutor } from "../index";
-import { OfferService } from "@croco/promotions-core";
+import { claimFingerprint, OfferService } from "@croco/promotions-core";
 import {
+  InvalidOfferPolicyProblem,
   OfferBudgetExhaustedProblem,
   OfferClaimStateConflictProblem,
   OfferDuplicateClaimProblem,
   OfferStackingConflictProblem,
   OfferSubjectLimitReachedProblem,
 } from "@croco/promotions-core";
-import type { OfferFulfillmentPort, OfferSubject } from "@croco/promotions-core";
+import type {
+  ListClaimsPageFilter,
+  OfferFulfillmentPort,
+  OfferSubject,
+} from "@croco/promotions-core";
 
 const url = process.env.PROMOTIONS_TEST_DATABASE_URL;
 const dialect = new PgDialect();
@@ -61,6 +66,120 @@ function database(
 }
 
 describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
+  it("advances past unresolved claims in claim creation order", async () => {
+    const require = createRequire(import.meta.url);
+    const { Pool: PgPool } = require("pg") as {
+      Pool: new (options: { connectionString: string }) => Pool;
+    };
+    const pool = new PgPool({ connectionString: url as string });
+    const now = new Date("9999-12-31T23:59:59.999Z");
+    const subject: OfferSubject = {
+      appId: "shop",
+      environment: "test",
+      tenantId: "tenant-a",
+      kind: "customer",
+      id: "customer-1",
+    };
+    const store = new PostgresPromotionStore(database(pool));
+    const service = new OfferService({
+      store,
+      fulfillment: {
+        fulfill: async () => ({ outcome: "unknown", reason: "receipt unavailable" }),
+        check: async () => null,
+      },
+      clock: () => now,
+    });
+    try {
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.up.sql", import.meta.url), "utf8"),
+      );
+      await service.registerPolicy({
+        id: "trial",
+        version: 1,
+        benefitCycleId: "2026-q4",
+        benefit: { kind: "trial-credits", creditAmount: "30", walletKey: "trial" },
+        eligibility: { revision: "r1" },
+        startsAt: new Date("9999-12-01T00:00:00Z"),
+        endsAt: new Date("+010000-02-01T00:00:00Z"),
+        perSubjectLimit: 4,
+        budget: { total: "120", perClaim: "30" },
+        actorId: "operator-1",
+        reason: "postgres recovery proof",
+        idempotencyKey: "trial-v1",
+      });
+      const quote = await service.quoteOffer({ policy: { id: "trial", version: 1 }, subject, now });
+      const reserve = (claimId: string, createdAt: Date) =>
+        service.reserveClaim({
+          quoteId: quote.id,
+          subject,
+          logicalKey: claimId,
+          claimId,
+          now: createdAt,
+        });
+      const boundary = new Date(now.getTime() + 1);
+      const { claim: later } = await reserve("later", new Date(now.getTime() + 2));
+      const invalidClaim = {
+        ...later,
+        id: "oldest",
+        logicalKey: "oldest",
+        createdAt: new Date(Number.NaN),
+      };
+      await store.transact(async (tx) => {
+        await expect(
+          tx.saveClaim(invalidClaim, claimFingerprint(invalidClaim)),
+        ).rejects.toBeInstanceOf(PromotionPersistenceProblem);
+      });
+      await expect(store.getClaim(invalidClaim.id)).resolves.toBeNull();
+      await reserve("\u{10000}", boundary);
+      await store.transact((tx) =>
+        tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),
+      );
+      const attemptedAt = new Date(now.getTime() + 3);
+      for (const [id, createdAt] of [
+        ["\uE000", boundary],
+        ["oldest", now],
+      ] as const) {
+        await reserve(id, createdAt);
+        expect((await service.fulfillClaim({ claimId: id, now: attemptedAt })).state).toBe(
+          "indeterminate",
+        );
+      }
+
+      const first = await service.recoverPendingClaims({ limit: 2 });
+      const next = { limit: 2, after: first.at(-1) };
+      const second = await service.recoverPendingClaims(next);
+      expect(second.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: "\u{10000}", state: "fulfilling" },
+        { id: "later", state: "reserved" },
+      ]);
+      expect(first.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: "oldest", state: "indeterminate" },
+        { id: "\uE000", state: "indeterminate" },
+      ]);
+      const complete = { limit: 2, after: second.at(-1) };
+      expect(await service.recoverPendingClaims(complete)).toEqual([]);
+      expect(await store.listClaimsPage({ states: [] })).toEqual([]);
+      await expect(store.listClaimsPage({ states: [], limit: 0 })).rejects.toBeInstanceOf(
+        InvalidOfferPolicyProblem,
+      );
+      for (const after of [
+        { id: "later", createdAt: new Date(Number.NaN) },
+        { id: "later", createdAt: now.toISOString() },
+        { createdAt: now },
+        null,
+      ]) {
+        await expect(
+          service.recoverPendingClaims({ after: after as ListClaimsPageFilter["after"] }),
+        ).rejects.toBeInstanceOf(InvalidOfferPolicyProblem);
+      }
+    } finally {
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.down.sql", import.meta.url), "utf8"),
+      );
+      await pool.end();
+    }
+  });
+
   it("caps concurrent reserves, replays logical keys, and recovers pending claims", async () => {
     const require = createRequire(import.meta.url);
     const { Pool: PgPool } = require("pg") as {

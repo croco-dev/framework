@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1200;
+  readonly problemCount: 1201;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -18459,6 +18459,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "promotions-core/recovery-paging-unsupported";
+      readonly category: "NotImplemented";
+      readonly status: 501;
+      readonly title: "Not Implemented";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#promotions-core-recovery-paging-unsupported";
+      readonly recovery: {
+        readonly cause: "The requested capability is not supported by this runtime or adapter.";
+        readonly userAction: "Use a supported capability or choose an adapter/runtime that provides it.";
+        readonly operatorAction: "Check runtime capability declarations and provider maturity documentation.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "public";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.info";
+          readonly severity: "info";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "promotions-core/stacking-conflict";
       readonly category: "BusinessRuleViolation";
       readonly status: 422;
@@ -24388,7 +24408,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1200,
+  problemCount: 1201,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -45794,6 +45814,30 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         userAction: "Verify the identifier and refresh the resource list before retrying.",
         operatorAction:
           "Confirm tenant scoping, data retention, and backing-store lookup behavior.",
+        retryability: "not-retryable",
+        redactionPolicy: "public",
+        telemetry: {
+          eventName: "croco.problem.info",
+          severity: "info",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "promotions-core/recovery-paging-unsupported",
+      category: "NotImplemented",
+      status: 501,
+      title: "Not Implemented",
+      cookbookPath:
+        "/reference/problem-recovery-cookbook/#promotions-core-recovery-paging-unsupported",
+      recovery: {
+        cause: "The requested capability is not supported by this runtime or adapter.",
+        userAction: "Use a supported capability or choose an adapter/runtime that provides it.",
+        operatorAction:
+          "Check runtime capability declarations and provider maturity documentation.",
         retryability: "not-retryable",
         redactionPolicy: "public",
         telemetry: {

@@ -214,11 +214,18 @@ on its own.
 
 > **recoverPendingClaims**(`input`): `Promise`\<readonly [`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/)[]\>
 
-Lists reserved, fulfilling, and indeterminate claims so restarts can resume them.
+Lists reserved, fulfilling, and indeterminate claims for restart recovery.
+Paging stores order claims by creation time and claim ID. Pass the last claim
+as `after` to continue until the page is empty. Legacy stores return the
+first batch in their existing order and reject continuation.
 
 #### Parameters
 
 ##### input
+
+###### after?
+
+`Pick`\<[`OfferClaim`](/api/promotions-core/src/type-aliases/offerclaim/), `"createdAt"` \| `"id"`\>
 
 ###### limit?
 

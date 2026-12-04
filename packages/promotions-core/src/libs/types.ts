@@ -264,3 +264,9 @@ export type ListClaimsFilter = {
   readonly states?: readonly OfferClaimState[];
   readonly limit?: number;
 };
+
+/** Order by creation time, then claim ID in Unicode code point order. */
+export type ListClaimsPageFilter = ListClaimsFilter & {
+  /** Exclude this position and all earlier claims. */
+  readonly after?: Pick<OfferClaim, "createdAt" | "id">;
+};
