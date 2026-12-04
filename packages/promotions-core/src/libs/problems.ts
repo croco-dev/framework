@@ -84,6 +84,16 @@ export class OfferPolicyConflictProblem extends Problem {
   }
 }
 
+/** Reports reuse of a quote ID with different terms. */
+export class OfferQuoteConflictProblem extends Problem {
+  readonly code = "promotions-core/quote-conflict";
+  readonly category = ProblemCategory.Conflict;
+
+  constructor() {
+    super(undefined, undefined, "This quote ID was already used for different terms.");
+  }
+}
+
 /** Reports that a referenced offer quote does not exist. */
 export class OfferQuoteNotFoundProblem extends Problem {
   readonly code = "promotions-core/quote-not-found";

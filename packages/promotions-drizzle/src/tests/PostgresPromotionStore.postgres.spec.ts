@@ -17,6 +17,7 @@ import {
 import type {
   ListClaimsPageFilter,
   OfferFulfillmentPort,
+  OfferQuote,
   OfferSubject,
 } from "@croco/promotions-core";
 
@@ -428,6 +429,132 @@ function latch() {
   });
   return { promise, release };
 }
+
+describe.skipIf(!url)("PostgreSQL quote identity", () => {
+  it("rejects the competing quote and replays the winner's original terms", async () => {
+    const require = createRequire(import.meta.url);
+    const { Pool: PgPool } = require("pg") as {
+      Pool: new (options: { connectionString: string; max: number }) => Pool;
+    };
+    const pool = new PgPool({ connectionString: url as string, max: 3 });
+    const releaseInsert = latch();
+    let firstInserted = false;
+    let secondPid = 0;
+    const storeA = new PostgresPromotionStore(
+      database(pool, async (text) => {
+        if (text.includes("INSERT INTO croco_promotion_quotes")) {
+          firstInserted = true;
+          await releaseInsert.promise;
+        }
+      }),
+    );
+    const storeB = new PostgresPromotionStore(
+      database(
+        pool,
+        async (text, client) => {
+          if (text.includes("SET TRANSACTION ISOLATION LEVEL")) {
+            const result = await client.query("SELECT pg_backend_pid() AS pid");
+            secondPid = Number(result.rows[0]?.pid);
+          }
+        },
+        true,
+      ),
+    );
+    const fulfillment: OfferFulfillmentPort = {
+      fulfill: async () => ({ outcome: "granted", grantRef: "unused" }),
+      check: async () => null,
+    };
+    const now = new Date("2026-10-01T00:00:00Z");
+    const subject: OfferSubject = {
+      appId: "shop",
+      environment: "test",
+      tenantId: "tenant-a",
+      kind: "customer",
+      id: "one",
+    };
+    const serviceA = new OfferService({ store: storeA, fulfillment, clock: () => now });
+    const serviceB = new OfferService({ store: storeB, fulfillment, clock: () => now });
+    const input = {
+      quoteId: "concurrent-quote",
+      policy: { id: "first", version: 1 },
+      subject,
+      quoteTtlMs: 60_000,
+      now,
+    };
+    let outcomes: Promise<PromiseSettledResult<OfferQuote>[]> | undefined;
+    let createdTables = false;
+    try {
+      await pool.query(
+        readFileSync(new URL("../../migrations/0001_promotions.up.sql", import.meta.url), "utf8"),
+      );
+      createdTables = true;
+      await serviceA.registerPolicy({
+        ...input.policy,
+        benefitCycleId: "cycle",
+        benefit: { kind: "trial-credits", creditAmount: "30", walletKey: "trial" },
+        eligibility: { revision: "r1" },
+        startsAt: now,
+        endsAt: new Date("2026-12-31T00:00:00Z"),
+        perSubjectLimit: 5,
+        budget: { total: "150", perClaim: "30" },
+        actorId: "operator",
+        reason: "quote identity",
+        idempotencyKey: "policy-first",
+      });
+      const first = serviceA.quoteOffer(input);
+      const firstResult = Promise.allSettled([first]);
+      outcomes = firstResult;
+      await vi.waitFor(() => expect(firstInserted).toBe(true));
+      const second = serviceB.quoteOffer({
+        ...input,
+        subject: { ...subject, tenantId: "tenant-b" },
+      });
+      outcomes = Promise.allSettled([first, second]);
+      await vi.waitFor(async () => {
+        expect(secondPid).toBeGreaterThan(0);
+        const blocked = await pool.query("SELECT cardinality(pg_blocking_pids($1)) AS count", [
+          secondPid,
+        ]);
+        expect(Number(blocked.rows[0]?.count)).toBeGreaterThan(0);
+      });
+      releaseInsert.release();
+      const original = await first;
+      expect(await outcomes).toEqual([
+        { status: "fulfilled", value: original },
+        {
+          status: "rejected",
+          reason: expect.objectContaining({ code: "promotions-core/quote-conflict" }),
+        },
+      ]);
+      await expect(serviceB.getQuote(input.quoteId)).resolves.toEqual(original);
+      await expect(
+        serviceB.quoteOffer({ ...input, now: new Date(now.getTime() + 5_000) }),
+      ).resolves.toEqual(original);
+      const { claim } = await serviceB.reserveClaim({
+        quoteId: original.id,
+        subject,
+        logicalKey: "accepted-original",
+        now,
+      });
+      expect(claim).toMatchObject({ subject, faceAmount: "30", policyVersion: 1 });
+    } finally {
+      releaseInsert.release();
+      await outcomes;
+      try {
+        if (createdTables) {
+          await pool.query(
+            readFileSync(
+              new URL("../../migrations/0001_promotions.down.sql", import.meta.url),
+              "utf8",
+            ),
+          );
+        }
+      } finally {
+        await pool.end();
+      }
+    }
+  });
+});
 
 describe.skipIf(!url)("PostgreSQL promotion expiry admission", () => {
   const expiryAdmissionRaces = [

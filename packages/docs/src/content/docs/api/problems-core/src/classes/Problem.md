@@ -575,6 +575,7 @@ RFC 7807 Problem Details를 표현하는 기본 추상 에러 클래스입니다
 - [`OfferNotEligibleProblem`](/api/promotions-core/src/classes/offernoteligibleproblem/)
 - [`OfferPolicyConflictProblem`](/api/promotions-core/src/classes/offerpolicyconflictproblem/)
 - [`OfferPolicyNotFoundProblem`](/api/promotions-core/src/classes/offerpolicynotfoundproblem/)
+- [`OfferQuoteConflictProblem`](/api/promotions-core/src/classes/offerquoteconflictproblem/)
 - [`OfferQuoteMismatchProblem`](/api/promotions-core/src/classes/offerquotemismatchproblem/)
 - [`OfferQuoteNotFoundProblem`](/api/promotions-core/src/classes/offerquotenotfoundproblem/)
 - [`OfferRecoveryPagingUnsupportedProblem`](/api/promotions-core/src/classes/offerrecoverypagingunsupportedproblem/)

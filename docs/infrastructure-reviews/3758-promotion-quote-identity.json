@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "promotions-core",
+      "classification": "pure-contract",
+      "reason": "Return the immutable stored quote on replay and reject a conflicting quote ID through the existing transactional storage boundary.",
+      "files": {
+        "packages/promotions-core/src/index.ts": "9eb01e44873f977ba66085523dbb6e63d51ee6f97f200ca25da8e70097ed7f06",
+        "packages/promotions-core/src/libs/OfferService.ts": "a038bf959bc210ce0c6b1fe46e348d2a7c063f0b4d0806edbe5d5d5e9e3cc7b2",
+        "packages/promotions-core/src/libs/PromotionStore.ts": "03270b0fbaefdecc6db47c3debb2ae1ca5d700a46d5f1980c7498b33ba86ed4d",
+        "packages/promotions-core/src/libs/problems.ts": "0013f6604dc0acefe6278bedbb7d81ed0f687b382a8b58019e5324f576996048"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Quote identity and replay use shared domain logic. Host connections and lifecycle remain with the selected PromotionStore.",
+          "providers": ["@croco/promotions-core"],
+          "constraints": [
+            "The store preserves the first quote and can read it in the same transaction."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/libs/PromotionStore.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Quote identity and replay use shared domain logic. Host connections and lifecycle remain with the selected PromotionStore.",
+          "providers": ["@croco/promotions-core"],
+          "constraints": [
+            "The store preserves the first quote and can read it in the same transaction."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/libs/PromotionStore.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Quote identity and replay use shared domain logic. Host connections and lifecycle remain with the selected PromotionStore.",
+          "providers": ["@croco/promotions-core"],
+          "constraints": [
+            "The store preserves the first quote and can read it in the same transaction."
+          ],
+          "references": [
+            "packages/promotions-core/src/libs/OfferService.ts",
+            "packages/promotions-core/src/libs/PromotionStore.ts",
+            "packages/promotions-core/src/tests/OfferService.spec.ts",
+            "packages/promotions-drizzle/src/tests/PostgresPromotionStore.postgres.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Publish generated recovery metadata for the promotion quote conflict.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "6de8e88d769ef85f970d66c0dcc3d88d5ce89044ac502b29a0fa8768df2c8572"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static metadata without a host dependency.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/promotions-core/src/libs/problems.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static metadata without a host dependency.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/promotions-core/src/libs/problems.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static metadata without a host dependency.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/promotions-core/src/libs/problems.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

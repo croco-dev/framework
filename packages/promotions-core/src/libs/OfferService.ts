@@ -1,5 +1,5 @@
 import { assertOfferSubject, registerOfferPolicy, sameOfferSubject } from "./OfferPolicy";
-import { claimFingerprint } from "./PromotionStore";
+import { claimFingerprint, stablePromotionFingerprint } from "./PromotionStore";
 import type { PromotionStore, PromotionTx } from "./PromotionStore";
 import {
   InvalidOfferPolicyProblem,
@@ -9,6 +9,7 @@ import {
   OfferFulfillmentFailedProblem,
   OfferNotEligibleProblem,
   OfferPolicyNotFoundProblem,
+  OfferQuoteConflictProblem,
   OfferQuoteMismatchProblem,
   OfferQuoteNotFoundProblem,
   OfferRecoveryPagingUnsupportedProblem,
@@ -40,6 +41,32 @@ const COUNTED_CLAIM_STATES: readonly OfferClaimState[] = [
   "fulfilled",
   "indeterminate",
 ];
+
+function readQuoteTerms({
+  id,
+  policyId,
+  policyVersion,
+  familyId,
+  benefitCycleId,
+  benefit,
+  faceAmount,
+  costAmount,
+  currency,
+  eligibilityRevision,
+}: OfferQuote): Omit<OfferQuote, "subject" | "quotedAt" | "expiresAt"> {
+  return {
+    id,
+    policyId,
+    policyVersion,
+    familyId,
+    benefitCycleId,
+    benefit,
+    faceAmount,
+    costAmount,
+    currency,
+    eligibilityRevision,
+  };
+}
 
 function defaultEligibilityHook(input: {
   readonly subject: OfferSubject;
@@ -138,7 +165,12 @@ export class OfferService {
 
   async quoteOffer(input: QuoteOfferInput): Promise<OfferQuote> {
     assertOfferSubject(input.subject);
-    const now = input.now ?? this.now();
+    const requestedTime = input.now ?? this.now();
+    const quoteTime = requestedTime instanceof Date ? requestedTime.getTime() : Number.NaN;
+    if (!Number.isFinite(quoteTime)) {
+      throw new InvalidOfferPolicyProblem("now must be a valid date");
+    }
+    const now = new Date(quoteTime);
     const policy = await this.loadPolicy(input.policy.id, input.policy.version);
     this.assertPolicyWindow(policy, now);
     const verdict = await this.eligibility({ subject: input.subject, policy, now });
@@ -151,29 +183,57 @@ export class OfferService {
         "quoteTtlMs must be an integer between 60000 and 604800000",
       );
     }
+    const expiresAt = new Date(quoteTime + ttl);
+    const canCreateQuote = Number.isFinite(expiresAt.getTime());
     const amounts = faceAndCost(policy);
-    const quote: OfferQuote = {
+    const { appId, environment, tenantId, kind, id } = input.subject;
+    const terms = {
       id: input.quoteId ?? this.idGenerator(),
       policyId: policy.id,
       policyVersion: policy.version,
       familyId: policy.familyId,
       benefitCycleId: policy.benefitCycleId,
-      subject: { ...input.subject },
       benefit: structuredBenefit(policy),
       faceAmount: amounts.face,
       costAmount: amounts.cost,
       currency: amounts.currency,
-      expiresAt: new Date(now.getTime() + ttl),
       eligibilityRevision: policy.eligibility.revision,
-      quotedAt: new Date(now.getTime()),
+    };
+    const subject = { appId, environment, tenantId, kind, id };
+    const quote: OfferQuote = {
+      ...terms,
+      subject,
+      expiresAt,
+      quotedAt: new Date(quoteTime),
     };
     if (quote.id.trim().length === 0) {
       throw new InvalidOfferPolicyProblem("quoteId must not be blank");
     }
-    await this.store.transact(async (tx) => {
-      await tx.saveQuote(quote);
+    return this.store.transact(async (tx) => {
+      if (canCreateQuote) await tx.saveQuote(quote);
+      const stored = await tx.getQuote(quote.id);
+      if (!stored) {
+        if (!canCreateQuote) {
+          throw new InvalidOfferPolicyProblem("quote expiry must be a valid date");
+        }
+        throw new OfferQuoteNotFoundProblem(quote.id);
+      }
+      const storedTerms = readQuoteTerms(stored);
+      const storedTtl = stored.expiresAt.getTime() - stored.quotedAt.getTime();
+      if (
+        !sameOfferSubject(stored.subject, subject) ||
+        storedTtl !== ttl ||
+        stablePromotionFingerprint(storedTerms) !== stablePromotionFingerprint(terms)
+      ) {
+        throw new OfferQuoteConflictProblem();
+      }
+      return {
+        ...storedTerms,
+        subject,
+        quotedAt: stored.quotedAt,
+        expiresAt: stored.expiresAt,
+      };
     });
-    return quote;
   }
 
   /**

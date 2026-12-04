@@ -35532,6 +35532,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "OfferQuoteConflictProblem",
+              "exportKind": "named",
+              "source": "./libs/problems",
+              "declarationKind": "class"
+            },
+            {
               "name": "OfferQuoteMismatchProblem",
               "exportKind": "named",
               "source": "./libs/problems",

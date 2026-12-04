@@ -251,6 +251,121 @@ describe("OfferService", () => {
     expect(allowed.created).toBe(true);
   });
 
+  it("returns the original stored quote, including its timestamps, when quote terms replay", async () => {
+    const { service } = serviceWith();
+    await service.registerPolicy(trialPolicy());
+    const input = {
+      quoteId: "replayed-quote",
+      policy: { id: "welcome-trial", version: 1 },
+      subject,
+      quoteTtlMs: 60_000,
+      now,
+    };
+    const original = await service.quoteOffer(input);
+    const retryTime = new Date(now.getTime() + 5_000);
+    await expect(service.quoteOffer({ ...input, now: retryTime })).resolves.toEqual(original);
+    await expect(service.getQuote(original.id)).resolves.toEqual(original);
+    await expect(
+      service.reserveClaim({
+        quoteId: original.id,
+        subject,
+        logicalKey: "expired-original",
+        now: original.expiresAt,
+      }),
+    ).rejects.toThrow(OfferExpiredProblem);
+  });
+
+  it("uses canonical subject identity and omits caller metadata when returning quotes", async () => {
+    const { service, store } = serviceWith();
+    await service.registerPolicy(trialPolicy());
+    const olderSubject = { ...subject, context: "earlier caller metadata" };
+    const currentSubject = { ...subject, context: "current caller metadata" };
+    const input = {
+      quoteId: "current-quote",
+      policy: { id: "welcome-trial", version: 1 },
+      subject: olderSubject,
+      now,
+    };
+    const original = await service.quoteOffer(input);
+    const legacyQuote = {
+      ...original,
+      id: "legacy-quote",
+      subject: olderSubject,
+      storageVersion: 1,
+    };
+    await store.transact((tx) => tx.saveQuote(legacyQuote));
+    await expect(
+      service.quoteOffer({ ...input, quoteId: legacyQuote.id, subject: currentSubject }),
+    ).resolves.toEqual({ ...original, id: legacyQuote.id });
+    expect(original.subject).toEqual(subject);
+    await expect(service.getQuote(original.id)).resolves.toEqual(original);
+  });
+
+  it("rejects quote ID reuse with different subject, policy version, or lifetime", async () => {
+    const { service } = serviceWith();
+    await service.registerPolicy(trialPolicy());
+    await service.registerPolicy(
+      trialPolicy({
+        version: 2,
+        benefit: { kind: "trial-credits", creditAmount: "15", walletKey: "trial" },
+        idempotencyKey: "policy-v2",
+      }),
+    );
+    const input = {
+      quoteId: "colliding-quote",
+      policy: { id: "welcome-trial", version: 1 },
+      subject,
+      quoteTtlMs: 60_000,
+      now,
+    };
+    const original = await service.quoteOffer(input);
+    for (const changes of [
+      { subject: other },
+      { subject: { ...subject, tenantId: "tenant-b" } },
+      { policy: { ...input.policy, version: 2 } },
+      { quoteTtlMs: 120_000 },
+    ]) {
+      await expect(service.quoteOffer({ ...input, ...changes })).rejects.toMatchObject({
+        code: "promotions-core/quote-conflict",
+        message: expect.not.stringContaining(input.quoteId),
+      });
+    }
+    await expect(service.getQuote(original.id)).resolves.toEqual(original);
+    const { claim } = await service.reserveClaim({
+      quoteId: original.id,
+      subject,
+      logicalKey: "original-terms",
+      now,
+    });
+    expect(claim).toMatchObject({
+      subject,
+      policyVersion: 1,
+      faceAmount: "30",
+      costAmount: "30",
+      benefit: original.benefit,
+    });
+  });
+
+  it("compares the stored benefit and amount independently of the policy version", async () => {
+    const { service, store } = serviceWith();
+    await service.registerPolicy(trialPolicy());
+    const input = { policy: { id: "welcome-trial", version: 1 }, subject, now };
+    const original = await service.quoteOffer(input);
+    await store.transact(async (tx) => {
+      await tx.saveQuote({
+        ...original,
+        id: "different-benefit",
+        benefit: { kind: "trial-credits", creditAmount: "30", walletKey: "other-wallet" },
+      });
+      await tx.saveQuote({ ...original, id: "different-amount", faceAmount: "29" });
+    });
+    for (const quoteId of ["different-benefit", "different-amount"]) {
+      await expect(service.quoteOffer({ ...input, quoteId })).rejects.toMatchObject({
+        code: "promotions-core/quote-conflict",
+      });
+    }
+  });
+
   it("rejects forged and cross-customer quotes without trusting client amounts", async () => {
     const { service } = serviceWith();
     await service.registerPolicy(trialPolicy());
@@ -293,6 +408,46 @@ describe("OfferService", () => {
     ).rejects.toThrow(OfferExpiredProblem);
   });
 
+  it("refuses to store quotes with invalid timestamps or a lifetime outside Date's range", async () => {
+    const { service } = serviceWith();
+    const endsAt = new Date(8_640_000_000_000_000);
+    const nearEnd = new Date(endsAt.getTime() - 30_000);
+    await service.registerPolicy(trialPolicy({ endsAt }));
+    for (const quoteTime of [new Date(Number.NaN), nearEnd]) {
+      await expect(
+        service.quoteOffer({
+          quoteId: "invalid-time",
+          policy: { id: "welcome-trial", version: 1 },
+          subject,
+          now: quoteTime,
+          quoteTtlMs: 60_000,
+        }),
+      ).rejects.toThrow(InvalidOfferPolicyProblem);
+    }
+    await expect(service.getQuote("invalid-time")).resolves.toBeNull();
+  });
+
+  it("replays an existing quote when only a newly computed expiry would be out of range", async () => {
+    const { service } = serviceWith();
+    const endsAt = new Date(8_640_000_000_000_000);
+    await service.registerPolicy(trialPolicy({ endsAt }));
+    const input = {
+      quoteId: "last-valid-expiry",
+      policy: { id: "welcome-trial", version: 1 },
+      subject,
+      quoteTtlMs: 60_000,
+      now: new Date(endsAt.getTime() - 90_000),
+    };
+    const original = await service.quoteOffer(input);
+    const retryTime = new Date(endsAt.getTime() - 45_000);
+    await expect(service.quoteOffer({ ...input, now: retryTime })).resolves.toEqual(original);
+    await expect(
+      service.quoteOffer({ ...input, now: retryTime, subject: other }),
+    ).rejects.toMatchObject({
+      code: "promotions-core/quote-conflict",
+    });
+  });
+
   it("rejects reservations outside the policy window", async () => {
     const { service } = serviceWith();
     await service.registerPolicy(trialPolicy());
@@ -303,6 +458,28 @@ describe("OfferService", () => {
         now: new Date("2027-01-01T00:00:00Z"),
       }),
     ).rejects.toThrow(OfferExpiredProblem);
+  });
+
+  it("uses the original quote time if its caller changes the Date during policy lookup", async () => {
+    const { service, store } = serviceWith();
+    const policy = trialPolicy();
+    await service.registerPolicy(policy);
+    const quoteTime = new Date(policy.endsAt.getTime());
+    const getPolicy = store.getPolicy.bind(store);
+    vi.spyOn(store, "getPolicy").mockImplementation(async (...args) => {
+      const stored = await getPolicy(...args);
+      quoteTime.setTime(now.getTime());
+      return stored;
+    });
+    await expect(
+      service.quoteOffer({
+        quoteId: "mutated-time",
+        policy: { id: policy.id, version: policy.version },
+        subject,
+        now: quoteTime,
+      }),
+    ).rejects.toThrow(OfferExpiredProblem);
+    await expect(service.getQuote("mutated-time")).resolves.toBeNull();
   });
 
   it("conflicts on stacking and allows combinable groups", async () => {
