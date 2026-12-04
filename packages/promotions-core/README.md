@@ -11,6 +11,13 @@ rechecked server-side at acceptance, so a customer who lost eligibility after
 exposure is rejected. Quotes pin the benefit snapshot, amounts, currency, and
 policy version; later revisions never rewrite confirmed claims.
 
+After the policy window and eligibility checks pass, reusing a quote ID with
+identical terms returns the stored terms and the original expiry. Reusing the
+ID for a different subject, policy version, benefit, amount, or lifetime raises
+`OfferQuoteConflictProblem`. Use a new quote ID to request a fresh quote.
+Custom stores must preserve the first quote for each ID and return that quote
+on a subsequent read in the same transaction.
+
 Budgets lock per claim reservation against the policy version total, with face
 value and actual cost tracked separately. The same logical claim key replays
 the same receipt while a different payload under the same key conflicts.

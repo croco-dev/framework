@@ -70,6 +70,7 @@ export interface PromotionTx {
    */
   savePolicy(policy: RegisteredOfferPolicy): Promise<{ readonly created: boolean }>;
   getQuote(quoteId: string): Promise<OfferQuote | null>;
+  /** Insert only if the ID is unused. A subsequent getQuote in this transaction reads the winning quote. */
   saveQuote(quote: OfferQuote): Promise<void>;
   /** Serialize reads of an existing claim with its state transitions until commit or rollback. */
   getClaim(claimId: string): Promise<OfferClaim | null>;

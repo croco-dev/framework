@@ -37,6 +37,7 @@ export {
   OfferNotEligibleProblem,
   OfferPolicyConflictProblem,
   OfferPolicyNotFoundProblem,
+  OfferQuoteConflictProblem,
   OfferQuoteMismatchProblem,
   OfferQuoteNotFoundProblem,
   OfferRecoveryPagingUnsupportedProblem,

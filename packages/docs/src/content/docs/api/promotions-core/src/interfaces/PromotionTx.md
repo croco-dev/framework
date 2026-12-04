@@ -333,6 +333,8 @@ same `(id, version)` is a conflict.
 
 > **saveQuote**(`quote`): `Promise`\<`void`\>
 
+Insert only if the ID is unused. A subsequent getQuote in this transaction reads the winning quote.
+
 #### Parameters
 
 ##### quote

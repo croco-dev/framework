@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1203,
+  "problemCount": 1204,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -26953,7 +26953,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 132,
+          "line": 142,
           "column": 1,
           "kind": "problem-class"
         }
@@ -26983,7 +26983,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 174,
+          "line": 184,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27013,7 +27013,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 184,
+          "line": 194,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27043,7 +27043,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 212,
+          "line": 222,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27073,7 +27073,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 118,
+          "line": 128,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27163,7 +27163,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 108,
+          "line": 118,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27260,6 +27260,36 @@
       ]
     },
     {
+      "code": "promotions-core/quote-conflict",
+      "category": "Conflict",
+      "status": 409,
+      "title": "Conflict",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#promotions-core-quote-conflict",
+      "recovery": {
+        "cause": "The request conflicts with current state or an idempotency constraint.",
+        "userAction": "Refresh state, resolve the conflict, and retry with the updated intent.",
+        "operatorAction": "Inspect concurrent writes, idempotency keys, and uniqueness constraints.",
+        "retryability": "conditional",
+        "redactionPolicy": "safe-message",
+        "telemetry": {
+          "eventName": "croco.problem.warning",
+          "severity": "warning",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/promotions-core/src/libs/problems.ts",
+          "line": 88,
+          "column": 1,
+          "kind": "problem-class"
+        }
+      ]
+    },
+    {
       "code": "promotions-core/quote-mismatch",
       "category": "Forbidden",
       "status": 403,
@@ -27283,7 +27313,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 98,
+          "line": 108,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27313,7 +27343,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 88,
+          "line": 98,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27373,7 +27403,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 160,
+          "line": 170,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27403,7 +27433,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 146,
+          "line": 156,
           "column": 1,
           "kind": "problem-class"
         }
@@ -27433,7 +27463,7 @@
       "sources": [
         {
           "file": "packages/promotions-core/src/libs/problems.ts",
-          "line": 198,
+          "line": 208,
           "column": 1,
           "kind": "problem-class"
         }
