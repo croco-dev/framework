@@ -7,8 +7,8 @@
       "reason": "Claim recovery delegates bounded selection to a paging-capable store. Existing adapters retain their first batch and report unsupported continuation explicitly.",
       "files": {
         "packages/promotions-core/src/index.ts": "c42c528959192000b460cddce674811c4c7ddfb0ea1fe40fd753508ef0478d8b",
-        "packages/promotions-core/src/libs/InMemoryPromotionStore.ts": "115c80d34194cdeae7b7ec673f22d01528e94db465901ffac6e87f5b5f842be7",
-        "packages/promotions-core/src/libs/OfferService.ts": "a4aee4381724b40aed9d67852edafad775b7d2b0905ec22f93b35e05da160400",
+        "packages/promotions-core/src/libs/InMemoryPromotionStore.ts": "108249c6596e3fdb12fd707da2faffd618dea7f68c373c3f9cc921dc08bd297c",
+        "packages/promotions-core/src/libs/OfferService.ts": "d6d00833d0cbc974d65944d455d3458cdc95c7759055aeed86f73cc5759e457f",
         "packages/promotions-core/src/libs/PromotionStore.ts": "a01ca241a29c1f0f9c9c6e41cc23e899f78255a6150336b35521e1d0885f80e8",
         "packages/promotions-core/src/libs/problems.ts": "69ea5d3de1e8431c06dcd10488e4155656232da0933cea61f99da3791cf2925f",
         "packages/promotions-core/src/libs/types.ts": "850c9557206d5811a20158313fe2ea23f0cc6e6c73f40f44354063431830cba4"
@@ -58,7 +58,7 @@
       "classification": "durable-provider",
       "reason": "Recovery pages use the saved claim creation time and a deterministic ID order. The existing schema serves this query.",
       "files": {
-        "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts": "197c1ec1de3e03aa4bc29c8b735e7025df77680d775baa9aa93a4794fb647a9f"
+        "packages/promotions-drizzle/src/libs/PostgresPromotionStore.ts": "dd3658cd56fb0667b5d3961a0475c8213bc9563335e382ce70e8b4ade4361703"
       },
       "catalogRuntimes": ["node", "lambda"],
       "profiles": {

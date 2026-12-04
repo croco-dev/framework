@@ -249,6 +249,9 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
     if (this.state.claims.has(claim.id)) {
       throw new OfferDuplicateClaimProblem(claim.logicalKey);
     }
+    if (!(claim.createdAt instanceof Date) || !Number.isFinite(claim.createdAt.getTime())) {
+      throw new InvalidOfferPolicyProblem("claim.createdAt must be a valid date");
+    }
     this.state.claims.set(claim.id, cloneClaim(claim));
     this.state.claimsByLogicalKey.set(claim.logicalKey, { claimId: claim.id, fingerprint });
     return { created: true, claim: cloneClaim(claim) };
@@ -331,11 +334,13 @@ export class InMemoryPromotionStore implements PromotionStore, PromotionTx {
 
   async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
     const { after } = filter;
-    if (
-      after &&
-      (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime()))
-    ) {
-      throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+    if (after !== undefined) {
+      if (typeof after?.id !== "string") {
+        throw new InvalidOfferPolicyProblem("after.id must be a string");
+      }
+      if (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime())) {
+        throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+      }
     }
     return this.selectClaims(filter, filter);
   }

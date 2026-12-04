@@ -14,7 +14,11 @@ import {
   OfferStackingConflictProblem,
   OfferSubjectLimitReachedProblem,
 } from "@croco/promotions-core";
-import type { OfferFulfillmentPort, OfferSubject } from "@croco/promotions-core";
+import type {
+  ListClaimsPageFilter,
+  OfferFulfillmentPort,
+  OfferSubject,
+} from "@croco/promotions-core";
 
 const url = process.env.PROMOTIONS_TEST_DATABASE_URL;
 const dialect = new PgDialect();
@@ -118,12 +122,13 @@ describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
       await store.transact((tx) =>
         tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),
       );
+      const attemptedAt = new Date(now.getTime() + 3);
       for (const [id, createdAt] of [
         ["\uE000", boundary],
         ["oldest", now],
       ] as const) {
         await reserve(id, createdAt);
-        expect((await service.fulfillClaim({ claimId: id, now: createdAt })).state).toBe(
+        expect((await service.fulfillClaim({ claimId: id, now: attemptedAt })).state).toBe(
           "indeterminate",
         );
       }
@@ -145,9 +150,14 @@ describe.skipIf(!url)("PostgreSQL promotion budgets and claim recovery", () => {
       await expect(store.listClaimsPage({ states: [], limit: 0 })).rejects.toBeInstanceOf(
         InvalidOfferPolicyProblem,
       );
-      for (const createdAt of [new Date(Number.NaN), now.toISOString() as unknown as Date]) {
+      for (const after of [
+        { id: "later", createdAt: new Date(Number.NaN) },
+        { id: "later", createdAt: now.toISOString() },
+        { createdAt: now },
+        null,
+      ]) {
         await expect(
-          store.listClaimsPage({ after: { id: "later", createdAt } }),
+          service.recoverPendingClaims({ after: after as ListClaimsPageFilter["after"] }),
         ).rejects.toBeInstanceOf(InvalidOfferPolicyProblem);
       }
     } finally {

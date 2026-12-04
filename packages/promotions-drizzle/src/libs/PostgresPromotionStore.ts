@@ -207,11 +207,13 @@ export class PostgresPromotionStore implements PromotionStore {
 
   async listClaimsPage(filter: ListClaimsPageFilter): Promise<readonly OfferClaim[]> {
     const { after } = filter;
-    if (
-      after &&
-      (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime()))
-    ) {
-      throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+    if (after !== undefined) {
+      if (typeof after?.id !== "string") {
+        throw new InvalidOfferPolicyProblem("after.id must be a string");
+      }
+      if (!(after.createdAt instanceof Date) || !Number.isFinite(after.createdAt.getTime())) {
+        throw new InvalidOfferPolicyProblem("after.createdAt must be a valid date");
+      }
     }
     return run("list promotion claims page", () => listClaimsWith(this.database, filter, filter));
   }

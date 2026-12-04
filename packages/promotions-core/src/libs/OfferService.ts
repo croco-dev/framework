@@ -585,9 +585,9 @@ export class OfferService {
     };
     const { after } = input;
     if (this.store.listClaimsPage) {
-      return this.store.listClaimsPage(after ? { ...filter, after } : filter);
+      return this.store.listClaimsPage(after === undefined ? filter : { ...filter, after });
     }
-    if (after) throw new OfferRecoveryPagingUnsupportedProblem();
+    if (after !== undefined) throw new OfferRecoveryPagingUnsupportedProblem();
     return this.store.listClaims(filter);
   }
 

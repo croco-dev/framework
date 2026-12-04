@@ -17,6 +17,7 @@ import {
 } from "../index";
 import type {
   EligibilityVerdict,
+  ListClaimsPageFilter,
   OfferEligibilityHook,
   OfferFulfillmentPort,
   OfferSubject,
@@ -490,12 +491,13 @@ describe("OfferService", () => {
     await store.transact((tx) =>
       tx.compareAndSetClaimState("\u{10000}", ["reserved"], "fulfilling", {}, boundary),
     );
+    const attemptedAt = new Date(now.getTime() + 3);
     for (const [id, createdAt] of [
       ["\uE000", boundary],
       ["oldest", now],
     ] as const) {
       await reserve(id, createdAt);
-      expect((await service.fulfillClaim({ claimId: id, now: createdAt })).state).toBe(
+      expect((await service.fulfillClaim({ claimId: id, now: attemptedAt })).state).toBe(
         "indeterminate",
       );
     }
@@ -515,9 +517,14 @@ describe("OfferService", () => {
     await expect(store.listClaimsPage({ states: [], limit: 0 })).rejects.toBeInstanceOf(
       InvalidOfferPolicyProblem,
     );
-    for (const createdAt of [new Date(Number.NaN), now.toISOString() as unknown as Date]) {
+    for (const after of [
+      { id: "later", createdAt: new Date(Number.NaN) },
+      { id: "later", createdAt: now.toISOString() },
+      { createdAt: now },
+      null,
+    ]) {
       await expect(
-        store.listClaimsPage({ after: { id: "later", createdAt } }),
+        restarted.recoverPendingClaims({ after: after as ListClaimsPageFilter["after"] }),
       ).rejects.toBeInstanceOf(InvalidOfferPolicyProblem);
     }
   });
