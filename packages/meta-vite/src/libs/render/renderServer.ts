@@ -859,13 +859,18 @@ export class RenderServer {
     request: Request,
     context: RuntimeContext | undefined,
   ): Promise<Response> {
+    const signal = request.signal;
     const input = {
       route: route.path,
       // A Flight request names the page with a `.rsc` suffix. The component
       // sees the page URL either way, so HTML and Flight render the same tree.
-      request: new Request(toPageUrl(request.url), request),
+      request: new Request(toPageUrl(request.url), {
+        method: request.method,
+        headers: request.headers,
+        signal,
+      }),
       ...(context ? { context } : {}),
-      signal: request.signal,
+      signal,
     };
     if (flightRequest.wantsFlight) {
       return this.createRscFlightResponse(route, build.renderFlight(input));
