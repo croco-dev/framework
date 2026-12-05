@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "meta-vite",
+      "classification": "runtime-adapter",
+      "reason": "The Node RSC renderer copies the request fields it sends to the build worker so a Hono-backed request can render HTML and Flight.",
+      "files": {
+        "packages/meta-vite/src/libs/render/renderServer.ts": "1a72f935656a34b2daed0a6d7fbfb290387fd9bbea08c1feb61ba86f3894ae6e"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "A built RSC fixture serves HTML, Flight, and client assets through the Hono Node HTTP host and the production build worker.",
+          "providers": [
+            "@croco/meta-vite/createNodeComposedHandler",
+            "@croco/meta-vite/loadRscBuild"
+          ],
+          "constraints": [
+            "The RSC build still uses Node worker threads. This proof exercises the Node host locally."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/render/renderServer.ts",
+            "packages/meta-vite/src/tests/RscNodeHost.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/meta-vite/src/tests/RscNodeHost.spec.ts",
+            "testName": "Node RSC production build host serves a Vite RSC build as HTML, Flight and client assets over a real Node HTTP server",
+            "sha256": "788c7f153cbb1b822a814a755d4fb7bda6f577489a4e3867e5bfe66e497c903c"
+          }
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "The repaired built-RSC request path was exercised through the Node HTTP host. Lambda invocation and buffering were outside this fixture.",
+          "providers": ["@croco/meta-vite/createLambdaHandler"],
+          "constraints": ["Built RSC Lambda packaging and invocation remain unverified."],
+          "references": ["packages/meta-vite/src/libs/providers/lambda.ts"]
+        },
+        "cloudflare": {
+          "result": "unverified",
+          "host": "node-container",
+          "reason": "A Cloudflare Node Container can use a Node host, but this fixture exercises the local Node process.",
+          "providers": ["@croco/meta-vite/loadRscBuild"],
+          "constraints": ["The build loader uses the filesystem and Node worker threads."],
+          "references": ["packages/meta-vite/src/libs/rsc/loadRscBuild.ts"]
+        }
+      }
+    }
+  ]
+}

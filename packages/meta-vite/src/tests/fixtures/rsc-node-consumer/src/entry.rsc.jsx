@@ -32,6 +32,8 @@ function Home({ request, context }) {
       <p data-testid="request">
         path={url.pathname} tenant={String(context?.env?.tenant ?? "none")}
       </p>
+      <p data-testid="request-method">method={request.method}</p>
+      <p data-testid="request-probe">probe={request.headers.get("x-rsc-fixture")}</p>
       <p data-testid="render">render={renders}</p>
       <p data-testid="server-only">server-only-length={SERVER_ONLY_TOKEN.length}</p>
       <button type="button" data-testid="refresh">

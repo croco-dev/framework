@@ -136,11 +136,13 @@ describe("Node RSC production build host", () => {
   });
 
   it("serves a Vite RSC build as HTML, Flight and client assets over a real Node HTTP server", async () => {
-    const page = await fetch(`${primary.origin}/`);
+    const page = await fetch(`${primary.origin}/`, { headers: { "x-rsc-fixture": "document" } });
     const html = await page.text();
     expect(page.status).toBe(200);
     expect(page.headers.get("cache-control")).toBe("private, no-store");
     expect(html).toContain("tenant=<!-- -->server-tenant");
+    expect(html).toContain("method=<!-- -->GET");
+    expect(html).toContain("probe=<!-- -->document");
     expect(html).toContain("slow:resolved");
     expect(html).toContain('<meta name="croco:rsc-initial-flight" content="streamed">');
     expect(splitStreamedFlight(html).ended).toBe(true);
@@ -149,11 +151,18 @@ describe("Node RSC production build host", () => {
     expect((await fetch(`${primary.origin}${clientEntry}`)).status).toBe(200);
 
     const flight = await fetch(`${primary.origin}/.rsc`, {
-      headers: { "x-croco-rsc-client-manifest": primary.clientManifestVersion },
+      method: "POST",
+      headers: {
+        "x-croco-rsc-client-manifest": primary.clientManifestVersion,
+        "x-rsc-fixture": "flight",
+      },
     });
     expect(flight.status).toBe(200);
     expect(flight.headers.get("content-type")).toBe("text/x-component; charset=utf-8");
-    expect(await flight.text()).toContain("path=");
+    const payload = await flight.text();
+    expect(payload).toContain('"path=","/"');
+    expect(payload).toContain('"probe=","flight"');
+    expect(payload).toContain('"method=","POST"');
 
     const stale = await fetch(`${primary.origin}/.rsc`, {
       headers: { "x-croco-rsc-client-manifest": "stale" },
