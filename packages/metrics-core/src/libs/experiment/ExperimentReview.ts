@@ -601,6 +601,37 @@ function estimateOutcome(
   return outcomeKind === "mean" ? null : 0;
 }
 
+function aggregateClusterOutcomes(
+  assignments: readonly ExperimentAssignment[],
+  outcomes: ReadonlyMap<string, ExperimentOutcome>,
+  availability: ExperimentVariantAggregate["availability"],
+  outcomeKind: ExperimentOutcomeKind,
+): { n: number; estimate: number | null } {
+  const clusters = new Map<string | undefined, { sum: number; count: number }>();
+  for (const row of assignments) {
+    let cluster = clusters.get(row.clusterId);
+    if (cluster === undefined) {
+      cluster = { sum: 0, count: 0 };
+      clusters.set(row.clusterId, cluster);
+    }
+    const usable = resolveOutcome(outcomes.get(row.unitId), availability, outcomeKind);
+    if (usable.included) {
+      cluster.sum += usable.value;
+      cluster.count += 1;
+    }
+  }
+
+  let sumOfMeans = 0;
+  let observedClusters = 0;
+  for (const { sum, count } of clusters.values()) {
+    if (count > 0) {
+      sumOfMeans += sum / count;
+      observedClusters += 1;
+    }
+  }
+  return { n: clusters.size, estimate: estimateOutcome(sumOfMeans, observedClusters, outcomeKind) };
+}
+
 function sliceCellKey(
   variantId: string,
   value: string | number | boolean | null,
@@ -701,46 +732,10 @@ export function summarizeExperiment(input: ExperimentReviewInput): ExperimentRev
         }
       }
     }
-    let n: number;
-    let estimate: number | null;
-    if (isCluster) {
-      // Cluster randomization: each cluster mean counts once; members never inflate n.
-      const byCluster = new Map<string, ExperimentAssignment[]>();
-      for (const row of assigned) {
-        const clusterId = row.clusterId ?? "";
-        const members = byCluster.get(clusterId) ?? [];
-        members.push(row);
-        byCluster.set(clusterId, members);
-      }
-      const clusterMeans: number[] = [];
-      for (const members of byCluster.values()) {
-        let clusterSum = 0;
-        let clusterCount = 0;
-        for (const member of members) {
-          const usable = resolveOutcome(
-            outcomeByUnit.get(member.unitId),
-            availability,
-            plan.outcomeKind,
-          );
-          if (usable.included) {
-            clusterSum += usable.value;
-            clusterCount += 1;
-          }
-        }
-        if (clusterCount > 0) clusterMeans.push(clusterSum / clusterCount);
-      }
-      n = byCluster.size;
-      estimate = estimateOutcome(
-        clusterMeans.reduce((sum, value) => sum + value, 0),
-        clusterMeans.length,
-        plan.outcomeKind,
-      );
-      actualCounts[variant.id] = byCluster.size;
-    } else {
-      n = assigned.length;
-      estimate = estimateOutcome(numerator, denominator, plan.outcomeKind);
-      actualCounts[variant.id] = assigned.length;
-    }
+    const { n, estimate } = isCluster
+      ? aggregateClusterOutcomes(assigned, outcomeByUnit, availability, plan.outcomeKind)
+      : { n: assigned.length, estimate: estimateOutcome(numerator, denominator, plan.outcomeKind) };
+    actualCounts[variant.id] = n;
     const funnelCounts: ExperimentFunnelCounts = {
       assigned: assigned.length,
       exposed,
@@ -784,18 +779,31 @@ export function summarizeExperiment(input: ExperimentReviewInput): ExperimentRev
         byValue.set(value, members);
       }
       for (const [value, members] of byValue) {
-        let cellNumerator = 0;
-        let cellDenominator = 0;
-        for (const member of members) {
-          const usable = resolveOutcome(
-            outcomeByUnit.get(member.unitId),
+        let n: number;
+        let estimate: number | null;
+        if (isCluster) {
+          ({ n, estimate } = aggregateClusterOutcomes(
+            members,
+            outcomeByUnit,
             availability,
             plan.outcomeKind,
-          );
-          if (usable.included) {
-            cellNumerator += usable.value;
-            cellDenominator += 1;
+          ));
+        } else {
+          let cellNumerator = 0;
+          let cellDenominator = 0;
+          for (const member of members) {
+            const usable = resolveOutcome(
+              outcomeByUnit.get(member.unitId),
+              availability,
+              plan.outcomeKind,
+            );
+            if (usable.included) {
+              cellNumerator += usable.value;
+              cellDenominator += 1;
+            }
           }
+          n = members.length;
+          estimate = estimateOutcome(cellNumerator, cellDenominator, plan.outcomeKind);
         }
         const label = value === null ? MISSING_ATTRIBUTE_BUCKET : String(value);
         cells[sliceCellKey(variant.id, value, label)] = {
@@ -803,8 +811,8 @@ export function summarizeExperiment(input: ExperimentReviewInput): ExperimentRev
           attribute: sliceAttribute,
           attributeValue: label,
           assigned: members.length,
-          n: members.length,
-          estimate: estimateOutcome(cellNumerator, cellDenominator, plan.outcomeKind),
+          n,
+          estimate,
         };
       }
     }
