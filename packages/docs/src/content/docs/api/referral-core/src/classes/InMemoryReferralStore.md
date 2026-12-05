@@ -779,9 +779,9 @@ Persists a link; token hashes are unique. Replays return `{ created: false }`.
 
 > **saveProgram**(`program`): `Promise`\<\{ `created`: `boolean`; \}\>
 
-Persists a registered program. The same `(id, version)` with an identical
-document replays as `{ created: false }`; a different document under the
-same `(id, version)` is a conflict.
+Persists a registered program. The same `(id, version)` and registration
+fields replay as `{ created: false }`, preserving the original
+`registeredAt`. Changes to any other field are a conflict.
 
 #### Parameters
 

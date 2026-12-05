@@ -15,6 +15,7 @@ import {
   ReferralProgramConflictProblem,
   ReferralProgramNotFoundProblem,
   ReferralRecoveryPagingUnsupportedProblem,
+  referralProgramRegistrationFingerprint,
   stableReferralFingerprint,
   subtractReferralAmounts,
   ZERO_REFERRAL_AMOUNT,
@@ -147,8 +148,13 @@ function reviveProgram(document: unknown): ReferralProgramDefinition {
 function reviveProgramBenefit(
   benefit: ReferralProgramDefinition["referrerBenefit"],
 ): ReferralProgramDefinition["referrerBenefit"] {
-  if (benefit.kind !== "trial-credits" || benefit.expiresAt === undefined) return benefit;
-  return { ...benefit, expiresAt: asDate(benefit.expiresAt, "benefit.expiresAt") };
+  if (benefit.kind !== "trial-credits") return benefit;
+  return {
+    ...benefit,
+    walletKey: benefit.walletKey,
+    expiresAt:
+      benefit.expiresAt === undefined ? undefined : asDate(benefit.expiresAt, "benefit.expiresAt"),
+  };
 }
 
 function reviveIntent(document: unknown): ReferralBenefitIntent {
@@ -602,11 +608,12 @@ class PostgresReferralTx implements ReferralTx {
         RETURNING program_id
       `);
       if (inserted.rows.length > 0) return { created: true };
-      const existing = await this.executor.execute(sql`
-        SELECT fingerprint FROM croco_referral_programs
-        WHERE program_id = ${program.id} AND version = ${program.version}
-      `);
-      if (existing.rows[0]?.fingerprint !== fingerprint) {
+      const existing = await this.getProgram(program.id, program.version);
+      if (
+        !existing ||
+        referralProgramRegistrationFingerprint(existing) !==
+          referralProgramRegistrationFingerprint(program)
+      ) {
         throw new ReferralProgramConflictProblem(program.id, program.version);
       }
       return { created: false };

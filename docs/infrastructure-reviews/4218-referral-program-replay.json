@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "referral-core",
+      "classification": "pure-contract",
+      "reason": "Treat the server-assigned registration timestamp as metadata and replay the first saved program through the existing transaction.",
+      "files": {
+        "packages/referral-core/src/index.ts": "f4fbca33c655590f6ae3412ccfaf9102d36b604b7cabb7ac457959238e42ee72",
+        "packages/referral-core/src/libs/InMemoryReferralStore.ts": "0962188028f55d585de281b01fca5d0b08610f34d5a375d26ce67104854f81c0",
+        "packages/referral-core/src/libs/ReferralService.ts": "8e1ab8c00efa65f60cca57e07f41e2e8299aeaf1ef3c70367c81287ffb9e7204",
+        "packages/referral-core/src/libs/ReferralStore.ts": "1afa82a48255d2c42b983f948c13bd5b1e87897c8c37b05aa00b118d7d56d804"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The referral registration identity and replay result are independent of the host. The selected store owns transaction and storage behavior.",
+          "providers": ["@croco/referral-core"],
+          "constraints": [
+            "The store preserves the original registration and makes it readable inside the registration transaction."
+          ],
+          "references": [
+            "packages/referral-core/src/libs/ReferralStore.ts",
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/tests/ReferralService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The referral registration identity and replay result are independent of the host. The selected store owns transaction and storage behavior.",
+          "providers": ["@croco/referral-core"],
+          "constraints": [
+            "The store preserves the original registration and makes it readable inside the registration transaction."
+          ],
+          "references": [
+            "packages/referral-core/src/libs/ReferralStore.ts",
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/tests/ReferralService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The referral registration identity and replay result are independent of the host. The selected store owns transaction and storage behavior.",
+          "providers": ["@croco/referral-core"],
+          "constraints": [
+            "The store preserves the original registration and makes it readable inside the registration transaction."
+          ],
+          "references": [
+            "packages/referral-core/src/libs/ReferralStore.ts",
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/tests/ReferralService.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "referral-drizzle",
+      "classification": "durable-provider",
+      "reason": "Apply the shared registration comparison to the existing PostgreSQL document after an insert conflict. The row identity and stored document format are unchanged.",
+      "files": {
+        "packages/referral-drizzle/src/libs/PostgresReferralStore.ts": "1db719ea0f8a51a1f3e0b2e4fab75b524fce29dbe59af220274cce0d7c841db1"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The Node adapter uses the existing PostgreSQL transaction and application-owned pool. The Kubernetes host was not exercised.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Requires PostgreSQL and a pinned connection through commit or rollback."
+          ],
+          "references": [
+            "packages/referral-drizzle/README.md",
+            "packages/referral-drizzle/migrations/0001_referrals.up.sql",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The catalog's Lambda-compatible Node adapter uses the same PostgreSQL transaction contract.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Bound database connections and await transaction completion before invocation return. Lambda execution was not exercised."
+          ],
+          "references": [
+            "packages/referral-drizzle/README.md",
+            "packages/referral-drizzle/migrations/0001_referrals.up.sql",
+            "packages/referral-drizzle/src/tests/PostgresReferralStore.postgres.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Node PostgreSQL adapter has no Workers runtime claim.",
+          "providers": ["@croco/referral-drizzle"],
+          "constraints": [
+            "Requires the adapter's Node PostgreSQL executor and transaction support."
+          ],
+          "references": ["docs/package-catalog.json", "packages/referral-drizzle/README.md"]
+        }
+      }
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import {
   ReferralAttributionStateConflictProblem,
   ReferralDuplicateClaimProblem,
   ReferralExistingCustomerProblem,
+  ReferralProgramConflictProblem,
   ReferralQualificationRejectedProblem,
   ReferralBudgetExhaustedProblem,
   ReferralSubjectLimitReachedProblem,
@@ -168,6 +169,56 @@ async function seed(
 }
 
 describe.skipIf(!url)("PostgreSQL referral budgets and attribution recovery", () => {
+  it("replays the original program across store instances", async () => {
+    await withStores(async (_pool, firstStore, secondStore) => {
+      const originalTime = new Date("2026-02-01T00:00:00Z");
+      const registrationService = (store: ReferralStore, registeredAt: Date) =>
+        new ReferralService({
+          store,
+          tokens: {
+            generateToken: () => randomUUID(),
+            hashToken: (token) => createHash("sha256").update(token).digest("hex"),
+          },
+          fulfillment: fulfillmentOk(),
+          clock: () => registeredAt,
+        });
+      const first = registrationService(firstStore, originalTime);
+      const second = registrationService(secondStore, new Date("2026-02-02T00:00:00Z"));
+      const input = {
+        id: "referral-replay",
+        version: 1,
+        benefitCycleId: "cycle",
+        conversionWindowMs: 86400000,
+        qualifyingAction: "purchase",
+        referrerBenefit: { kind: "trial-credits" as const, creditAmount: "7" },
+        recipientBenefit: {
+          kind: "trial-credits" as const,
+          creditAmount: "3",
+          walletKey: "store-credits",
+          expiresAt: new Date("2026-04-01T00:00:00Z"),
+        },
+        startsAt: new Date("2026-01-01T00:00:00Z"),
+        endsAt: new Date("2026-12-31T00:00:00Z"),
+        perSubjectLimit: 10,
+        budgetTotal: "100",
+        budgetPerAttribution: "10",
+        actorId: "operator",
+        reason: "launch",
+        idempotencyKey: "register:referral-replay",
+      };
+
+      const registration = await first.registerProgram(input);
+      expect(registration.created).toBe(true);
+      const replay = await second.registerProgram(input);
+      expect(replay).toStrictEqual({ program: registration.program, created: false });
+      expect(replay.program.registeredAt).toEqual(originalTime);
+      await expect(second.registerProgram({ ...input, budgetTotal: "101" })).rejects.toBeInstanceOf(
+        ReferralProgramConflictProblem,
+      );
+      expect(await firstStore.getProgram(input.id, input.version)).toEqual(registration.program);
+    });
+  });
+
   it("persists operator settlement with only the uncertain side's receipt", async () => {
     await withStores(async (pool, writer, observer) => {
       const service = serviceFor(

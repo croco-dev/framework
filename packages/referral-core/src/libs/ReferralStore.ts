@@ -37,6 +37,11 @@ export function stableReferralFingerprint(value: unknown): string {
   return stableSerialize(value);
 }
 
+/** Identifies a registration independently of the server-assigned registration time. */
+export function referralProgramRegistrationFingerprint(program: ReferralProgramDefinition): string {
+  return stableReferralFingerprint({ ...program, registeredAt: undefined });
+}
+
 /**
  * Semantic fingerprint of an attribution: identical retries replay the same
  * receipt while a different payload under the same logical key is a conflict.
@@ -67,9 +72,9 @@ export interface ReferralTx {
   getProgram(programId: string, version: number): Promise<ReferralProgramDefinition | null>;
   latestProgramVersion(programId: string): Promise<number | null>;
   /**
-   * Persists a registered program. The same `(id, version)` with an identical
-   * document replays as `{ created: false }`; a different document under the
-   * same `(id, version)` is a conflict.
+   * Persists a registered program. The same `(id, version)` and registration
+   * fields replay as `{ created: false }`, preserving the original
+   * `registeredAt`. Changes to any other field are a conflict.
    */
   saveProgram(program: ReferralProgramDefinition): Promise<{ readonly created: boolean }>;
   getLink(linkId: string): Promise<ReferralLink | null>;

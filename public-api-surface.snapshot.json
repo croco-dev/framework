@@ -39022,6 +39022,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "referralProgramRegistrationFingerprint",
+              "exportKind": "named",
+              "source": "./libs/ReferralStore",
+              "declarationKind": "function"
+            },
+            {
               "name": "registerReferralProgram",
               "exportKind": "named",
               "source": "./libs/ReferralProgram",
