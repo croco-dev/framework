@@ -948,22 +948,18 @@ describe("rpc-codegen round trip", () => {
       };
       const cases = [
         {
-          createResponse: unreadableJsonResponse,
           invoke: (options: unknown) => healthModule.healthClient.requiredAbort(options),
           returnsResult: false,
         },
         {
-          createResponse: unreadableJsonResponse,
           invoke: (options: unknown) => healthModule.healthClient.requiredAbortResult(options),
           returnsResult: true,
         },
         {
-          createResponse: unreadableTextResponse,
           invoke: (options: unknown) => healthModule.healthClient.optionalAbort(options),
           returnsResult: false,
         },
         {
-          createResponse: unreadableTextResponse,
           invoke: (options: unknown) => healthModule.healthClient.optionalAbortResult(options),
           returnsResult: true,
         },
@@ -974,7 +970,7 @@ describe("rpc-codegen round trip", () => {
         const abort = createAbortError();
         vi.stubGlobal(
           "fetch",
-          vi.fn(async () => testCase.createResponse(abort)),
+          vi.fn(async () => unreadableResponse(abort)),
         );
 
         if (testCase.returnsResult) {
@@ -1034,7 +1030,7 @@ describe("rpc-codegen round trip", () => {
         const abort = createAbortError();
         vi.stubGlobal(
           "fetch",
-          vi.fn(async () => unreadableJsonResponse(abort, 500)),
+          vi.fn(async () => unreadableResponse(abort, 500)),
         );
 
         if (testCase.returnsResult) {
@@ -2819,24 +2815,15 @@ function textResponse(body: string, status: number): Response {
   });
 }
 
-function unreadableTextResponse(cause: unknown): Response {
-  const response = new Response("unreadable", { status: 200 });
-  Object.defineProperty(response, "text", {
-    configurable: true,
-    value: async () => Promise.reject(cause),
-  });
-
-  return response;
-}
-
-function unreadableJsonResponse(cause: unknown, status = 200): Response {
-  const response = new Response("unreadable", { status });
-  Object.defineProperty(response, "json", {
-    configurable: true,
-    value: async () => Promise.reject(cause),
-  });
-
-  return response;
+function unreadableResponse(cause: unknown, status = 200): Response {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(cause);
+      },
+    }),
+    { status },
+  );
 }
 
 function createAbortError(): Error {

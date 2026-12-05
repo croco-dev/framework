@@ -346,6 +346,84 @@ describe("frontend Problem client runtime", () => {
   });
 
   describe.each([
+    ["required result", (response: Response) => handleJsonResult(response)],
+    ["required Problem result", (response: Response) => readJsonProblemResult(response)],
+    [
+      "required fetch result",
+      (response: Response) =>
+        fetchProblemJson("/users/1", undefined, { fetch: async () => response }),
+    ],
+  ] as const)("%s success body", (_name, readResult) => {
+    it.each([new TypeError("Body read failed"), new SyntaxError("Stream decoder failed")])(
+      "returns an external failure with the original stream error: %s",
+      async (cause) => {
+        const response = new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(cause);
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+        const result = await readResult(response);
+
+        if (result.ok || result.kind !== "external") {
+          expect.fail("Expected an external body read failure.");
+        }
+        expect(result.response).toBe(response);
+        expect(result.error).toBeInstanceOf(ProblemResponseError);
+        expect(result.error).toMatchObject({ response, contentType: "application/json" });
+        expect((result.error as ProblemResponseError).cause).toBe(cause);
+        expect(result).not.toHaveProperty("body");
+      },
+    );
+
+    it.each([
+      ["local", () => new DOMException("The operation was aborted.", "AbortError")],
+      [
+        "cross-realm",
+        () =>
+          runInNewContext(
+            'Object.assign(new Error("The operation was aborted."), { name: "AbortError" })',
+          ) as unknown,
+      ],
+    ] as const)("preserves %s stream cancellation identity", async (_realm, createCause) => {
+      const cause = createCause();
+      const response = new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(cause);
+          },
+        }),
+      );
+
+      await expect(readResult(response)).rejects.toBe(cause);
+    });
+
+    it.each([
+      ["empty", () => new Response("")],
+      ["204", () => new Response(null, { status: 204 })],
+      ["malformed", () => new Response('{"password":"fixture-secret",')],
+    ] as const)(
+      "preserves the sanitized parse failure for a %s body",
+      async (_body, createResponse) => {
+        const response = createResponse();
+        const result = await readResult(response);
+
+        if (result.ok || result.kind !== "external") {
+          expect.fail("Expected an external JSON parse failure.");
+        }
+        expect(result.response).toBe(response);
+        expect(result.error).toBeInstanceOf(ProblemResponseError);
+        expect((result.error as ProblemResponseError).cause).toMatchObject({
+          message: "Response body is not valid JSON.",
+        });
+        expect(result).not.toHaveProperty("body");
+      },
+    );
+  });
+
+  describe.each([
     ["optional result", (response: Response) => readOptionalJsonResult(response)],
     ["optional Problem result", (response: Response) => readOptionalJsonProblemResult(response)],
     [
@@ -795,26 +873,16 @@ describe("frontend Problem client runtime", () => {
     expect(proxyError.bodyTruncated).toBe(true);
   });
 
-  it("preserves response body cancellation identity for throwing and Result helpers", async () => {
+  it("preserves response body cancellation identity for throwing helpers", async () => {
     const requiredThrowingAbort = createAbortError();
     await expect(handleJsonResponse(unreadableJsonResponse(requiredThrowingAbort))).rejects.toBe(
       requiredThrowingAbort,
-    );
-
-    const requiredResultAbort = createAbortError();
-    await expect(handleJsonResult(unreadableJsonResponse(requiredResultAbort))).rejects.toBe(
-      requiredResultAbort,
     );
 
     const optionalThrowingAbort = createAbortError();
     await expect(
       readOptionalJsonResponse(unreadableTextResponse(optionalThrowingAbort)),
     ).rejects.toBe(optionalThrowingAbort);
-
-    const optionalResultAbort = createAbortError();
-    await expect(readOptionalJsonResult(unreadableTextResponse(optionalResultAbort))).rejects.toBe(
-      optionalResultAbort,
-    );
   });
 
   it("throws a stable coded error when no fetch implementation is available", async () => {

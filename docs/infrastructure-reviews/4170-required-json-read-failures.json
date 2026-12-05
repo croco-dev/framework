@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "frontend-problems",
+      "classification": "pure-contract",
+      "reason": "Required JSON result helpers convert Fetch response-body read errors to typed external failures and preserve cancellation and malformed JSON handling.",
+      "files": {
+        "packages/frontend-problems/src/index.ts": "a9e7e582e33f8fb6e5ad3668903c7940d79fc2380fc18d69f0fd58b29b53a1d7"
+      },
+      "catalogRuntimes": ["browser", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The result mapping operates on a Fetch Response and requires no Kubernetes Node Host capability, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/frontend-problems/src/index.ts",
+            "packages/frontend-problems/src/tests/problemClient.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The result mapping operates on a Fetch Response and requires no Lambda Host capability, storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/frontend-problems/src/index.ts",
+            "packages/frontend-problems/src/tests/problemClient.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The result mapping operates on a Fetch Response and requires no Worker binding, storage, or host lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/frontend-problems/src/index.ts",
+            "packages/frontend-problems/src/tests/problemClient.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
