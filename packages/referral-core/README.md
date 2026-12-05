@@ -7,6 +7,11 @@ qualifyingAction, conversionWindowMs, referrerBenefit, recipientBenefit,
 startsAt, endsAt, perSubjectLimit, budgetTotal, budgetPerAttribution, ... })`;
 limits are mandatory and unlimited is never implied.
 
+`ReferralService.registerProgram()` returns the first saved program and its
+original `registeredAt` when the same registration is submitted again.
+To change the registration fields, use a new version. Changing those fields
+under the same program ID and version raises `ReferralProgramConflictProblem`.
+
 `ReferralService` exposes `createReferralLink`, `claimAttribution`,
 `qualifyAttribution`, `fulfillBenefits`, `reconcileBenefits`, and
 `resolveIndeterminateBenefits`. Attribution follows first-valid-wins: the

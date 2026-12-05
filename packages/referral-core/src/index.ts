@@ -28,6 +28,7 @@ export {
 } from "./libs/amounts";
 export {
   attributionFingerprint,
+  referralProgramRegistrationFingerprint,
   stableReferralFingerprint,
   assertReferralLimit,
 } from "./libs/ReferralStore";

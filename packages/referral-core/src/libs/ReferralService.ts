@@ -169,13 +169,14 @@ export class ReferralService {
   async registerProgram(
     input: RegisterReferralProgramInput,
   ): Promise<{ readonly program: ReferralProgramDefinition; readonly created: boolean }> {
-    const program = registerReferralProgram(input, this.now());
-    const { created } = await this.store.transact(async (tx) => {
-      const result = await tx.saveProgram(program);
+    const candidate = registerReferralProgram(input, this.now());
+    return this.store.transact(async (tx) => {
+      const { created } = await tx.saveProgram(candidate);
+      const program = created ? candidate : await tx.getProgram(candidate.id, candidate.version);
+      if (!program) throw new ReferralProgramNotFoundProblem(candidate.id, candidate.version);
       await tx.recordAudit(this.audit("program", program.id, "program.registered", program, input));
-      return result;
+      return { program, created };
     });
-    return { program, created };
   }
 
   /**

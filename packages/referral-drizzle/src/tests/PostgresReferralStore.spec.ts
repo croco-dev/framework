@@ -62,13 +62,14 @@ describe("PostgresReferralStore", () => {
     expect(loaded?.budgetTotal).toBe("1000");
   });
 
-  it("reports a program conflict when fingerprints diverge", async () => {
+  it("reports a program conflict when the stored terms differ", async () => {
+    const storedProgram = JSON.parse(JSON.stringify({ ...program(), budgetTotal: "1200" }));
     let calls = 0;
     const db: ReferralPgDatabase = {
       execute: async (statement) => {
         if (dialect.sqlToQuery(statement).sql.includes("SET TRANSACTION")) return { rows: [] };
         calls += 1;
-        return calls === 1 ? { rows: [] } : { rows: [{ fingerprint: "other" }] };
+        return calls === 1 ? { rows: [] } : { rows: [{ document: storedProgram }] };
       },
       transaction: async (work) =>
         work({

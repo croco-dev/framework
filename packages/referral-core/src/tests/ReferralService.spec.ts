@@ -13,6 +13,7 @@ import {
   ReferralExistingCustomerProblem,
   ReferralLinkExpiredProblem,
   ReferralLinkRevokedProblem,
+  ReferralProgramConflictProblem,
   ReferralQualificationRejectedProblem,
   ReferralRecoveryPagingUnsupportedProblem,
   ReferralSelfReferralProblem,
@@ -121,13 +122,22 @@ function serviceWith(overrides: Partial<ConstructorParameters<typeof ReferralSer
 }
 
 describe("ReferralService", () => {
-  it("registers a program and replays identical registration", async () => {
-    const { service } = serviceWith();
+  it("replays an identical program registration at a later time", async () => {
+    const originalTime = new Date("2026-02-01T00:00:00Z");
+    const clock = vi.fn(() => originalTime);
+    const { service } = serviceWith({ clock });
     const first = await service.registerProgram(programInput());
     expect(first.created).toBe(true);
     expect(first.program.familyId).toBe("referral-welcome");
-    const second = await service.registerProgram(programInput());
-    expect(second.created).toBe(false);
+
+    clock.mockReturnValue(new Date("2026-02-02T00:00:00Z"));
+    const replay = await service.registerProgram(programInput());
+    expect(replay).toEqual({ program: first.program, created: false });
+    expect(replay.program.registeredAt).toEqual(originalTime);
+
+    await expect(
+      service.registerProgram({ ...programInput(), reason: "changed launch reason" }),
+    ).rejects.toBeInstanceOf(ReferralProgramConflictProblem);
   });
 
   it.each([

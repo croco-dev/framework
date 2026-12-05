@@ -9,7 +9,7 @@ import {
   ReferralProgramConflictProblem,
   ReferralProgramNotFoundProblem,
 } from "./problems";
-import { assertReferralLimit, stableReferralFingerprint } from "./ReferralStore";
+import { assertReferralLimit, referralProgramRegistrationFingerprint } from "./ReferralStore";
 import type { ReferralStore, ReferralTx } from "./ReferralStore";
 import type {
   ListAttributionsFilter,
@@ -215,7 +215,7 @@ export class InMemoryReferralStore implements ReferralStore, ReferralTx {
 
   async saveProgram(program: ReferralProgramDefinition): Promise<{ readonly created: boolean }> {
     const key = InMemoryReferralStore.programKey(program.id, program.version);
-    const fingerprint = stableReferralFingerprint(program);
+    const fingerprint = referralProgramRegistrationFingerprint(program);
     const existing = this.state.programs.get(key);
     if (existing) {
       if (existing.fingerprint !== fingerprint) {
