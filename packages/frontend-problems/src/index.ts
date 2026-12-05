@@ -255,14 +255,6 @@ export class ProblemFetchUnavailableError extends Problem {
   }
 }
 
-function toExternalJsonFailure(
-  cause: unknown,
-  response: Response,
-  body?: string,
-): ProblemClientExternalFailure {
-  return toProblemResponseFailure(response, body, toJsonParsingCause(cause));
-}
-
 function toProblemResponseFailure(
   response: Response,
   body?: unknown,
@@ -694,11 +686,7 @@ export async function handleJsonResult<T = unknown, Problem extends ProblemDecla
     return readDeclaredProblemErrorResult(response, declaredProblems);
   }
 
-  try {
-    return { ok: true, data: (await response.json()) as T, response };
-  } catch (cause) {
-    return toExternalJsonFailure(cause, response);
-  }
+  return readSuccessfulJsonResult<T>(response, "required");
 }
 
 export async function readJsonProblemResult<
@@ -712,11 +700,7 @@ export async function readJsonProblemResult<
     return readProblemErrorResult(response, declaredProblems);
   }
 
-  try {
-    return { ok: true, data: (await response.json()) as T, response };
-  } catch (cause) {
-    return toExternalJsonFailure(cause, response);
-  }
+  return readSuccessfulJsonResult<T>(response, "required");
 }
 
 export async function readOptionalJsonResponse(response: Response): Promise<unknown | undefined> {
@@ -749,29 +733,7 @@ export async function readOptionalJsonResult<Problem extends ProblemDeclaration 
     return readDeclaredProblemErrorResult(response, declaredProblems);
   }
 
-  if (response.status === 204) {
-    return { ok: true, data: undefined, response };
-  }
-
-  let body: string;
-  try {
-    body = await response.text();
-  } catch (cause) {
-    if (isAbortError(cause)) {
-      throw cause;
-    }
-    return toProblemResponseFailure(response, undefined, cause);
-  }
-
-  if (body.length === 0) {
-    return { ok: true, data: undefined, response };
-  }
-
-  try {
-    return { ok: true, data: JSON.parse(body) as unknown, response };
-  } catch (cause) {
-    return toExternalJsonFailure(cause, response, body);
-  }
+  return readSuccessfulJsonResult(response, "optional");
 }
 
 export async function readOptionalJsonProblemResult<
@@ -784,7 +746,22 @@ export async function readOptionalJsonProblemResult<
     return readProblemErrorResult(response, declaredProblems);
   }
 
-  if (response.status === 204) {
+  return readSuccessfulJsonResult(response, "optional");
+}
+
+function readSuccessfulJsonResult<T>(
+  response: Response,
+  mode: "required",
+): Promise<ProblemClientResult<T>>;
+function readSuccessfulJsonResult(
+  response: Response,
+  mode: "optional",
+): Promise<ProblemClientResult<unknown>>;
+async function readSuccessfulJsonResult(
+  response: Response,
+  mode: "required" | "optional",
+): Promise<ProblemClientResult<unknown>> {
+  if (mode === "optional" && response.status === 204) {
     return { ok: true, data: undefined, response };
   }
 
@@ -798,14 +775,18 @@ export async function readOptionalJsonProblemResult<
     return toProblemResponseFailure(response, undefined, cause);
   }
 
-  if (body.length === 0) {
+  if (mode === "optional" && body.length === 0) {
     return { ok: true, data: undefined, response };
   }
 
   try {
     return { ok: true, data: JSON.parse(body) as unknown, response };
   } catch (cause) {
-    return toExternalJsonFailure(cause, response, body);
+    return toProblemResponseFailure(
+      response,
+      mode === "optional" ? body : undefined,
+      toJsonParsingCause(cause),
+    );
   }
 }
 
