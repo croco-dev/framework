@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "metrics-core",
+      "classification": "pure-contract",
+      "reason": "Ratio validation compares aggregate result scales and the type and currency of value aggregates. Count and exact-distinct produce integer counts independently of their input columns.",
+      "files": {
+        "packages/metrics-core/src/libs/metric/MetricExpression.ts": "3cccb06d704eefdabc103443787e1238c6e403690e34603fbf7b77069a2da326"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Ratio validation compares aggregate result descriptors in memory. It requires no capabilities, storage, or lifecycle hooks from the Kubernetes Node Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/metric/MetricExpression.ts",
+            "packages/metrics-core/src/tests/MetricExpression.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Ratio validation compares aggregate result descriptors in memory. It requires no capabilities, storage, or lifecycle hooks from the Lambda Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/metric/MetricExpression.ts",
+            "packages/metrics-core/src/tests/MetricExpression.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Ratio validation compares aggregate result descriptors in memory. It requires no capabilities, storage, or lifecycle hooks from the Workers or Node Container Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/metrics-core/src/libs/metric/MetricExpression.ts",
+            "packages/metrics-core/src/tests/MetricExpression.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

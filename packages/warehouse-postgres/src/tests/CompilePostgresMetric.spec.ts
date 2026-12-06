@@ -102,6 +102,41 @@ describe("native PostgreSQL metric compiler", () => {
       expect(compile(definition(expression)).sql).toContain(sql);
     }
   });
+  it("compiles count ratios across source column types", () => {
+    const result = compile(
+      definition(
+        ratio({
+          numerator: exactDistinct(project(fact, "amount")),
+          denominator: count(project(fact, "id")),
+          zeroDenominator: "null",
+        }),
+      ),
+    );
+
+    expect(result.sql).toContain(
+      `count(DISTINCT f.${quoteIdentifier(factColumnName(fact, "amount"))})`,
+    );
+    expect(result.sql).toContain(`count(f.${quoteIdentifier(factColumnName(fact, "id"))})`);
+    expect(result.requiredColumns).toEqual(["amount", "at", "id"]);
+  });
+
+  it("reports an invalid declaration when a ratio operand is missing its column", () => {
+    const metric = {
+      ...definition(),
+      groupByRequired: [project(fact, "currency")],
+      measure: {
+        kind: "ratio",
+        numerator: count(project(fact, "total")),
+        denominator: { kind: "exact-distinct" },
+        zeroDenominator: "null",
+      } as MetricExpression,
+    };
+
+    expect(() => compile(metric)).toThrowError(
+      expect.objectContaining({ code: "METRIC_INVALID_DECLARATION" }),
+    );
+  });
+
   it("binds filters and zones and includes currency in authorization columns", () => {
     const metric = defineMetric("money", {
       ...definition(),
