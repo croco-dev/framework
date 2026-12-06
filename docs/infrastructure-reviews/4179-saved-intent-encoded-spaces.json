@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "experience-core",
+      "classification": "pure-contract",
+      "reason": "Saved Intent URL validation accepts percent-encoded ASCII spaces without changing URL origins, resolver authorization or storage.",
+      "files": {
+        "packages/experience-core/src/libs/savedIntent.ts": "663ae93ea57019712431a97e9bf34cce3ce45232b082dc7ec20f3ab5112e3e07"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The URL string check uses no Node Host capabilities, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/experience-core/src/libs/savedIntent.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The URL string check uses no Lambda Host capabilities, storage or invocation hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/experience-core/src/libs/savedIntent.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The URL string check uses no Workers bindings, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/experience-core/src/libs/savedIntent.ts"]
+        }
+      }
+    }
+  ]
+}

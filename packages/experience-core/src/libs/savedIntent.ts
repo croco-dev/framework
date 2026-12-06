@@ -83,7 +83,14 @@ export function validateSavedIntentUrl(value: string, allowedOrigins: readonly s
   text(value);
   let decoded = value;
   for (let depth = 0; depth < 8; depth++) {
-    if (/[\s\\]/.test(decoded) || hasControl(decoded) || decoded.startsWith("//"))
+    // ASCII space is valid URL data only when percent-encoded in the original URL.
+    const whitespace = depth === 0 ? /\s/ : /[^\S ]/;
+    if (
+      whitespace.test(decoded) ||
+      decoded.includes("\\") ||
+      hasControl(decoded) ||
+      decoded.startsWith("//")
+    )
       throw new SavedIntentInvalidProblem("Unsafe resume URL");
     let next: string;
     try {

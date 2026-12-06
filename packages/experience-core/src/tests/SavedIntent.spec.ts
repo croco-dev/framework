@@ -6,6 +6,7 @@ import {
   validateSavedIntentUrl,
 } from "../libs/savedIntent";
 import type {
+  ResourceResolver,
   SavedIntent,
   SavedIntentAuthorization,
   SavedIntentStore,
@@ -67,7 +68,7 @@ function fixture(items: readonly SavedIntent[] = []) {
     purgeExpired: vi.fn(async () => {}),
   };
   const authorize = vi.fn<SavedIntentAuthorization>(async () => true);
-  const resolver = vi.fn(async () => ({
+  const resolver = vi.fn(async (_input: Parameters<ResourceResolver>[0]) => ({
     availability: "available" as const,
     label: "Report",
     safeUrl: "/reports/r",
@@ -560,6 +561,25 @@ describe("Saved Intent server service", () => {
       expect(resolver).not.toHaveBeenCalled();
     },
   );
+  it("lists both saved reports when one resume path contains an encoded space", async () => {
+    const { service, resolver } = fixture([
+      intent({ id: "a", resourceId: "Q3 summary" }),
+      intent({ id: "b", resourceId: "forecast" }),
+    ]);
+    resolver.mockImplementation(async ({ resourceId }) => ({
+      availability: "available",
+      label: resourceId,
+      safeUrl: `/reports/${encodeURIComponent(resourceId)}`,
+    }));
+
+    const result = await service.listResumeCandidates(access);
+
+    expect(result.candidates).toMatchObject([
+      { intent: { id: "a" }, availability: "available", safeUrl: "/reports/Q3%20summary" },
+      { intent: { id: "b" }, availability: "available", safeUrl: "/reports/forecast" },
+    ]);
+  });
+
   it("preserves provider failures and rejects unsafe resolver URLs", async () => {
     const { service, store, resolver } = fixture([intent()]);
     resolver.mockResolvedValue({
@@ -581,7 +601,11 @@ describe("Saved Intent URL boundary", () => {
     "/\\evil.example",
     "/%5cevil.example",
     "/%252fevil.example",
-    "/%0aevil",
+    "/reports/a b",
+    "/reports/a%09b",
+    "/reports/a%0Db",
+    "/reports/a%0Ab",
+    "/reports/a%C2%A0b",
     "javascript:alert(1)",
     "http://app.example/a",
     "https://user@app.example/a",
@@ -597,4 +621,11 @@ describe("Saved Intent URL boundary", () => {
       "https://app.example/reports/a",
     );
   });
+
+  it.each(["/reports/Q3%20summary", "https://app.example/reports/search?q=Q3%20summary"])(
+    "accepts the encoded space in %s",
+    (value) => {
+      expect(validateSavedIntentUrl(value, ["https://app.example"])).toBe(value);
+    },
+  );
 });
