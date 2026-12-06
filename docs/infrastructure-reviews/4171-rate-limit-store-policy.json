@@ -103,7 +103,7 @@
       "classification": "pure-contract",
       "reason": "The packaged Problem registry describes recovery for rate-limit policy errors and records the Upstash error as non-retryable.",
       "files": {
-        "packages/problems-core/src/generated/problem-code-registry.ts": "3c025154d8fa2b40603586a93a5a4b1935f5d94a538cfae3956cf6fa12a53e93"
+        "packages/problems-core/src/generated/problem-code-registry.ts": "9ae4a077c4f3e430807da46c33f4531559aa6d447d8eaf3a7106e64efb3b84a1"
       },
       "catalogRuntimes": [],
       "profiles": {

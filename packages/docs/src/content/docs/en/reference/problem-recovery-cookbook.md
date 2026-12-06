@@ -18630,9 +18630,9 @@ Sources:
 - Retryability: `not-retryable`
 - Redaction policy: `operator-only`
 - Lifecycle: `active`
-- Cause: The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.
-- User action: Contact the application operator to correct the rate-limit configuration before retrying.
-- Operator action: Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.
+- Cause: The Upstash store received a policy for another algorithm or a refund call with a missing or incompatible receipt.
+- User action: Contact the application operator to correct the policy or refund call before retrying.
+- Operator action: Check the storeType extension and match the policy algorithm to the store. Refund only with the refundReceipt from the original successful check. Skip the refund if the result has no receipt.
 - Telemetry: `croco.problem.error` (error) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:

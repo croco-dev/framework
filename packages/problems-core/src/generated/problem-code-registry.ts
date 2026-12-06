@@ -19385,9 +19385,9 @@ export type CrocoProblemRegistry = {
       readonly title: "Internal Server Error";
       readonly cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-upstash-invalid-policy";
       readonly recovery: {
-        readonly cause: "The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.";
-        readonly userAction: "Contact the application operator to correct the rate-limit configuration before retrying.";
-        readonly operatorAction: "Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.";
+        readonly cause: "The Upstash store received a policy for another algorithm or a refund call with a missing or incompatible receipt.";
+        readonly userAction: "Contact the application operator to correct the policy or refund call before retrying.";
+        readonly operatorAction: "Check the storeType extension and match the policy algorithm to the store. Refund only with the refundReceipt from the original successful check. Skip the refund if the result has no receipt.";
         readonly retryability: "not-retryable";
         readonly redactionPolicy: "operator-only";
         readonly telemetry: {
@@ -47012,11 +47012,11 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
       cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-upstash-invalid-policy",
       recovery: {
         cause:
-          "The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.",
+          "The Upstash store received a policy for another algorithm or a refund call with a missing or incompatible receipt.",
         userAction:
-          "Contact the application operator to correct the rate-limit configuration before retrying.",
+          "Contact the application operator to correct the policy or refund call before retrying.",
         operatorAction:
-          "Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.",
+          "Check the storeType extension and match the policy algorithm to the store. Refund only with the refundReceipt from the original successful check. Skip the refund if the result has no receipt.",
         retryability: "not-retryable",
         redactionPolicy: "operator-only",
         telemetry: {
