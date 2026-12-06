@@ -180,19 +180,18 @@ export class ReminderService {
           let reason: ReminderOccurrence["reason"];
           if (reminder.state === "canceled") reason = "canceled";
           else if (reminder.version !== current.reminderVersion) reason = "superseded";
-          else if (
-            referenceTime.getTime() - current.scheduledAt.getTime() >
-            reminder.lateDeliveryMs
-          )
+          else if (isPastDeliveryWindow(reminder, current.scheduledAt, this.now()))
             reason = "skip-missed";
           if (!reason) {
             const state = await this.options.resourceState(structuredClone(reminder));
-            if (state === "completed") reason = "resource-completed";
-            else if (state === "deleted") reason = "resource-deleted";
-            else if (state !== "active")
+            if (state !== "active" && state !== "completed" && state !== "deleted")
               throw new ReminderInvalidProblem(
                 "Resource state must be active, completed or deleted",
               );
+            if (isPastDeliveryWindow(reminder, current.scheduledAt, this.now()))
+              reason = "skip-missed";
+            else if (state === "completed") reason = "resource-completed";
+            else if (state === "deleted") reason = "resource-deleted";
           }
           if (reason) {
             transaction.saveOccurrence({
@@ -303,8 +302,7 @@ export class ReminderService {
           continue;
         let scheduledAt = reminder.nextScheduledAt;
         const expiredSnooze =
-          reminder.state === "snoozed" &&
-          now.getTime() - scheduledAt.getTime() > reminder.lateDeliveryMs;
+          reminder.state === "snoozed" && isPastDeliveryWindow(reminder, scheduledAt, now);
         if (expiredSnooze) {
           const snoozeId = reminderOccurrenceId(reminder, scheduledAt);
           if (!transaction.occurrences.some((item) => item.id === snoozeId)) {
@@ -342,7 +340,7 @@ export class ReminderService {
             transaction.saveOccurrence({ ...occurrence, state: "expired", reason: "skip-missed" });
           }
         }
-        const expired = now.getTime() - scheduledAt.getTime() > reminder.lateDeliveryMs;
+        const expired = isPastDeliveryWindow(reminder, scheduledAt, now);
         const id = reminderOccurrenceId(reminder, scheduledAt);
         if (!transaction.occurrences.some((item) => item.id === id))
           transaction.saveOccurrence({
@@ -446,6 +444,10 @@ export class ReminderService {
       return reminder;
     });
   }
+}
+
+function isPastDeliveryWindow(reminder: Reminder, scheduledAt: Date, now: Date): boolean {
+  return now.getTime() - scheduledAt.getTime() > reminder.lateDeliveryMs;
 }
 
 function inputFingerprint(input: ReminderInput): readonly unknown[] {
