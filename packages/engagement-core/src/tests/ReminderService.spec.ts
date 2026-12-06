@@ -140,6 +140,49 @@ describe("ReminderService", () => {
     },
   );
 
+  it("expires a second due reminder while the first send is running", async () => {
+    const { service, at, send } = setup();
+    await service.create(create);
+    await service.create({ ...create, id: "r2", idempotencyKey: "create-second" });
+    send.mockImplementationOnce(async () => {
+      at("2026-10-05T10:01:00.001Z");
+      return { status: "queued", executionIds: ["e1"], channelResults: [] };
+    });
+
+    at("2026-10-05T10:00:30Z");
+    await service.runDue(access);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await service.history(access)).toMatchObject([
+      { reminderId: "r1", state: "queued", executionIds: ["e1"] },
+      { reminderId: "r2", state: "expired", reason: "skip-missed", executionIds: [] },
+    ]);
+  });
+
+  it.each([
+    ["active", "2026-10-05T10:01:00.000Z", "queued", undefined, 1],
+    ["active", "2026-10-05T10:01:00.001Z", "expired", "skip-missed", 0],
+    ["completed", "2026-10-05T10:01:00.001Z", "expired", "skip-missed", 0],
+    ["deleted", "2026-10-05T10:01:00.001Z", "expired", "skip-missed", 0],
+  ] as const)(
+    "applies the late window when resource lookup returns %s at %s",
+    async (resourceState, completedAt, state, reason, sendCount) => {
+      const { service, at, send } = setup({
+        resourceState: async () => {
+          at(completedAt);
+          return resourceState;
+        },
+      });
+      await service.create(create);
+
+      at("2026-10-05T10:00:30Z");
+      await service.runDue(access);
+
+      expect(send).toHaveBeenCalledTimes(sendCount);
+      expect(await service.history(access)).toMatchObject([{ state, reason }]);
+    },
+  );
+
   it("expires an older pending occurrence even when its late window overlaps the latest", async () => {
     const { service, at, send } = setup();
     await service.create({ ...create, input: { ...input, lateDeliveryMs: 7 * 86_400_000 } });
@@ -341,22 +384,26 @@ describe("ReminderService", () => {
     expect(await service.history(access)).toMatchObject([{ state: "queued" }]);
   });
 
-  it("uses one reference time throughout a runner call", async () => {
-    let instant = new Date("2026-10-05T09:00:00Z");
-    const clock = vi.fn(() => instant);
-    const { service, send } = setup({
-      clock,
+  it("materializes only the occurrences due when the runner starts", async () => {
+    const { service, at, send } = setup({
       resourceState: async () => {
-        instant = new Date("2026-10-05T15:00:00Z");
+        at("2026-10-06T10:00:00Z");
         return "active";
       },
     });
-    await service.create(create);
-    instant = new Date("2026-10-05T10:00:00Z");
-    clock.mockClear();
-    await service.runDue(access);
-    expect(clock).toHaveBeenCalledTimes(1);
+    await service.create({ ...create, input: { ...input, lateDeliveryMs: 2 * 86_400_000 } });
+
+    at("2026-10-05T10:00:00Z");
+    expect(await service.runDue(access)).toMatchObject([
+      { scheduledAt: new Date("2026-10-05T10:00:00Z"), state: "queued" },
+    ]);
     expect(send).toHaveBeenCalledTimes(1);
+
+    expect(await service.runDue(access)).toMatchObject([
+      { scheduledAt: new Date("2026-10-05T10:00:00Z"), state: "queued" },
+      { scheduledAt: new Date("2026-10-06T10:00:00Z"), state: "queued" },
+    ]);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("preserves policy suppression and verified accepted reconciliation", async () => {

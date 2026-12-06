@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "engagement-core",
+      "classification": "pure-contract",
+      "reason": "Recheck the configured late delivery window before admitting a reminder for dispatch after asynchronous work.",
+      "files": {
+        "packages/engagement-core/src/libs/ReminderService.ts": "877ae94bab3e2195a9b182f9006355c9c5e0bfc0a5ef84b3012fe01d2dfb8429"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Expiration compares timestamps from the injected clock inside the existing store transaction. It requires no Kubernetes Node Host capabilities.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "The application supplies the clock and a store that serializes transactions per subject."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/ReminderService.ts",
+            "packages/engagement-core/src/tests/ReminderService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Expiration compares timestamps from the injected clock inside the existing store transaction. It requires no AWS Lambda Host capabilities.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "The application supplies the clock and a store that serializes transactions per subject."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/ReminderService.ts",
+            "packages/engagement-core/src/tests/ReminderService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Expiration compares timestamps from the injected clock inside the existing store transaction. It requires no Cloudflare Workers Host capabilities.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "The application supplies the clock and a store that serializes transactions per subject."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/ReminderService.ts",
+            "packages/engagement-core/src/tests/ReminderService.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
