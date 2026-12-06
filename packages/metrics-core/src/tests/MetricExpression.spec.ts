@@ -168,6 +168,123 @@ describe("MetricExpression", () => {
     ).not.toThrow();
   });
 
+  it.each([
+    ["count(eligible)", "eligible", count, "1", "0.333333333333"],
+    ["count(amount)", "amount", count, "2", "0.666666666667"],
+    ["exactDistinct(amount)", "amount", exactDistinct, "1", "0.333333333333"],
+  ] as const)(
+    "calculates a count ratio for %s",
+    (_label, key, aggregate, expectedNumerator, value) => {
+      const observed = {
+        name: "observations",
+        kind: "transaction",
+        columns: {
+          at: { type: "instant" },
+          id: { type: "id" },
+          eligible: { type: "boolean", nullable: true },
+          amount: { type: "decimal", scale: 2, nullable: true },
+        },
+      } as const;
+      const rows = [
+        { at: window.from, id: "a", eligible: false, amount: "1.00" },
+        { at: window.from, id: "b", eligible: null, amount: "1.00" },
+        { at: window.from, id: "c", eligible: null, amount: null },
+      ];
+      const numerator = aggregate(project(observed, key));
+
+      for (const denominator of [count(project(observed, "id")), count()]) {
+        const metric = defineMetric("observation_ratio", {
+          version: 1,
+          from: observed,
+          measure: ratio({ numerator, denominator, zeroDenominator: "null" }),
+          time: project(observed, "at"),
+          unit: "ratio",
+          population: "observations",
+        });
+
+        expect(evaluateMetric(metric, rows, window)).toEqual([
+          {
+            group: {},
+            value,
+            numerator: expectedNumerator,
+            denominator: "3",
+            valueScale: 12,
+            valueRounding: "half-even",
+          },
+        ]);
+      }
+    },
+  );
+
+  it("rejects ratios between monetary aggregates with different currency columns", () => {
+    const payments = {
+      ...captures,
+      columns: {
+        ...captures.columns,
+        convertedMinor: { type: "money", currency: "targetCurrency" },
+        targetCurrency: { type: "currency" },
+      },
+    } as const;
+
+    expect(() =>
+      defineMetric("incompatible_ratio", {
+        version: 1,
+        from: payments,
+        measure: ratio({
+          numerator: sum(project(payments, "amountMinor")),
+          denominator: sum(project(payments, "convertedMinor")),
+          zeroDenominator: "null",
+        }),
+        groupByRequired: [project(payments, "currency"), project(payments, "targetCurrency")],
+        time: project(payments, "capturedAt"),
+        unit: "ratio",
+        population: "captured payments",
+      }),
+    ).toThrowError("METRIC_RATIO_UNIT_MISMATCH");
+  });
+
+  it("counts monetary values across currencies in ratios without grouping", () => {
+    const amount = project(captures, "amountMinor");
+    const customer = project(captures, "customer");
+    const defaults = {
+      version: 1,
+      from: captures,
+      time: project(captures, "capturedAt"),
+      unit: "ratio",
+      population: "captured payments",
+    };
+    const metric = defineMetric("amount_observations", {
+      ...defaults,
+      measure: ratio({
+        numerator: count(customer),
+        denominator: count(amount),
+        zeroDenominator: "null",
+      }),
+    });
+
+    expect(
+      evaluateMetric(
+        metric,
+        [
+          { capturedAt: window.from, amountMinor: "2", currency: "USD", customer: "a" },
+          { capturedAt: window.from, amountMinor: "2", currency: "EUR", customer: "b" },
+        ],
+        window,
+      ),
+    ).toMatchObject([{ group: {}, value: "1", numerator: "2", denominator: "2" }]);
+
+    expect(() =>
+      defineMetric("distinct_amounts", {
+        ...defaults,
+        measure: ratio({
+          numerator: count(customer),
+          denominator: exactDistinct(amount),
+          zeroDenominator: "null",
+        }),
+      }),
+    ).toThrowError("METRIC_MIXED_CURRENCY");
+  });
+
   it("calculates a sum/count average and exact distinct from raw rows", () => {
     const averageMetric = defineMetric("latency", {
       version: 1,

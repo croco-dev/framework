@@ -279,6 +279,49 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       expect((await f.reader().readMetric(f.request(definitions[2]))).data[0]?.value).toBe("1");
     });
 
+    it("matches the reference evaluator for count ratios across source types", async () => {
+      const f = await fixture();
+
+      for (const denominator of [
+        count(project(source, "id")),
+        count(project(source, "amount")),
+        count(),
+      ]) {
+        const definition = metric(
+          ratio({
+            numerator: exactDistinct(project(source, "customer")),
+            denominator,
+            zeroDenominator: "null",
+          }),
+        );
+        const result = await f.reader().readMetric(f.request(definition));
+
+        expect(result.data).toEqual(evaluateMetric(definition, rows, window));
+        expect(result.data).toMatchObject([
+          { group: {}, value: "0.666666666667", numerator: "2", denominator: "3" },
+        ]);
+      }
+    });
+
+    it("reads monetary extrema divided by counts through the existing ratio contract", async () => {
+      const f = await fixture();
+      const amount = project(source, "amount");
+
+      for (const denominator of [count(amount), count(), count(project(source, "id"))]) {
+        const definition = metric(
+          ratio({ numerator: min(amount), denominator, zeroDenominator: "null" }),
+          { groupByRequired: [project(source, "currency")] },
+        );
+        const result = await f.reader().readMetric(f.request(definition));
+
+        expect(result.data).toEqual(evaluateMetric(definition, rows, window));
+        expect(result.data).toMatchObject([
+          { group: { currency: "EUR" }, value: "3", numerator: "3", denominator: "1" },
+          { group: { currency: "USD" }, value: "3.5", numerator: "7", denominator: "2" },
+        ]);
+      }
+    });
+
     it("pins publication, isolates tenants, rejects denied fields and result bounds", async () => {
       const f = await fixture();
       const next = await f.publish([{ ...rows[0], id: "new", amount: "25" }], f.snapshot);

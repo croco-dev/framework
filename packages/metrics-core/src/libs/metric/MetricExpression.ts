@@ -262,9 +262,13 @@ function validateAggregate(expression: AggregateExpression, fact: MetricFact): v
   }
 }
 
-function aggregateScale(expression: AggregateExpression): number {
-  if (expression.kind === "count" || expression.kind === "exact-distinct") return 0;
-  return expression.column.column.type === "decimal" ? expression.column.column.scale : 0;
+function valueAggregateColumn(expression: AggregateExpression): MetricColumn | undefined {
+  if (expression.kind === "count" || expression.kind === "exact-distinct") return undefined;
+  return expression.column.column;
+}
+
+function aggregateScale(column?: MetricColumn): number {
+  return column?.type === "decimal" ? column.scale : 0;
 }
 
 function validateExpression(expression: MetricExpression, fact: MetricFact): void {
@@ -282,24 +286,16 @@ function validateExpression(expression: MetricExpression, fact: MetricFact): voi
     }
     validateAggregate(expression.numerator, fact);
     validateAggregate(expression.denominator, fact);
-    const numerator = expression.numerator.column;
-    const denominator = expression.denominator.column;
     if (expression.kind === "ratio") {
+      const numerator = valueAggregateColumn(expression.numerator);
+      const denominator = valueAggregateColumn(expression.denominator);
       requireCondition(
-        aggregateScale(expression.numerator) === aggregateScale(expression.denominator),
+        aggregateScale(numerator) === aggregateScale(denominator) &&
+          (!numerator || !denominator || numerator.type === denominator.type),
         "METRIC_RATIO_UNIT_MISMATCH",
       );
-    }
-    if (expression.kind === "ratio" && numerator && denominator) {
-      requireCondition(
-        numerator.column.type === denominator.column.type,
-        "METRIC_RATIO_UNIT_MISMATCH",
-      );
-      if (numerator.column.type === "money" && denominator.column.type === "money") {
-        requireCondition(
-          numerator.column.currency === denominator.column.currency,
-          "METRIC_RATIO_UNIT_MISMATCH",
-        );
+      if (numerator?.type === "money" && denominator?.type === "money") {
+        requireCondition(numerator.currency === denominator.currency, "METRIC_RATIO_UNIT_MISMATCH");
       }
     }
   } else validateAggregate(expression, fact);
@@ -356,6 +352,15 @@ export function defineMetric<const C extends Readonly<Record<string, MetricColum
       "METRIC_CURRENCY_COLUMN_REQUIRED",
       currency,
     );
+    const measure = options.measure;
+    if (
+      measure.kind === "ratio" &&
+      ![measure.numerator, measure.denominator].some(
+        (operand) => operand.kind !== "count" && operand.column?.key === column.key,
+      )
+    ) {
+      continue;
+    }
     requireCondition(
       groups.some((group) => group.key === currency) || hasCurrencyFilter(options.filter, currency),
       "METRIC_MIXED_CURRENCY",
@@ -545,7 +550,7 @@ function aggregate(
       scale: 0,
     };
   }
-  const scale = aggregateScale(expression);
+  const scale = aggregateScale(expression.column.column);
   let result: bigint | undefined;
   for (const row of rows) {
     const value = numericValue(row, expression.column);
