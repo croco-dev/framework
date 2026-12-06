@@ -18684,9 +18684,9 @@ Sources:
 - Retryability: `not-retryable`
 - Redaction policy: `public`
 - Lifecycle: `active`
-- Cause: A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.
-- User action: Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.
-- Operator action: Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.
+- Cause: A rate-limit policy or client identification setting is invalid, or the policy algorithm is incompatible with the store.
+- User action: Correct the configuration reported in the validation details before retrying. Contact the application operator if they own the configuration.
+- Operator action: Check the reported field, including trustedProxyHops for client identification. If the algorithms differ, align the rate-limit policy with the store.
 - Telemetry: `croco.problem.info` (info) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:

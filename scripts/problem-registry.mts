@@ -4428,11 +4428,11 @@ const recoveryMetadataByCode = {
   }),
   "ratelimit/invalid-policy": recovery({
     cause:
-      "A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.",
+      "A rate-limit policy or client identification setting is invalid, or the policy algorithm is incompatible with the store.",
     userAction:
-      "Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.",
+      "Correct the configuration reported in the validation details before retrying. Contact the application operator if they own the configuration.",
     operatorAction:
-      "Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.",
+      "Check the reported field, including trustedProxyHops for client identification. If the algorithms differ, align the rate-limit policy with the store.",
     retryability: "not-retryable",
     redactionPolicy: "public",
     severity: "info",
