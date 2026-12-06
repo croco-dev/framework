@@ -969,7 +969,7 @@ This cookbook documents 1205 public Croco Problem codes. The deterministic JSON 
 | [`protocols-trpc/route-handler-not-callable`](#protocols-trpc-route-handler-not-callable)                                                       | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`ratelimit-core/duplicate-default-policy`](#ratelimit-core-duplicate-default-policy)                                                           | ValidationError                                                                          |                     422 | not-retryable | public        | active     |       1 |
 | [`ratelimit-core/unexpected-policy`](#ratelimit-core-unexpected-policy)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
-| [`ratelimit-upstash/invalid-policy`](#ratelimit-upstash-invalid-policy)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
+| [`ratelimit-upstash/invalid-policy`](#ratelimit-upstash-invalid-policy)                                                                         | InternalServerError                                                                      |                     500 | not-retryable | operator-only | active     |       1 |
 | [`ratelimit-upstash/missing-config`](#ratelimit-upstash-missing-config)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`ratelimit-upstash/upstream-failed`](#ratelimit-upstash-upstream-failed)                                                                       | Runtime-dependent: BadRequest, InternalServerError, TooManyRequests                      |           400, 429, 500 | conditional   | safe-message  | active     |       1 |
 | [`ratelimit/invalid-policy`](#ratelimit-invalid-policy)                                                                                         | ValidationError                                                                          |                     422 | not-retryable | public        | active     |       1 |
@@ -18627,12 +18627,12 @@ Sources:
 
 - Category: `InternalServerError`
 - HTTP status: `500` Internal Server Error
-- Retryability: `conditional`
+- Retryability: `not-retryable`
 - Redaction policy: `operator-only`
 - Lifecycle: `active`
-- Cause: Croco or an upstream dependency failed after accepting the request.
-- User action: Retry later only when the operation is idempotent or the caller owns retry safety.
-- Operator action: Use traces, logs, and upstream diagnostics to isolate the failing boundary.
+- Cause: The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.
+- User action: Contact the application operator to correct the rate-limit configuration before retrying.
+- Operator action: Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.
 - Telemetry: `croco.problem.error` (error) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:
@@ -18684,9 +18684,9 @@ Sources:
 - Retryability: `not-retryable`
 - Redaction policy: `public`
 - Lifecycle: `active`
-- Cause: The request or generated contract failed schema or semantic validation.
-- User action: Fix the invalid fields and retry with schema-conformant input.
-- Operator action: Inspect schema diagnostics, generated contracts, and validation metadata.
+- Cause: A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.
+- User action: Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.
+- Operator action: Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.
 - Telemetry: `croco.problem.info` (info) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:

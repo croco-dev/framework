@@ -28646,10 +28646,10 @@
       "title": "Internal Server Error",
       "cookbookPath": "/reference/problem-recovery-cookbook/#ratelimit-upstash-invalid-policy",
       "recovery": {
-        "cause": "Croco or an upstream dependency failed after accepting the request.",
-        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
-        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
-        "retryability": "conditional",
+        "cause": "The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.",
+        "userAction": "Contact the application operator to correct the rate-limit configuration before retrying.",
+        "operatorAction": "Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.",
+        "retryability": "not-retryable",
         "redactionPolicy": "operator-only",
         "telemetry": {
           "eventName": "croco.problem.error",
@@ -28741,9 +28741,9 @@
       "title": "Validation Error",
       "cookbookPath": "/reference/problem-recovery-cookbook/#ratelimit-invalid-policy",
       "recovery": {
-        "cause": "The request or generated contract failed schema or semantic validation.",
-        "userAction": "Fix the invalid fields and retry with schema-conformant input.",
-        "operatorAction": "Inspect schema diagnostics, generated contracts, and validation metadata.",
+        "cause": "A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.",
+        "userAction": "Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.",
+        "operatorAction": "Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.",
         "retryability": "not-retryable",
         "redactionPolicy": "public",
         "telemetry": {

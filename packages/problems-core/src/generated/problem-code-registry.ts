@@ -19385,10 +19385,10 @@ export type CrocoProblemRegistry = {
       readonly title: "Internal Server Error";
       readonly cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-upstash-invalid-policy";
       readonly recovery: {
-        readonly cause: "Croco or an upstream dependency failed after accepting the request.";
-        readonly userAction: "Retry later only when the operation is idempotent or the caller owns retry safety.";
-        readonly operatorAction: "Use traces, logs, and upstream diagnostics to isolate the failing boundary.";
-        readonly retryability: "conditional";
+        readonly cause: "The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.";
+        readonly userAction: "Contact the application operator to correct the rate-limit configuration before retrying.";
+        readonly operatorAction: "Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.";
+        readonly retryability: "not-retryable";
         readonly redactionPolicy: "operator-only";
         readonly telemetry: {
           readonly eventName: "croco.problem.error";
@@ -19454,9 +19454,9 @@ export type CrocoProblemRegistry = {
       readonly title: "Validation Error";
       readonly cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-invalid-policy";
       readonly recovery: {
-        readonly cause: "The request or generated contract failed schema or semantic validation.";
-        readonly userAction: "Fix the invalid fields and retry with schema-conformant input.";
-        readonly operatorAction: "Inspect schema diagnostics, generated contracts, and validation metadata.";
+        readonly cause: "A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.";
+        readonly userAction: "Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.";
+        readonly operatorAction: "Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.";
         readonly retryability: "not-retryable";
         readonly redactionPolicy: "public";
         readonly telemetry: {
@@ -47011,12 +47011,13 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
       title: "Internal Server Error",
       cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-upstash-invalid-policy",
       recovery: {
-        cause: "Croco or an upstream dependency failed after accepting the request.",
+        cause:
+          "The Upstash rate-limit store received an incompatible policy algorithm or refund receipt.",
         userAction:
-          "Retry later only when the operation is idempotent or the caller owns retry safety.",
+          "Contact the application operator to correct the rate-limit configuration before retrying.",
         operatorAction:
-          "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
-        retryability: "conditional",
+          "Check the storeType extension. Align the configured policy algorithm with the Upstash store and use refund receipts from the matching store.",
+        retryability: "not-retryable",
         redactionPolicy: "operator-only",
         telemetry: {
           eventName: "croco.problem.error",
@@ -47088,9 +47089,12 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
       title: "Validation Error",
       cookbookPath: "/reference/problem-recovery-cookbook/#ratelimit-invalid-policy",
       recovery: {
-        cause: "The request or generated contract failed schema or semantic validation.",
-        userAction: "Fix the invalid fields and retry with schema-conformant input.",
-        operatorAction: "Inspect schema diagnostics, generated contracts, and validation metadata.",
+        cause:
+          "A rate-limit policy has an invalid field or its algorithm is incompatible with the configured store.",
+        userAction:
+          "Correct the rate-limit policy before retrying. Contact the application operator if they own the policy.",
+        operatorAction:
+          "Inspect the policy validation details. Check the reported field and ensure the policy algorithm matches the store.",
         retryability: "not-retryable",
         redactionPolicy: "public",
         telemetry: {

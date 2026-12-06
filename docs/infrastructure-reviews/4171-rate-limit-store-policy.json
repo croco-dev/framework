@@ -97,6 +97,38 @@
           ]
         }
       }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The packaged Problem registry describes recovery for rate-limit policy errors and records the Upstash error as non-retryable.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "ff36a8349859238992a56d6bc7e3fa7ab9fab974ca07341673bd05892e8510da"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Problem recovery metadata uses no Kubernetes Node Host capability, storage, or lifecycle hook.",
+          "providers": [],
+          "constraints": ["Recovery metadata only."],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Problem recovery metadata uses no AWS Lambda Host capability, storage, or lifecycle hook.",
+          "providers": [],
+          "constraints": ["Recovery metadata only."],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Problem recovery metadata uses no Cloudflare Workers Host capability, storage, or lifecycle hook.",
+          "providers": [],
+          "constraints": ["Recovery metadata only."],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        }
+      }
     }
   ]
 }
