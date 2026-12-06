@@ -464,6 +464,7 @@ describe("compileDiGraph", () => {
     });
     const options = { baseDir: TEMP_DIR };
     const direct = compileDiGraph(options);
+    expect(direct.watchFiles).toContain(path.join(TEMP_DIR, "tsconfig.json"));
     const config = JSON.parse(fs.readFileSync(path.join(TEMP_DIR, "tsconfig.json"), "utf8")) as {
       compilerOptions: Record<string, unknown>;
     };
@@ -489,6 +490,7 @@ describe("compileDiGraph", () => {
       const result = compileDiGraph({ ...options, tsconfig });
       expect(result.manifest).toEqual(direct.manifest);
       expect(result.code).toBe(direct.code);
+      expect(result.watchFiles).toContain(path.join(TEMP_DIR, tsconfig));
     }
   });
 

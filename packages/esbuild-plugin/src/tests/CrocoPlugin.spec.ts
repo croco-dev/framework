@@ -1037,6 +1037,87 @@ describe("crocoPlugin", () => {
     }
   }, 60_000);
 
+  it("rebuilds for DI-only config changes and recovers when a newly inherited config is created", async () => {
+    const { entry } = createProject();
+    const configDir = path.join(tempDir, "config");
+    const config = path.join(configDir, "di.json");
+    const inherited = path.join(configDir, "base.json");
+    const manifest = path.join(tempDir, ".croco", "di.manifest.json");
+    fs.mkdirSync(configDir);
+    fs.writeFileSync(config, JSON.stringify({ extends: "./base.json" }));
+    fs.writeFileSync(inherited, JSON.stringify({ extends: "../tsconfig.json" }));
+
+    const builds: string[][] = [];
+    const context = await esbuild.context({
+      absWorkingDir: tempDir,
+      entryPoints: [entry],
+      platform: "node",
+      bundle: true,
+      write: false,
+      logLevel: "silent",
+      external: ["@croco/framework-context", "@croco/framework-module", "reflect-metadata"],
+      tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
+      plugins: [
+        crocoPlugin({ di: { tsconfig: "config/di.json" } }),
+        {
+          name: "watch-observer",
+          setup(build) {
+            build.onEnd((result) => {
+              builds.push(result.errors.map(({ text }) => text));
+            });
+          },
+        },
+      ],
+    });
+    const readHash = (): string =>
+      (JSON.parse(fs.readFileSync(manifest, "utf8")) as { inputHash: string }).inputHash;
+    async function waitForBuild(after: number): Promise<string[] | undefined> {
+      await vi.waitFor(() => expect(builds.length).toBeGreaterThan(after), { timeout: 10_000 });
+      return builds[after];
+    }
+
+    try {
+      await context.watch();
+      expect(await waitForBuild(0)).toEqual([]);
+      const initialHash = readHash();
+
+      const beforeRootChange = builds.length;
+      fs.writeFileSync(
+        config,
+        JSON.stringify({ extends: "./base.json", compilerOptions: { strict: true } }),
+      );
+      expect(await waitForBuild(beforeRootChange)).toEqual([]);
+      const strictHash = readHash();
+      expect(strictHash).not.toBe(initialHash);
+
+      const beforeInheritedChange = builds.length;
+      fs.writeFileSync(
+        inherited,
+        JSON.stringify({ extends: "../tsconfig.json", compilerOptions: { target: "ES2020" } }),
+      );
+      expect(await waitForBuild(beforeInheritedChange)).toEqual([]);
+      const inheritedHash = readHash();
+      expect(inheritedHash).not.toBe(strictHash);
+
+      const beforeFailure = builds.length;
+      fs.writeFileSync(inherited, JSON.stringify({ extends: "./new-base" }));
+      expect(await waitForBuild(beforeFailure)).toEqual([
+        expect.stringMatching(/CROCO_DI_COMPILE_001: TS6053: File '\.\/new-base' not found/u),
+      ]);
+      expect(readHash()).toBe(inheritedHash);
+
+      const beforeRecovery = builds.length;
+      fs.writeFileSync(
+        path.join(configDir, "new-base.json"),
+        JSON.stringify({ extends: "../tsconfig.json", compilerOptions: { target: "ES2021" } }),
+      );
+      expect(await waitForBuild(beforeRecovery)).toEqual([]);
+      expect(readHash()).not.toBe(inheritedHash);
+    } finally {
+      await context.dispose();
+    }
+  }, 60_000);
+
   it("watches a selected descriptor through initial and subsequent compiler failures", async () => {
     const { entry } = createProject();
     const libraryDir = path.join(tempDir, "library");

@@ -215,9 +215,10 @@ export function collectDiGraphWatchInputs(
     ]),
     ...(options.bindings ?? []).flatMap((binding) => [binding.token, binding.useExisting]),
   ];
+  const configFiles = new Set<string>();
   let compilerOptions: ts.CompilerOptions;
   try {
-    compilerOptions = readCompilerOptions(baseDir, options.tsconfig);
+    compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configFiles);
   } catch {
     compilerOptions = { moduleResolution: ts.ModuleResolutionKind.NodeNext };
   }
@@ -234,7 +235,7 @@ export function collectDiGraphWatchInputs(
     ...findCandidateFiles(baseDir, scanDirs, excludes),
     ...descriptorFiles,
     ...referenceFiles,
-    ...(options.tsconfig ? [path.resolve(baseDir, options.tsconfig)] : []),
+    ...configFiles,
   ];
   return {
     watchFiles: [...new Set(watchFiles)].sort(),
@@ -249,7 +250,8 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
   const scanDirs = [...(options.scanDirs ?? DEFAULT_SCAN_DIRS)];
   const excludes = [...(options.exclude ?? DEFAULT_DI_SCAN_EXCLUDES)];
   const files = findCandidateFiles(baseDir, scanDirs, excludes);
-  const compilerOptions = readCompilerOptions(baseDir, options.tsconfig);
+  const configFiles = new Set<string>();
+  const compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configFiles);
   const moduleReferences = (options.moduleProviders ?? []).flatMap((provider) => [
     provider.token,
     ...(provider.dependencies ?? []).map((dependency) => dependency.token),
@@ -539,6 +541,7 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
       ...new Set([
         ...files,
         ...referenceFiles,
+        ...configFiles,
         ...linkedPackages.map(({ descriptorFile }) => descriptorFile),
       ]),
     ].sort(),
@@ -1828,10 +1831,26 @@ function findCandidateFiles(
   return [...new Set(files)].sort();
 }
 
-function readCompilerOptions(baseDir: string, explicitConfig?: string): ts.CompilerOptions {
+function readCompilerOptions(
+  baseDir: string,
+  explicitConfig: string | undefined,
+  configFiles: Set<string>,
+): ts.CompilerOptions {
+  const configHost = {
+    ...ts.sys,
+    fileExists(file: string): boolean {
+      // TypeScript can reject an extensionless extends path without reading any file.
+      configFiles.add(path.resolve(baseDir, file));
+      return ts.sys.fileExists(file);
+    },
+    readFile(file: string): string | undefined {
+      configFiles.add(path.resolve(baseDir, file));
+      return ts.sys.readFile(file);
+    },
+  };
   const configPath = explicitConfig
     ? path.resolve(baseDir, explicitConfig)
-    : ts.findConfigFile(baseDir, ts.sys.fileExists, "tsconfig.json");
+    : ts.findConfigFile(baseDir, configHost.fileExists, "tsconfig.json");
   if (!configPath) {
     return {
       target: ts.ScriptTarget.ES2022,
@@ -1848,7 +1867,7 @@ function readCompilerOptions(baseDir: string, explicitConfig?: string): ts.Compi
   };
   let configText = "";
   const config = ts.readConfigFile(configPath, (file) => {
-    const text = ts.sys.readFile(file);
+    const text = configHost.readFile(file);
     if (text !== undefined) configText = text;
     return text;
   });
@@ -1857,13 +1876,13 @@ function readCompilerOptions(baseDir: string, explicitConfig?: string): ts.Compi
   const configDir = path.dirname(configPath);
   const sourceConfig = ts.parseJsonSourceFileConfigFileContent(
     ts.parseJsonText(configPath, configText),
-    ts.sys,
+    configHost,
     configDir,
   );
   checkConfigDiagnostics(sourceConfig.errors);
 
   // Keep the existing option precedence and serialization for generated graphs.
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, configDir);
+  const parsed = ts.parseJsonConfigFileContent(config.config, configHost, configDir);
   checkConfigDiagnostics(parsed.errors);
   return parsed.options;
 

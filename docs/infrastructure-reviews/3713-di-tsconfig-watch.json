@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "esbuild-plugin",
+      "classification": "pure-contract",
+      "reason": "Register the selected TypeScript configuration and its resolution dependencies as DI watch inputs. Graph generation keeps the existing compiler options and manifest hash semantics.",
+      "files": {
+        "packages/esbuild-plugin/src/libs/DiCompiler.ts": "243582f45a08c2bc8c7987557719bd7b421fc7071a8d2ffc490a9e77b9200e5d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "DI configuration is watched by esbuild during local development. The watcher has no capability, storage, or lifecycle requirements for the deployed Node host.",
+          "providers": [],
+          "constraints": ["Configuration resolution uses the build filesystem."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/libs/plugin.ts",
+            "packages/esbuild-plugin/src/tests/CrocoPlugin.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "DI configuration is watched by esbuild during local development. The watcher has no capability, storage, or lifecycle requirements for the Lambda invocation host.",
+          "providers": [],
+          "constraints": ["Configuration resolution uses the build filesystem."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/libs/plugin.ts",
+            "packages/esbuild-plugin/src/tests/CrocoPlugin.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "DI configuration is watched by esbuild during local development. The watcher has no capability, storage, or lifecycle requirements for the Workers or Node Container host.",
+          "providers": [],
+          "constraints": ["Configuration resolution uses the build filesystem."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/libs/plugin.ts",
+            "packages/esbuild-plugin/src/tests/CrocoPlugin.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
