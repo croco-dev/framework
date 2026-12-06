@@ -136,6 +136,8 @@ hash and reference evidence alongside the result.
 Use `InMemoryPolicyReleaseStore` for local execution and tests. Durable providers
 implement the exported `PolicyReleaseStore` contract, including schedule delivery
 leases and command receipts. The existing `FeatureManager` flag API remains available.
+When a new draft, pause, or rollback replaces a scheduled revision, the built-in
+stores cancel its outstanding delivery together with the revision change.
 
 When registering multiple schema versions, the most recently registered version is the
 current version for new drafts. Historical resolution uses each immutable revision’s
