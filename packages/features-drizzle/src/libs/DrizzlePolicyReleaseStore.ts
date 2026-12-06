@@ -42,6 +42,18 @@ export type DrizzlePolicyReleaseStoreOptions = Readonly<{
 }>;
 
 const json = (value: unknown): SQL => sql`${JSON.stringify(value ?? null)}::jsonb`;
+const scheduleHasSupersedingRevision = sql`
+  exists (
+    select 1 from croco_feature_policy_revisions as scheduled
+    join croco_feature_policy_revisions as successor
+      on successor.policy_id=scheduled.policy_id and successor.scope_key=scheduled.scope_key
+      and successor.revision=scheduled.revision+1
+    where scheduled.policy_id=schedule.policy_id and scheduled.scope_key=schedule.scope_key
+      and scheduled.revision=schedule.revision and scheduled.state='scheduled'
+      and (successor.state in ('draft','reviewed','paused')
+        or (successor.state='published' and successor.rollback_of is not null))
+  )
+`;
 const asRows = (result: unknown): readonly QueryRow[] => {
   if (typeof result !== "object" || result === null || !("rows" in result))
     throw new FeaturePolicyPersistenceProblem("unavailable", "Database result has no rows");
@@ -448,15 +460,13 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
         );
       }
       if (revision.revision === expectedRevision + 1) {
-        if (revision.state === "reviewed") {
-          await this.execute(
+        if (revision.state === "draft" || revision.state === "reviewed") {
+          await this.cancelRevisionSchedules(
             transaction,
-            sql`
-            update croco_feature_policy_schedules set state='cancelled', lease_until=null, claimed_by=null,
-              last_error='Policy schedule cancelled', updated_at=${this.now()}
-            where policy_id=${revision.policyId} and scope_key=${policyScopeKey(revision.scope)}
-              and revision=${expectedRevision} and state not in ('completed','cancelled')
-          `,
+            revision.policyId,
+            policyScopeKey(revision.scope),
+            expectedRevision,
+            revision.state === "draft",
           );
         }
         await this.execute(transaction, this.revisionInsertValues(revision));
@@ -567,6 +577,14 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
       `,
       );
       if (receipt.status === "published") {
+        if (revision.rollbackOf !== undefined) {
+          await this.cancelRevisionSchedules(
+            transaction,
+            command.policyId,
+            scopeKey,
+            command.expectedRevision,
+          );
+        }
         await this.setActiveInTransaction(transaction, command.policyId, command.scope, revision);
       }
       if (receipt.status === "scheduled") {
@@ -657,6 +675,12 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
           "Pause revision does not match its command",
         );
       }
+      await this.cancelRevisionSchedules(
+        transaction,
+        command.policyId,
+        scopeKey,
+        command.expectedRevision,
+      );
       await this.execute(transaction, this.revisionInsertValues(revision));
       if (retainedDraft) await this.execute(transaction, this.revisionInsertValues(retainedDraft));
       await this.setActiveInTransaction(
@@ -695,6 +719,30 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
       });
       return receipt;
     });
+  }
+
+  private async cancelRevisionSchedules(
+    transaction: FeaturePolicyPgExecutor,
+    policyId: string,
+    scopeKey: string,
+    revision: number,
+    requireScheduledRevision = true,
+  ): Promise<void> {
+    await this.execute(
+      transaction,
+      sql`
+        update croco_feature_policy_schedules as schedule set
+          state='cancelled', lease_until=null, claimed_by=null,
+          last_error='Policy schedule cancelled', updated_at=${this.now()}
+        where schedule.policy_id=${policyId} and schedule.scope_key=${scopeKey}
+          and schedule.revision=${revision} and schedule.state not in ('completed','cancelled')
+          and (not ${requireScheduledRevision} or exists (
+            select 1 from croco_feature_policy_revisions as previous
+            where previous.policy_id=schedule.policy_id and previous.scope_key=schedule.scope_key
+              and previous.revision=schedule.revision and previous.state='scheduled'
+          ))
+      `,
+    );
   }
 
   private async appendAuditInTransaction(
@@ -898,9 +946,10 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
     const rows = await this.execute(
       this.database,
       sql`
-        select * from croco_feature_policy_schedules
+        select * from croco_feature_policy_schedules as schedule
         where effective_at <= ${now}
           and (state in ('pending','failed') or (state='claimed' and lease_until <= ${now}))
+          and not ${scheduleHasSupersedingRevision}
         order by effective_at asc, id asc
         limit ${limit}
       `,
@@ -920,8 +969,8 @@ export class DrizzlePolicyReleaseStore<TValue = unknown> implements PolicySchedu
       const rows = await this.execute(
         transaction,
         sql`
-          select * from croco_feature_policy_schedules
-          where id=${scheduleId}
+          select * from croco_feature_policy_schedules as schedule
+          where id=${scheduleId} and not ${scheduleHasSupersedingRevision}
           limit 1 for update
         `,
       );

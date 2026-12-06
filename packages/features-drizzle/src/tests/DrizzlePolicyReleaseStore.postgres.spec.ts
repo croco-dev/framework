@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { PolicyReleaseService } from "@croco/features-core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   DrizzlePolicyReleaseStore,
   createFeaturesSchema,
@@ -244,8 +244,10 @@ describe.skipIf(connectionString.length === 0)("DrizzlePolicyReleaseStore Postgr
     const restoredService = createService(restoredStore);
     const rows = await restoredStore.listDueSchedules(now);
     expect(rows).toHaveLength(1);
-    expect(rows[0].revision).toBe(scheduled.revision);
-    const command = rows[0].metadata?.command as Parameters<typeof restoredService.publish>[0];
+    const [delivery] = rows;
+    assert(delivery);
+    expect(delivery.revision).toBe(scheduled.revision);
+    const command = delivery.metadata?.command as Parameters<typeof restoredService.publish>[0];
     const published = await restoredService.publish(command);
     expect(await restoredService.publish(command)).toEqual(published);
     expect(await restoredService.resolve({ policyId: target.policyId, scope })).toMatchObject({
@@ -281,6 +283,18 @@ describe.skipIf(connectionString.length === 0)("DrizzlePolicyReleaseStore Postgr
     expect(
       await restoredStore.getRevision(scope, target.policyId, nextDraft.revision),
     ).toMatchObject({ state: "draft", value: "Unpublished draft" });
+    expect((await restoredStore.listDueSchedules(now)).map((entry) => entry.id)).toContain(
+      delivery.id,
+    );
+    expect(
+      await restoredStore.claimSchedule(delivery.id, "recovering-worker", now, 1000),
+    ).toMatchObject({
+      state: "claimed",
+    });
+    expect(await restoredService.publish(command)).toEqual(published);
+    expect(await restoredStore.completeSchedule(delivery.id, now)).toMatchObject({
+      state: "completed",
+    });
 
     const secondTarget = { ...target, scope: { ...scope, tenantId: "cancelled" } };
     const secondDraft = await restoredService.createDraft({ ...secondTarget, value: "Cancelled" });
@@ -409,6 +423,119 @@ describe.skipIf(connectionString.length === 0)("DrizzlePolicyReleaseStore Postgr
     });
   });
 
+  it.each(["createDraft", "pause", "rollback"] as const)(
+    "cancels delivery when %s supersedes a scheduled revision",
+    async (action) => {
+      let now = new Date("2026-09-29T11:00:00.000Z");
+      const dueAt = new Date("2026-09-29T12:00:00.000Z");
+      const service = new PolicyReleaseService({ store: storeA, clock: { now: () => now } });
+      const policyId = "banner-copy";
+      service.registerPolicy({
+        id: policyId,
+        schemaVersion: "1",
+        codeRegistrationId: "banner-copy-v1",
+        schema: { version: "1", validate: (value) => typeof value === "string" },
+        fieldDescriptors: [],
+        evaluate: (value) => value,
+      });
+      const target = { policyId, scope, actor: { id: "operator" }, reason: "Launch" };
+      const otherScope = { ...scope, tenantId: "tenant-2" };
+      const prepare = async (scope: typeof target.scope | typeof otherScope) => {
+        const command = { ...target, scope };
+        const draft = await service.createDraft({ ...command, value: "Active" });
+        const reviewed = await service.review({ ...command, expectedRevision: draft.revision });
+        const published = await service.publish({
+          ...command,
+          expectedRevision: reviewed.revision,
+          reviewHash: reviewed.hash,
+          idempotencyKey: "publish",
+        });
+        const next = await service.createDraft({ ...command, value: "Later" });
+        const nextReview = await service.review({ ...command, expectedRevision: next.revision });
+        const scheduled = await service.schedule({
+          ...command,
+          expectedRevision: nextReview.revision,
+          reviewHash: nextReview.hash,
+          effectiveAt: dueAt.toISOString(),
+          idempotencyKey: "schedule",
+        });
+        return { published, scheduled };
+      };
+      const { published, scheduled } = await prepare(scope);
+      await prepare(otherScope);
+      const due = await storeB.listDueSchedules(dueAt);
+      const delivery = due.find((entry) => entry.scope.tenantId === scope.tenantId);
+      const otherDelivery = due.find((entry) => entry.scope.tenantId === otherScope.tenantId);
+      assert(delivery);
+      assert(otherDelivery);
+      expect(otherDelivery.revision).toBe(delivery.revision);
+      const command = { ...target, expectedRevision: scheduled.revision, idempotencyKey: action };
+      if (action === "createDraft") {
+        await expect(
+          service.createDraft({ ...target, value: "Replacement" }),
+        ).resolves.toMatchObject({
+          state: "draft",
+        });
+      } else if (action === "pause") {
+        now = dueAt;
+        await poolA.query(
+          "alter table croco_feature_policy_audit add constraint reject_pause check (action <> 'pause')",
+        );
+        try {
+          await expect(service.pause(command)).rejects.toMatchObject({
+            cause: { constraint: "reject_pause" },
+          });
+          expect(await storeB.get(scope, policyId)).toMatchObject({
+            revision: scheduled.revision,
+            state: "scheduled",
+          });
+          expect(await storeB.getSchedule(delivery.id)).toMatchObject({ state: "pending" });
+        } finally {
+          await poolA.query("alter table croco_feature_policy_audit drop constraint reject_pause");
+        }
+        expect(await storeB.claimSchedule(delivery.id, "worker", now, 1000)).toMatchObject({
+          state: "claimed",
+        });
+        await expect(service.pause(command)).resolves.toMatchObject({ state: "paused" });
+      } else {
+        now = dueAt;
+        await storeB.claimSchedule(delivery.id, "worker", now, 1000);
+        expect(await storeB.failSchedule(delivery.id, now, "Retry delivery")).toMatchObject({
+          state: "failed",
+        });
+        await expect(
+          service.rollback({ ...command, toVersion: published.version }),
+        ).resolves.toMatchObject({
+          rollbackOf: published.version,
+        });
+      }
+      expect(await storeB.getSchedule(delivery.id)).toMatchObject({ state: "cancelled" });
+      if (action === "pause") {
+        expect(await storeB.failSchedule(delivery.id, dueAt, "Late publisher")).toMatchObject({
+          state: "cancelled",
+        });
+      }
+      expect((await storeB.listDueSchedules(dueAt)).map((entry) => entry.id)).toEqual([
+        otherDelivery.id,
+      ]);
+      expect(await storeB.claimSchedule(delivery.id, "another-worker", dueAt, 1000)).toBeNull();
+
+      // Model a delivery left retryable by a superseding write on an older store.
+      await poolA.query(
+        "update croco_feature_policy_schedules set state=$2, last_error=$3 where id=$1",
+        [
+          delivery.id,
+          action === "rollback" ? "failed" : "pending",
+          action === "rollback" ? "Revision conflict" : null,
+        ],
+      );
+      expect((await storeB.listDueSchedules(dueAt)).map((entry) => entry.id)).toEqual([
+        otherDelivery.id,
+      ]);
+      expect(await storeB.claimSchedule(delivery.id, "another-worker", dueAt, 1000)).toBeNull();
+    },
+  );
+
   it("allows one due schedule claim and recovers it after the lease expires", async () => {
     const reviewed = revision(1, "reviewed");
     await storeA.create(reviewed);
@@ -434,5 +561,8 @@ describe.skipIf(connectionString.length === 0)("DrizzlePolicyReleaseStore Postgr
         1_000,
       ),
     ).not.toBeNull();
+
+    await storeA.save(revision(2, "reviewed"), reviewed.revision);
+    expect(await storeB.getSchedule(scheduled.id)).toMatchObject({ state: "cancelled" });
   });
 });

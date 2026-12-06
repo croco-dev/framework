@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   InMemoryPolicyReleaseStore,
   PolicyReleaseService,
@@ -158,22 +158,38 @@ describe("PolicyReleaseService", () => {
     });
   });
   it("schedules reviewed values, publishes when due and rolls back to an immutable version", async () => {
-    const { service, advance } = setup();
+    const { service, store, advance } = setup();
     const review = await reviewed(service);
+    const effectiveAt = "2026-01-01T01:00:00.000Z";
     const scheduled = await service.schedule({
       ...target,
       expectedRevision: review.revision,
       reviewHash: review.hash,
-      effectiveAt: "2026-01-01T01:00:00.000Z",
+      effectiveAt,
       idempotencyKey: "schedule",
     });
     expect(scheduled.state).toBe("scheduled");
     advance();
+    const now = new Date(effectiveAt);
+    const [delivery] = await store.listDueSchedules(now);
+    assert(delivery);
+    expect(await store.claimSchedule(delivery.id, "worker", now, 1000)).toMatchObject({
+      state: "claimed",
+    });
     const published = await service.publish({
       ...target,
       expectedRevision: scheduled.revision,
-      reviewHash: scheduled.hash,
-      idempotencyKey: "due",
+      reviewHash: review.hash,
+      idempotencyKey: delivery.idempotencyKey,
+      effectiveAt,
+    });
+    expect(await store.completeSchedule(delivery.id, now)).toMatchObject({ state: "completed" });
+    expect(
+      await store.attachScheduleExecution(delivery.id, "execution", "late-trigger"),
+    ).toMatchObject({
+      state: "completed",
+      executionId: "execution",
+      triggerId: "late-trigger",
     });
     const rolledBack = await service.rollback({
       ...target,
@@ -568,6 +584,70 @@ describe("PolicyReleaseService", () => {
     expect(await store.listDueSchedules(new Date("2026-01-01T01:00:00.000Z"))).toEqual([]);
     expect(await store.getSchedule(due[0]!.id)).toMatchObject({ state: "cancelled" });
   });
+  it.each(["createDraft", "pause", "rollback"] as const)(
+    "cancels scheduled delivery when %s supersedes its revision",
+    async (action) => {
+      const { service, store, advance } = setup();
+      const initial = await reviewed(service);
+      const published = await service.publish({
+        ...target,
+        expectedRevision: initial.revision,
+        reviewHash: initial.hash,
+        idempotencyKey: "publish",
+      });
+      const next = await reviewed(service);
+      const effectiveAt = "2026-01-01T01:00:00.000Z";
+      const scheduled = await service.schedule({
+        ...target,
+        expectedRevision: next.revision,
+        reviewHash: next.hash,
+        idempotencyKey: "schedule",
+        effectiveAt,
+      });
+      const dueAt = new Date(effectiveAt);
+      const [delivery] = await store.listDueSchedules(dueAt);
+      assert(delivery);
+      expect(delivery).toMatchObject({ revision: scheduled.revision, state: "pending" });
+      const otherDelivery = await store.schedule({
+        policyId: target.policyId,
+        scope: { ...scope, tenantId: "tenant-b" },
+        revision: scheduled.revision,
+        reviewHash: next.hash,
+        idempotencyKey: delivery.idempotencyKey,
+        effectiveAt,
+      });
+      const command = { ...target, expectedRevision: scheduled.revision, idempotencyKey: action };
+      if (action === "createDraft") {
+        await expect(service.createDraft({ ...target, value: 50 })).resolves.toMatchObject({
+          state: "draft",
+        });
+      } else if (action === "pause") {
+        advance();
+        expect(await store.claimSchedule(delivery.id, "worker", dueAt, 1000)).toMatchObject({
+          state: "claimed",
+        });
+        await expect(service.pause(command)).resolves.toMatchObject({ state: "paused" });
+      } else {
+        await expect(
+          service.rollback({ ...command, toVersion: published.version }),
+        ).resolves.toMatchObject({
+          rollbackOf: published.version,
+        });
+      }
+      expect(await store.getSchedule(delivery.id)).toMatchObject({ state: "cancelled" });
+      if (action === "pause") {
+        expect(await store.failSchedule(delivery.id, dueAt, "Late publisher")).toMatchObject({
+          state: "cancelled",
+          claimedBy: undefined,
+          leaseUntil: undefined,
+        });
+      }
+      expect((await store.listDueSchedules(dueAt)).map((entry) => entry.id)).toEqual([
+        otherDelivery.id,
+      ]);
+      expect(await store.claimSchedule(delivery.id, "another-worker", dueAt, 1000)).toBeNull();
+    },
+  );
   it.each(["publish", "schedule"] as const)(
     "rejects a missing or empty %s review hash before writes",
     async (action) => {

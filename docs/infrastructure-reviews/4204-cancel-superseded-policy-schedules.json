@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "features-core",
+      "classification": "pure-contract",
+      "reason": "The reference store cancels outstanding delivery when a draft, pause, or rollback replaces its scheduled revision.",
+      "files": {
+        "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts": "efbd1e64ee4c3e31f55e98a4908e79cb6b61817f4956741d3fd7d4689451e73d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on Kubernetes Node Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on AWS Lambda Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on the Cloudflare Workers Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "features-drizzle",
+      "classification": "durable-provider",
+      "reason": "Cancel superseded delivery inside the PostgreSQL transaction that advances the policy scope head, and exclude previously superseded rows from scans and claims.",
+      "files": {
+        "packages/features-drizzle/src/libs/DrizzlePolicyReleaseStore.ts": "cc8f5dadf80550346c8d6fad870badbdcfebabd7a5171de15f0c35945ced4c0a"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "The existing Node provider uses the same PostgreSQL transaction and revision lock.",
+          "providers": ["@croco/features-drizzle"],
+          "constraints": [
+            "Node Host with PostgreSQL connectivity and the existing feature tables.",
+            "The transaction has local PostgreSQL coverage. Kubernetes execution was not verified."
+          ],
+          "references": [
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/features-drizzle/src/libs/DrizzlePolicyReleaseStore.ts",
+            "packages/features-drizzle/src/tests/DrizzlePolicyReleaseStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The provider uses the same transaction under the existing Lambda Host.",
+          "providers": ["@croco/features-drizzle"],
+          "constraints": [
+            "Requires the existing PostgreSQL schema and a connection budget appropriate to invocation concurrency.",
+            "The transaction has local PostgreSQL coverage. Lambda execution was not verified."
+          ],
+          "references": [
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/features-drizzle/src/libs/DrizzlePolicyReleaseStore.ts",
+            "packages/features-drizzle/src/tests/DrizzlePolicyReleaseStore.postgres.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "reason": "The current provider catalog does not claim this PostgreSQL adapter for the Workers Host.",
+          "providers": ["@croco/features-drizzle"],
+          "constraints": [
+            "The adapter requires the existing PostgreSQL transaction executor. No Cloudflare Container support was evaluated."
+          ],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/features-drizzle/src/libs/DrizzlePolicyReleaseStore.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

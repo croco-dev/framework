@@ -29,30 +29,38 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
   private persist(revision: PolicyRevision<TValue>, expected: number): void {
     const key = this.key(revision.scope, revision.policyId);
     const entries = this.revisions.get(key) ?? [];
-    const actual = entries.at(-1)?.revision ?? 0;
+    const current = entries.at(-1);
+    const actual = current?.revision ?? 0;
     if (actual !== expected || revision.revision !== expected + 1)
       throw new PolicyRevisionConflictProblem(revision.policyId, expected, actual);
     this.revisions.set(key, [...entries, structuredClone(revision)]);
+    if (
+      current?.state === "scheduled" &&
+      (revision.state === "draft" ||
+        revision.state === "reviewed" ||
+        (revision.state === "published" && revision.rollbackOf !== undefined))
+    ) {
+      this.cancelRevisionSchedules(current, revision.history.at(-1)?.occurredAt);
+    }
   }
   async save(revision: PolicyRevision<TValue>, expectedRevision: number): Promise<void> {
     this.persist(revision, expectedRevision);
-    if (revision.state === "reviewed" && revision.history.at(-1)?.from === "scheduled") {
-      for (const [id, schedule] of this.schedules) {
-        if (
-          schedule.policyId === revision.policyId &&
-          policyScopeKey(schedule.scope) === policyScopeKey(revision.scope) &&
-          schedule.revision === expectedRevision &&
-          schedule.state !== "completed" &&
-          schedule.state !== "cancelled"
-        ) {
-          this.updateSchedule(id, {
-            state: "cancelled",
-            leaseUntil: undefined,
-            claimedBy: undefined,
-            lastError: "Policy schedule cancelled",
-            updatedAt: revision.history.at(-1)?.occurredAt,
-          });
-        }
+  }
+  private cancelRevisionSchedules(revision: PolicyRevision<TValue>, occurredAt?: string): void {
+    const scopeKey = policyScopeKey(revision.scope);
+    for (const [id, schedule] of this.schedules) {
+      if (
+        schedule.policyId === revision.policyId &&
+        schedule.revision === revision.revision &&
+        policyScopeKey(schedule.scope) === scopeKey
+      ) {
+        this.updateSchedule(id, {
+          state: "cancelled",
+          leaseUntil: undefined,
+          claimedBy: undefined,
+          lastError: "Policy schedule cancelled",
+          updatedAt: occurredAt ?? schedule.updatedAt,
+        });
       }
     }
   }
@@ -93,7 +101,8 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
       throw new PolicyIdempotencyConflictProblem(command.policyId, command.idempotencyKey);
     if (existing) return structuredClone(existing);
     const entries = this.revisions.get(this.key(command.scope, command.policyId)) ?? [];
-    const actual = entries.at(-1)?.revision ?? 0;
+    const current = entries.at(-1);
+    const actual = current?.revision ?? 0;
     const active = [...entries]
       .reverse()
       .find(
@@ -117,6 +126,9 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
       ...(retainedDraft ? [structuredClone(retainedDraft)] : []),
     ]);
     this.receipts.set(key, structuredClone(receipt));
+    if (current?.state === "scheduled") {
+      this.cancelRevisionSchedules(current, receipt.recordedAt);
+    }
     return structuredClone(receipt);
   }
   async recordPublication(input: PolicyPublicationInput<TValue>): Promise<PolicyCommandReceipt> {
@@ -206,6 +218,11 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
   private updateSchedule(id: string, changes: Partial<PolicyScheduleRecord>): PolicyScheduleRecord {
     const record = this.schedules.get(id);
     if (!record) throw new PolicyScheduleProblem(id, "Schedule not found");
+    if (
+      changes.state !== undefined &&
+      (record.state === "completed" || record.state === "cancelled")
+    )
+      return structuredClone(record);
     const next = { ...record, ...changes };
     this.schedules.set(id, next);
     return structuredClone(next);

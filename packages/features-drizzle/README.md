@@ -93,6 +93,10 @@ Revision writes lock the scope head and compare the expected revision in the sam
 state is one row per `(policy_id, scope_key)`, and command receipts are unique on
 `(policy_id, scope_key, idempotency_key)`. Reusing a command key with a different fingerprint raises a
 stable idempotency conflict. Schedule claims lock one row and allow takeover only after its lease expires.
+When a new draft, pause, or rollback supersedes a scheduled revision, the same transaction
+cancels its outstanding delivery. A late worker cannot return the cancelled delivery to the due list.
+Due scans and claims also skip deliveries superseded before the cancellation fix. A scheduled
+publication that already committed can still recover an unfinished delivery using its command receipt.
 
 The live test file uses two PostgreSQL pools when `FEATURES_POSTGRES_URL` is set. It is skipped when no
 test database is configured, matching the other Drizzle packages.
