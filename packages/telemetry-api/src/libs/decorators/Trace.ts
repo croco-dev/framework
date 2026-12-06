@@ -39,15 +39,14 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 }
 
 async function finalizeAsyncIterator<ReturnType>(
-  iterator: AsyncIterator<ReturnType> | undefined,
+  iterator: AsyncIterator<ReturnType>,
   isDone: boolean,
   hasIterationError: boolean,
   spanContext: Context,
   span: Span,
-  endSpan: () => void,
 ): Promise<void> {
   try {
-    if (!iterator || isDone) {
+    if (isDone) {
       return;
     }
 
@@ -68,81 +67,145 @@ async function finalizeAsyncIterator<ReturnType>(
       throw error;
     }
   } finally {
-    endSpan();
+    span.end();
   }
+}
+
+async function* traceAsyncIterableIterator<ReturnType>(
+  iterator: AsyncIterator<ReturnType>,
+  iterationContext: Context,
+  takeSpan: () => Span,
+): AsyncGenerator<ReturnType, unknown, unknown> {
+  const span = takeSpan();
+  const spanContext = trace.setSpan(iterationContext, span);
+  let isDone = false;
+  let hasIterationError = false;
+
+  try {
+    while (true) {
+      const result = await context.with(spanContext, () => iterator.next());
+      if (result.done) {
+        isDone = true;
+        return;
+      }
+      yield await context.with(spanContext, async () => result.value);
+    }
+  } catch (error) {
+    hasIterationError = true;
+    recordError(error, span);
+    throw error;
+  } finally {
+    await finalizeAsyncIterator(iterator, isDone, hasIterationError, spanContext, span);
+  }
+}
+
+async function* emptyTraversal(): AsyncGenerator<never, unknown, unknown> {
+  return yield* [];
 }
 
 function traceAsyncIterable<ReturnType>(
   iterable: AsyncIterable<ReturnType>,
-  span: Span,
+  methodSpan: Span,
+  startSpan: () => Span,
 ): AsyncIterable<ReturnType> {
-  let hasStarted = false;
-  let hasEnded = false;
-  const endSpan = (): void => {
-    if (hasEnded) {
-      return;
-    }
-
-    hasEnded = true;
-    span.end();
+  const tracedIterators = new WeakMap<
+    AsyncIterator<ReturnType>,
+    AsyncGenerator<ReturnType, unknown, unknown>
+  >();
+  let firstSpan: Span | undefined = methodSpan;
+  const takeSpan = (): Span => {
+    const span = firstSpan ?? startSpan();
+    firstSpan = undefined;
+    return span;
   };
-  const generator: AsyncGenerator<ReturnType, unknown, unknown> = (async function* () {
-    const spanContext = trace.setSpan(context.active(), span);
-    let iterator: AsyncIterator<ReturnType> | undefined;
-    let isDone = false;
-    let hasIterationError = false;
 
-    try {
-      const activeIterator = iterable[Symbol.asyncIterator]();
-      iterator = activeIterator;
-
-      while (true) {
-        const result = await context.with(spanContext, () => activeIterator.next());
-
-        if (result.done) {
-          isDone = true;
-          return;
-        }
-
-        yield await context.with(spanContext, async () => result.value);
-      }
-    } catch (error) {
-      hasIterationError = true;
-      recordError(error, span);
-      throw error;
-    } finally {
-      await finalizeAsyncIterator(iterator, isDone, hasIterationError, spanContext, span, endSpan);
+  let pendingOperations: Array<() => void> | undefined;
+  const submit = <Result>(operation: () => Promise<Result>): Promise<Result> => {
+    if (pendingOperations) {
+      const pending = pendingOperations;
+      const operationContext = context.active();
+      return new Promise((resolve, reject) => {
+        pending.push(() => {
+          try {
+            resolve(context.with(operationContext, operation));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
     }
-  })();
 
-  const tracedIterator: AsyncIterableIterator<ReturnType, unknown, unknown> = {
-    [Symbol.asyncIterator]() {
-      return tracedIterator;
-    },
-    next(value?: unknown) {
-      hasStarted = true;
-      return generator.next(value);
-    },
-    return(value?: unknown) {
-      if (!hasStarted) {
-        endSpan();
+    // A factory can synchronously call another handle before we know whether they share a source.
+    // Submit those calls in order after binding this handle. Each source generator queues its own async work.
+    const pending: Array<() => void> = [];
+    pendingOperations = pending;
+    try {
+      return operation();
+    } finally {
+      for (const run of pending) {
+        run();
       }
+      pendingOperations = undefined;
+    }
+  };
 
-      return generator.return(value);
-    },
-    throw(error?: unknown) {
-      if (!hasStarted) {
-        recordError(error, span);
-        endSpan();
-      }
+  const acquireIterator = () => {
+    const iterationContext = context.active();
+    const source = iterable[Symbol.asyncIterator]();
+    const existing = tracedIterators.get(source);
+    if (existing) {
+      return existing;
+    }
 
-      return generator.throw(error);
-    },
+    const iterator = traceAsyncIterableIterator(source, iterationContext, takeSpan);
+    tracedIterators.set(source, iterator);
+    return iterator;
   };
 
   return {
     [Symbol.asyncIterator]() {
-      return tracedIterator;
+      let iterator: AsyncGenerator<ReturnType, unknown, unknown> | undefined;
+      const failUnstarted = (error: unknown) => {
+        const closed = emptyTraversal();
+        iterator = closed;
+        const span = takeSpan();
+        try {
+          recordError(error, span);
+        } finally {
+          span.end();
+        }
+        return closed;
+      };
+
+      const traversal: AsyncIterableIterator<ReturnType, unknown, unknown> = {
+        [Symbol.asyncIterator]() {
+          return traversal;
+        },
+        next(value?: unknown) {
+          return submit(async () => {
+            try {
+              iterator ??= acquireIterator();
+            } catch (error) {
+              failUnstarted(error);
+              throw error;
+            }
+            return iterator.next(value);
+          });
+        },
+        return(value?: unknown) {
+          return submit(async () => {
+            if (!iterator) {
+              iterator = emptyTraversal();
+              takeSpan().end();
+            }
+            return iterator.return(value);
+          });
+        },
+        throw(error?: unknown) {
+          return submit(async () => (iterator ?? failUnstarted(error)).throw(error));
+        },
+      };
+      return traversal;
     },
   };
 }
@@ -235,13 +298,19 @@ export function Trace<Args extends unknown[] = unknown[], ReturnType = unknown>(
     setTraceOptions(_target, propertyKey, options);
 
     descriptor.value = function (this: unknown, ...args: Args): TraceableReturn<ReturnType> {
-      const span = getTracer().startSpan(options.name ?? String(propertyKey));
-      const spanAttributes = options.attributes ?? {};
-      const spanContext = trace.setSpan(context.active(), span);
-
-      for (const [key, value] of Object.entries(spanAttributes)) {
-        span.setAttribute(key, value as Parameters<Span["setAttribute"]>[1]);
-      }
+      const tracer = getTracer();
+      const parentContext = context.active();
+      const spanName = options.name ?? String(propertyKey);
+      const spanAttributes = Object.entries(options.attributes ?? {});
+      const startSpan = (): Span => {
+        const span = tracer.startSpan(spanName, undefined, parentContext);
+        for (const [key, value] of spanAttributes) {
+          span.setAttribute(key, value as Parameters<Span["setAttribute"]>[1]);
+        }
+        return span;
+      };
+      const span = startSpan();
+      const spanContext = trace.setSpan(parentContext, span);
 
       return context.with(spanContext, () => {
         try {
@@ -265,7 +334,7 @@ export function Trace<Args extends unknown[] = unknown[], ReturnType = unknown>(
 
             const prototype = Object.getPrototypeOf(result);
             if (prototype === Object.prototype || prototype === null) {
-              return traceAsyncIterable(result, span);
+              return traceAsyncIterable(result, span, startSpan);
             }
           }
 

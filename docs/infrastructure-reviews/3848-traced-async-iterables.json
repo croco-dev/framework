@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "telemetry-api",
+      "classification": "pure-contract",
+      "reason": "@Trace preserves independent AsyncIterable traversals using standard async iteration and the existing OpenTelemetry API. No provider, storage, or host lifecycle capabilities change.",
+      "files": {
+        "packages/telemetry-api/src/libs/decorators/Trace.ts": "324bbdf5e531f1ad78f66701adf5bf8f6ccdee23fecc2ac45d8e218fd9970e01"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Iterator and span ownership is independent of the Node Host, which continues to use the existing telemetry integration.",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": [],
+          "references": [
+            "packages/telemetry-api/src/libs/decorators/Trace.ts",
+            "packages/telemetry-sdk-node/README.md"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Decorated iterables use the OpenTelemetry API directly. Lambda invocation flush remains a Host responsibility.",
+          "providers": ["@croco/telemetry-sdk-node"],
+          "constraints": [],
+          "references": [
+            "packages/telemetry-api/src/libs/decorators/Trace.ts",
+            "packages/telemetry-sdk-node/README.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The iterator wrapper has no Worker bindings or waitUntil dependency. Worker trace export remains in the existing preset.",
+          "providers": ["@croco/preset-cloudflare/telemetry"],
+          "constraints": [],
+          "references": [
+            "packages/telemetry-api/src/libs/decorators/Trace.ts",
+            "packages/preset-cloudflare/README.md"
+          ]
+        }
+      }
+    }
+  ]
+}

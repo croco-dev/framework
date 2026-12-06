@@ -21,6 +21,11 @@ class OrderService {
 }
 ```
 
+`@Trace`는 일반 객체 형태의 `AsyncIterable`이 순회마다 새 iterator를 제공하면 각 순회를 독립적으로 처리합니다.
+메서드 호출에서 시작한 span은 첫 순회가 맡습니다. 이후 새 iterator는 메서드를 호출할 때의
+부모 span 아래에 별도 span을 열고, 완료·취소·실패 시 해당 span을 종료합니다. 원본이 같은 iterator를 다시
+반환하면 소비 상태와 span을 공유하고 정리도 한 번만 실행합니다.
+
 ### `withSpan`과 이벤트 기록
 
 ```typescript
