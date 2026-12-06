@@ -161,7 +161,8 @@ the default and rejects calls made through `context.network.fetch()` with a stab
 diagnostic. It intentionally does not intercept arbitrary `globalThis.fetch` calls. Use explicit
 runtime dependencies for provider calls rather than global monkey patches.
 
-`test.expectClean()` reports pending virtual scheduled work, explicit `test.track()` operations, and
+`clock.pendingWork` includes queued callbacks and asynchronous callbacks that are still running.
+`test.expectClean()` reports both as scheduled work alongside explicit `test.track()` operations and
 pending after-commit hooks with category and source evidence. Use `test.waitUntil()`,
 `test.trackEventHandler()`, `test.trackSpan()`, or `test.trackResource()` at the matching adapter
 boundary so those outstanding operations are included too. `test.replay` records the scenario ID,

@@ -1291,6 +1291,73 @@ describe("TestKernel", () => {
     await kernel.dispose();
   });
 
+  it("reports running clock work until the callback completes", async () => {
+    const kernel = await createTestKernel({
+      bootstrap: () => bootstrapProductionApp("running-clock-work"),
+      fidelity: "application",
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const callback = vi.fn(() => gate);
+    kernel.clock.schedule(callback, 0, "scheduler:ongoing-job");
+
+    try {
+      await kernel.clock.advanceBy(0);
+      expect(callback).toHaveBeenCalledOnce();
+
+      expect(() => kernel.expectClean()).toThrow(
+        expect.objectContaining({
+          code: "testing/test-kernel-leak",
+          extensions: expect.objectContaining({
+            leaks: [{ category: "scheduled-work", source: "scheduler:ongoing-job" }],
+          }),
+        }),
+      );
+    } finally {
+      release();
+      await kernel.clock.drain();
+      await kernel.dispose();
+    }
+
+    expect(() => kernel.expectClean()).not.toThrow();
+  });
+
+  it("rejects disposal while a clock callback is still running", async () => {
+    const kernel = await createTestKernel({
+      bootstrap: () => bootstrapProductionApp("dispose-running-clock-work"),
+      fidelity: "application",
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const callback = vi.fn(() => gate);
+    kernel.clock.schedule(callback, 0, "scheduler:cleanup-job");
+
+    try {
+      await kernel.clock.advanceBy(0);
+      expect(callback).toHaveBeenCalledOnce();
+
+      await expect(kernel.dispose()).rejects.toMatchObject({
+        code: "testing/test-kernel-disposal-failed",
+        extensions: {
+          failureCount: 1,
+          failures: [
+            {
+              code: "testing/test-kernel-leak",
+              leaks: [{ category: "scheduled-work", source: "scheduler:cleanup-job" }],
+            },
+          ],
+        },
+      });
+    } finally {
+      release();
+      await kernel.clock.drain();
+    }
+  });
+
   it("reports tracked adapter work by its runtime boundary", async () => {
     const kernel = await createTestKernel({
       bootstrap: () => bootstrapProductionApp("tracked-boundaries"),
