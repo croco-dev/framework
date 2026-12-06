@@ -38428,6 +38428,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "RateLimitPolicyConfigurationProblem",
+              "exportKind": "named",
+              "source": "./libs/problems/RateLimitConfigProblems",
+              "declarationKind": "class"
+            },
+            {
               "name": "RateLimitPolicyProblem",
               "exportKind": "named",
               "source": "./libs/problems/RateLimitConfigProblems",
