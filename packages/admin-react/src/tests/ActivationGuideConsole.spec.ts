@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +37,18 @@ const props: ActivationGuideConsoleProps = {
 };
 
 describe("Activation guide console", () => {
+  it.each(["replacement", "selection", "in-flight", "concurrent"] as const)(
+    "keeps target preview state current in Chromium: %s",
+    (scenario) => {
+      const runner = fileURLToPath(new URL("./activationGuideConsoleBrowser.cjs", import.meta.url));
+      execFileSync(process.execPath, [runner, scenario], {
+        input: JSON.stringify(props),
+        timeout: 30_000,
+      });
+    },
+    35_000,
+  );
+
   it.each([
     [{ kind: "loading" }, "Loading activation guide"],
     [{ kind: "denied", code: "forbidden" }, "Access denied"],
