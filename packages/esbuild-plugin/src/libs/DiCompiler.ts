@@ -215,10 +215,10 @@ export function collectDiGraphWatchInputs(
     ]),
     ...(options.bindings ?? []).flatMap((binding) => [binding.token, binding.useExisting]),
   ];
-  const configFiles = new Set<string>();
+  const configInputs = { files: new Set<string>(), missingDirectories: new Set<string>() };
   let compilerOptions: ts.CompilerOptions;
   try {
-    compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configFiles);
+    compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configInputs);
   } catch {
     compilerOptions = { moduleResolution: ts.ModuleResolutionKind.NodeNext };
   }
@@ -235,12 +235,16 @@ export function collectDiGraphWatchInputs(
     ...findCandidateFiles(baseDir, scanDirs, excludes),
     ...descriptorFiles,
     ...referenceFiles,
-    ...configFiles,
+    ...configInputs.files,
   ];
   return {
     watchFiles: [...new Set(watchFiles)].sort(),
     watchDirs: [
-      ...new Set([...findScanDirectories(baseDir, scanDirs), ...descriptorFiles.map(path.dirname)]),
+      ...new Set([
+        ...findScanDirectories(baseDir, scanDirs),
+        ...descriptorFiles.map(path.dirname),
+        ...configInputs.missingDirectories,
+      ]),
     ].sort(),
   };
 }
@@ -250,8 +254,8 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
   const scanDirs = [...(options.scanDirs ?? DEFAULT_SCAN_DIRS)];
   const excludes = [...(options.exclude ?? DEFAULT_DI_SCAN_EXCLUDES)];
   const files = findCandidateFiles(baseDir, scanDirs, excludes);
-  const configFiles = new Set<string>();
-  const compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configFiles);
+  const configInputs = { files: new Set<string>(), missingDirectories: new Set<string>() };
+  const compilerOptions = readCompilerOptions(baseDir, options.tsconfig, configInputs);
   const moduleReferences = (options.moduleProviders ?? []).flatMap((provider) => [
     provider.token,
     ...(provider.dependencies ?? []).map((dependency) => dependency.token),
@@ -541,11 +545,13 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
       ...new Set([
         ...files,
         ...referenceFiles,
-        ...configFiles,
+        ...configInputs.files,
         ...linkedPackages.map(({ descriptorFile }) => descriptorFile),
       ]),
     ].sort(),
-    watchDirs: findScanDirectories(baseDir, scanDirs),
+    watchDirs: [
+      ...new Set([...findScanDirectories(baseDir, scanDirs), ...configInputs.missingDirectories]),
+    ].sort(),
   };
 }
 
@@ -1834,18 +1840,24 @@ function findCandidateFiles(
 function readCompilerOptions(
   baseDir: string,
   explicitConfig: string | undefined,
-  configFiles: Set<string>,
+  configInputs: { files: Set<string>; missingDirectories: Set<string> },
 ): ts.CompilerOptions {
   const configHost = {
     ...ts.sys,
     fileExists(file: string): boolean {
       // TypeScript can reject an extensionless extends path without reading any file.
-      configFiles.add(path.resolve(baseDir, file));
+      configInputs.files.add(path.resolve(baseDir, file));
       return ts.sys.fileExists(file);
     },
     readFile(file: string): string | undefined {
-      configFiles.add(path.resolve(baseDir, file));
+      configInputs.files.add(path.resolve(baseDir, file));
       return ts.sys.readFile(file);
+    },
+    directoryExists(directory: string): boolean {
+      // TypeScript can skip file probes inside a missing package config directory.
+      const exists = ts.sys.directoryExists(directory);
+      if (!exists) configInputs.missingDirectories.add(path.resolve(baseDir, directory));
+      return exists;
     },
   };
   const configPath = explicitConfig

@@ -1037,15 +1037,21 @@ describe("crocoPlugin", () => {
     }
   }, 60_000);
 
-  it("rebuilds for DI-only config changes and recovers when a newly inherited config is created", async () => {
+  it("rebuilds for DI-only config changes and recovers when missing inherited configs are created", async () => {
     const { entry } = createProject();
     const configDir = path.join(tempDir, "config");
     const config = path.join(configDir, "di.json");
     const inherited = path.join(configDir, "base.json");
     const manifest = path.join(tempDir, ".croco", "di.manifest.json");
+    const configPackage = path.join(tempDir, "node_modules", "@fixture", "di-config");
     fs.mkdirSync(configDir);
     fs.writeFileSync(config, JSON.stringify({ extends: "./base.json" }));
     fs.writeFileSync(inherited, JSON.stringify({ extends: "../tsconfig.json" }));
+    fs.mkdirSync(configPackage, { recursive: true });
+    fs.writeFileSync(
+      path.join(configPackage, "package.json"),
+      JSON.stringify({ tsconfig: "./configs/di.json" }),
+    );
 
     const builds: string[][] = [];
     const context = await esbuild.context({
@@ -1112,7 +1118,34 @@ describe("crocoPlugin", () => {
         JSON.stringify({ extends: "../tsconfig.json", compilerOptions: { target: "ES2021" } }),
       );
       expect(await waitForBuild(beforeRecovery)).toEqual([]);
-      expect(readHash()).not.toBe(inheritedHash);
+      const recoveredHash = readHash();
+      expect(recoveredHash).not.toBe(inheritedHash);
+
+      const beforePackageFailure = builds.length;
+      fs.writeFileSync(inherited, JSON.stringify({ extends: "@fixture/di-config" }));
+      expect(await waitForBuild(beforePackageFailure)).toEqual([
+        expect.stringMatching(
+          /CROCO_DI_COMPILE_001: TS6053: File '@fixture\/di-config' not found/u,
+        ),
+      ]);
+      expect(readHash()).toBe(recoveredHash);
+
+      const beforePackageRecovery = builds.length;
+      const newConfigDir = path.join(tempDir, "new-configs");
+      fs.mkdirSync(newConfigDir);
+      fs.writeFileSync(
+        path.join(newConfigDir, "di.json"),
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2023",
+            module: "NodeNext",
+            experimentalDecorators: true,
+          },
+        }),
+      );
+      fs.renameSync(newConfigDir, path.join(configPackage, "configs"));
+      expect(await waitForBuild(beforePackageRecovery)).toEqual([]);
+      expect(readHash()).not.toBe(recoveredHash);
     } finally {
       await context.dispose();
     }
