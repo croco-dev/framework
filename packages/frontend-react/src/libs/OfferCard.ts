@@ -31,12 +31,17 @@ const STATE_LABEL: Record<OfferClaimState | "exposed" | "quoted", string> = {
   indeterminate: "Confirming grant",
 };
 
+function discountCapInMinorUnits(quote: OfferQuote): string {
+  const currency = quote.currency ? `${quote.currency} ` : "";
+  return `${quote.faceAmount} ${currency}minor units`;
+}
+
 function benefitSummary(quote: OfferQuote): string {
   const benefit = quote.benefit;
   if (benefit.kind === "trial-credits") {
     return `${quote.faceAmount} trial credits${benefit.walletKey ? ` to ${benefit.walletKey}` : ""}`;
   }
-  return `${quote.currency ?? ""} discount up to ${quote.faceAmount} minor units`.trim();
+  return `Discount up to ${discountCapInMinorUnits(quote)}`;
 }
 
 function benefitTerms(quote: OfferQuote): readonly string[] {
@@ -51,7 +56,7 @@ function benefitTerms(quote: OfferQuote): readonly string[] {
     ];
   }
   return [
-    `Maximum discount: ${quote.faceAmount} ${quote.currency ?? ""}`.trim(),
+    `Maximum discount: ${discountCapInMinorUnits(quote)}`,
     `Valid until ${quote.expiresAt.toISOString()}`,
     benefit.supportedProviders.length === 0
       ? "No provider supports this discount yet"

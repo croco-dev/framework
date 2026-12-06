@@ -51,9 +51,41 @@ describe("OfferCard", () => {
       }),
     );
     expect(markup).toContain("30 trial credits");
+    expect(markup).toContain("<li>Amount: 30 credits</li>");
     expect(markup).toContain("2026-09-30");
     expect(markup).toContain("Accept offer");
     expect(markup).toContain("Decline");
+  });
+
+  it.each([
+    { currency: "USD", amount: 500, label: "500 USD minor units" },
+    { currency: "JPY", amount: 725, label: "725 JPY minor units" },
+    { currency: "KWD", amount: Number.MAX_SAFE_INTEGER, label: "9007199254740991 KWD minor units" },
+  ])("displays the exact $currency discount cap in minor units", ({ currency, amount, label }) => {
+    const discountQuote: OfferQuote = {
+      ...discount,
+      benefit: {
+        kind: "discount-quote",
+        percentBps: 1000,
+        maxDiscount: { amount, currency },
+        currency,
+        supportedProviders: [],
+      },
+      faceAmount: String(amount),
+      costAmount: String(amount),
+      currency,
+    };
+    const card = renderToStaticMarkup(
+      h(OfferCard, { state: { kind: "quoted", quote: discountQuote } }),
+    );
+    const benefits = renderToStaticMarkup(
+      h(MyBenefits, { entries: [{ quote: discountQuote, state: "exposed" }] }),
+    );
+
+    expect(card).toContain(`<li>Maximum discount: ${label}</li>`);
+    expect(card).toContain(`<h2>Discount up to ${label}</h2>`);
+    expect(card).toContain("No provider supports this discount yet");
+    expect(benefits).toContain(`>Discount up to ${label}</button>`);
   });
 
   it("keeps grant confirmation distinct from fulfillment", () => {
