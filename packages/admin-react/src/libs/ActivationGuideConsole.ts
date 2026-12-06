@@ -72,6 +72,41 @@ function optionalText(value: string): string | undefined {
   return value.trim() === "" ? undefined : value;
 }
 
+function previewTargetKey(target: ActivationGuideTarget): string {
+  return JSON.stringify([target.subject.id, target.episodeId]);
+}
+
+type SelectedPreviewOption = { index: number; key: string; label: string };
+
+function findPreviewTargetIndex(
+  targets: readonly ActivationGuideTarget[],
+  selected: SelectedPreviewOption | undefined,
+): number {
+  if (!selected) return 0;
+
+  const atIndex = targets[selected.index];
+  if (atIndex?.label === selected.label && previewTargetKey(atIndex) === selected.key)
+    return selected.index;
+
+  const matchingLabel = targets.findIndex(
+    (entry) => entry.label === selected.label && previewTargetKey(entry) === selected.key,
+  );
+  if (matchingLabel !== -1) return matchingLabel;
+
+  return Math.max(
+    0,
+    targets.findIndex((entry) => previewTargetKey(entry) === selected.key),
+  );
+}
+
+type PreviewContext = Readonly<{ key: string }>;
+
+type TargetPreview = { context: PreviewContext } & (
+  | { status: "pending"; result?: GoalProgress }
+  | { status: "ready"; result: GoalProgress }
+  | { status: "failed"; message: string }
+);
+
 export function ActivationGuideConsole(props: ActivationGuideConsoleProps): ReactElement {
   const identity = JSON.stringify([
     props.access.scope.tenantId,
@@ -82,30 +117,51 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
   ]);
   const [draft, setDraft] = useState(props.definition);
   const [reason, setReason] = useState("");
-  const [targetIndex, setTargetIndex] = useState(0);
-  const [preview, setPreview] = useState<GoalProgress>();
-  const [pending, setPending] = useState<"preview" | "publish" | null>(null);
+  const [selection, setSelection] = useState<{ identity: string; option?: SelectedPreviewOption }>({
+    identity,
+  });
+  const [previewState, setPreview] = useState<TargetPreview>();
+  const [publishing, setPublishing] = useState(false);
   const [feedback, setFeedback] = useState("");
   const identityRef = useRef(identity);
-  const previewRequestRef = useRef(0);
   const publicationRef = useRef<{ signature: string; key: string } | null>(null);
   identityRef.current = identity;
 
   useEffect(() => {
     setDraft(props.definition);
     setReason("");
-    setTargetIndex(0);
-    setPreview(undefined);
-    setPending(null);
+    setPublishing(false);
     setFeedback("");
   }, [identity]);
 
   const canPreview = props.access.permissions.includes("onboarding.goal.preview");
   const canPublish = props.access.permissions.includes("onboarding.goal.publish");
+  const targetIndex = findPreviewTargetIndex(
+    props.targets,
+    selection.identity === identity ? selection.option : undefined,
+  );
   const target = props.targets[targetIndex];
-  const targetIdentity = target ? JSON.stringify([target.subject.id, target.episodeId]) : "";
-  const targetIdentityRef = useRef(targetIdentity);
-  targetIdentityRef.current = targetIdentity;
+  const option = target
+    ? { index: targetIndex, key: previewTargetKey(target), label: target.label }
+    : undefined;
+  if (
+    selection.identity !== identity ||
+    selection.option?.key !== option?.key ||
+    selection.option?.index !== option?.index ||
+    selection.option?.label !== option?.label
+  ) {
+    setSelection({ identity, option });
+  }
+  const contextKey = JSON.stringify([identity, option?.key, props.asOf]);
+  // React can replay a queued completion after this context has been replaced.
+  const [previewContext, setPreviewContext] = useState<PreviewContext>({ key: contextKey });
+  if (previewContext.key !== contextKey) setPreviewContext({ key: contextKey });
+  const preview =
+    previewContext.key === contextKey && previewState?.context === previewContext
+      ? previewState
+      : undefined;
+  const progress = preview?.status === "failed" ? undefined : preview?.result;
+  const pending = publishing || preview?.status === "pending";
   const change = (update: Partial<GoalDefinition>) =>
     setDraft((current) => ({ ...current, ...update }));
   const updateStep = (
@@ -119,10 +175,8 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
     });
   const previewTarget = async () => {
     if (!target) return;
-    const requestIdentity = identity;
-    const requestTargetIdentity = targetIdentity;
-    const requestNumber = ++previewRequestRef.current;
-    setPending("preview");
+    const attempt: TargetPreview = { context: previewContext, status: "pending", result: progress };
+    setPreview(attempt);
     setFeedback("");
     try {
       const request: ActivationGuidePreviewRequest = {
@@ -132,29 +186,20 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
         asOf: props.asOf,
       };
       const result = await props.onPreview(request);
-      if (
-        identityRef.current === requestIdentity &&
-        targetIdentityRef.current === requestTargetIdentity &&
-        previewRequestRef.current === requestNumber
-      )
-        setPreview(result);
+      setPreview((current) =>
+        current === attempt ? { context: previewContext, status: "ready", result } : current,
+      );
     } catch (error) {
-      if (
-        identityRef.current === requestIdentity &&
-        targetIdentityRef.current === requestTargetIdentity &&
-        previewRequestRef.current === requestNumber
-      ) {
-        setPreview(undefined);
-        setFeedback(error instanceof Error ? error.message : "Preview failed");
-      }
-    } finally {
-      if (identityRef.current === requestIdentity && previewRequestRef.current === requestNumber)
-        setPending(null);
+      const message = error instanceof Error ? error.message : "Preview failed";
+      setPreview((current) =>
+        current === attempt ? { context: previewContext, status: "failed", message } : current,
+      );
     }
   };
   const publish = async () => {
     const requestIdentity = identity;
-    setPending("publish");
+    setPublishing(true);
+    if (preview?.status === "failed") setPreview(undefined);
     setFeedback("");
     try {
       const intent = {
@@ -185,7 +230,7 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
         setFeedback(error instanceof Error ? error.message : "Publication failed");
       }
     } finally {
-      if (identityRef.current === requestIdentity) setPending(null);
+      if (identityRef.current === requestIdentity) setPublishing(false);
     }
   };
 
@@ -302,14 +347,17 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
               "aria-label": "Target",
               value: String(targetIndex),
               onChange: (event: ChangeEvent<HTMLSelectElement>) => {
-                previewRequestRef.current++;
-                setTargetIndex(Number(event.target.value));
-                setPreview(undefined);
-                setPending((current) => (current === "preview" ? null : current));
+                const index = Number(event.target.value);
+                const selected = props.targets[index];
+                if (selected)
+                  setSelection({
+                    identity,
+                    option: { index, key: previewTargetKey(selected), label: selected.label },
+                  });
               },
             },
             props.targets.map((entry, index) =>
-              h("option", { key: entry.episodeId, value: String(index) }, entry.label),
+              h("option", { key: index, value: String(index) }, entry.label),
             ),
           ),
         )
@@ -319,16 +367,16 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
       "button",
       {
         type: "button",
-        disabled: !canPreview || !target || pending !== null,
+        disabled: !canPreview || !target || pending,
         onClick: previewTarget,
       },
       "Preview",
     ),
-    preview
+    progress
       ? h(
           "p",
           { role: "status" },
-          `${preview.progress} of ${preview.threshold} · ${preview.status}`,
+          `${progress.progress} of ${progress.threshold} · ${progress.status}`,
         )
       : null,
     field("Publication reason", reason, setReason),
@@ -336,11 +384,12 @@ export function ActivationGuideConsole(props: ActivationGuideConsoleProps): Reac
       "button",
       {
         type: "button",
-        disabled: !canPublish || !reason.trim() || pending !== null,
+        disabled: !canPublish || !reason.trim() || pending,
         onClick: publish,
       },
       "Publish",
     ),
+    preview?.status === "failed" ? h("p", { role: "status" }, preview.message) : null,
     feedback ? h("p", { role: "status" }, feedback) : null,
   );
 }

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-react",
+      "classification": "protocol-render",
+      "reason": "Keep Activation Guide preview state tied to the current target and preview time.",
+      "files": {
+        "packages/admin-react/src/libs/ActivationGuideConsole.ts": "04be301df4b55445110127b65e8ba40b7f9b9f6977e5d3a73236a803af69c1ff"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The preview is reconciled inside React. It requires no Node Host capability, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ActivationGuideConsole.ts",
+            "packages/admin-react/src/tests/ActivationGuideConsole.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The preview is reconciled inside React. It requires no Lambda invocation capability, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ActivationGuideConsole.ts",
+            "packages/admin-react/src/tests/ActivationGuideConsole.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The preview is reconciled inside React. It requires no Worker or Node Container binding, provider storage, or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-react/src/libs/ActivationGuideConsole.ts",
+            "packages/admin-react/src/tests/ActivationGuideConsole.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

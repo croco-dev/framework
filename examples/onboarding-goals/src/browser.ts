@@ -50,7 +50,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 
 function App() {
-  const [bootstrap, setBootstrap] = useState<Bootstrap>();
+  const [bootstrap, setBootstrap] = useState<Bootstrap & { asOf: string }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reportName, setReportName] = useState("My first report");
@@ -61,7 +61,11 @@ function App() {
     setLoading(true);
     try {
       const next = await request<Bootstrap>("/api/bootstrap");
-      setBootstrap({ ...next, progress: reviveProgress(next.progress) });
+      setBootstrap({
+        ...next,
+        progress: reviveProgress(next.progress),
+        asOf: new Date().toISOString(),
+      });
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load guide");
@@ -136,7 +140,7 @@ function App() {
               episodeId: bootstrap.episodeId,
             },
           ],
-          asOf: new Date().toISOString(),
+          asOf: bootstrap.asOf,
           onPreview: async (input: ActivationGuidePreviewRequest) =>
             reviveProgress(await request<GoalProgressResult>("/api/preview", input)),
           onPublish: async (input: ActivationGuidePublishRequest) => {
