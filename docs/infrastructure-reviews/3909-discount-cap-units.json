@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "frontend-react",
+      "classification": "protocol-render",
+      "reason": "Display the existing discount cap as an exact count of currency minor units throughout the React offer surfaces.",
+      "files": {
+        "packages/frontend-react/src/libs/OfferCard.ts": "5db3bfee3d08a315ab96d053b43d9a2483f3b51ad7964baec3a6ff8b57539370"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The shared React render can display a quote without any Kubernetes or Node Host capability.",
+          "providers": [],
+          "constraints": [
+            "The renderer consumes an existing OfferQuote and does not call a provider or storage."
+          ],
+          "references": ["packages/frontend-react/src/libs/OfferCard.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Rendering the quoted discount cap requires no Lambda invocation context, binding or lifecycle support.",
+          "providers": [],
+          "constraints": [
+            "The renderer consumes an existing OfferQuote and does not call a provider or storage."
+          ],
+          "references": ["packages/frontend-react/src/libs/OfferCard.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Rendering the quoted discount cap requires no Workers binding, storage or Node Container capability.",
+          "providers": [],
+          "constraints": [
+            "The renderer consumes an existing OfferQuote and does not call a provider or storage."
+          ],
+          "references": ["packages/frontend-react/src/libs/OfferCard.ts"]
+        }
+      }
+    }
+  ]
+}
