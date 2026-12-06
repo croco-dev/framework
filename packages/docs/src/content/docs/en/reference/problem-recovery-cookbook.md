@@ -21085,7 +21085,7 @@ Sources:
 
 Sources:
 
-- `packages/testing/src/libs/ScenarioRuntime.ts:131:5` (problem-constructor)
+- `packages/testing/src/libs/ScenarioRuntime.ts:133:5` (problem-constructor)
 
 <a id="testing-telemetry-provider-already-installed"></a>
 
@@ -21115,8 +21115,8 @@ Sources:
 - Redaction policy: `safe-message`
 - Lifecycle: `active`
 - Cause: A drain overlaps another operation on the same TestClock.
-- User action: Await the active clock operation from the test before retrying.
-- Operator action: Sequence drain and advance calls on the same clock. Use clock.sleep() for delays inside scheduled callbacks.
+- User action: Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.
+- Operator action: Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.
 - Telemetry: `croco.problem.warning` (warning) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:

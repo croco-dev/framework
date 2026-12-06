@@ -1,7 +1,7 @@
 import { Problem, ProblemCategory, type ProblemDetails } from "@croco/problems-core";
 
 import { redactTestEvidence } from "./test-evidence.mjs";
-import { TestRuntime, type TestDuration } from "./TestRuntime";
+import { assertTestClockCanAdvance, TestRuntime, type TestDuration } from "./TestRuntime";
 
 export const SCENARIO_REPORT_SCHEMA_VERSION = "croco.scenario-report/v1" as const;
 
@@ -120,9 +120,11 @@ export type ScenarioRuntimeOptions = {
 
 type PlannedFailure = {
   readonly boundary: ScenarioBoundary;
+  readonly declarationIndex: number;
   readonly failure: ScenarioFailure;
   readonly point: string;
   remaining: number;
+  completedOperations: number;
 };
 
 /** Concrete Problem for `testing/scenario-contract-invalid` scenario validation failures. */
@@ -235,7 +237,14 @@ export class ScenarioRuntime {
   at(point: string, boundary: ScenarioBoundary, failure: ScenarioFailure): this {
     assertNonEmpty(point, "failure point");
     const remaining = failure.kind === "duplicate-delivery" ? 1 : failure.occurrences;
-    this.planned.push({ boundary, failure, point, remaining });
+    this.planned.push({
+      boundary,
+      declarationIndex: this.replayTimeline.length,
+      failure,
+      point,
+      remaining,
+      completedOperations: 0,
+    });
     this.replayTimeline.push(toReplayFailure(point, boundary, failure));
     return this;
   }
@@ -296,18 +305,31 @@ export class ScenarioRuntime {
       return result as T;
     }
 
-    this.consumePlannedFailure(planned);
-    if (planned.failure.kind === "lost-response") {
-      await this.executeOperation(operation);
+    const failure = planned.failure;
+    const runOperation = failure.kind === "lost-response" && planned.completedOperations === 0;
+    if (failure.virtualTimeAdvance !== undefined && !runOperation) {
+      assertTestClockCanAdvance(this.controls.clock);
     }
-    if (planned.failure.virtualTimeAdvance !== undefined) {
-      await this.advanceBy(planned.failure.virtualTimeAdvance);
+    this.consumePlannedFailure(planned);
+    if (runOperation) {
+      await this.executeOperation(operation);
+      if (failure.virtualTimeAdvance !== undefined) {
+        try {
+          assertTestClockCanAdvance(this.controls.clock);
+        } catch (conflict) {
+          this.restoreCompletedOperation(planned);
+          throw conflict;
+        }
+      }
+    }
+    if (failure.virtualTimeAdvance !== undefined) {
+      await this.advanceBy(failure.virtualTimeAdvance);
     }
 
-    this.recordTimeline("failure", point, { boundary, failure: planned.failure.kind });
-    this.recordProblem(planned.failure.problem);
-    this.injectedProblems.add(planned.failure.problem);
-    throw planned.failure.problem;
+    this.recordTimeline("failure", point, { boundary, failure: failure.kind });
+    this.recordProblem(failure.problem);
+    this.injectedProblems.add(failure.problem);
+    throw failure.problem;
   }
 
   async run(run: (scenario: ScenarioRuntime) => void | Promise<void>): Promise<ScenarioReport> {
@@ -370,9 +392,23 @@ export class ScenarioRuntime {
 
   private consumePlannedFailure(planned: PlannedFailure): void {
     planned.remaining -= 1;
+    if (planned.completedOperations > 0) {
+      planned.completedOperations -= 1;
+    }
     if (planned.remaining === 0) {
       this.planned.shift();
     }
+  }
+
+  private restoreCompletedOperation(planned: PlannedFailure): void {
+    if (planned.remaining === 0) {
+      const next = this.planned.findIndex(
+        ({ declarationIndex }) => declarationIndex > planned.declarationIndex,
+      );
+      this.planned.splice(next === -1 ? this.planned.length : next, 0, planned);
+    }
+    planned.remaining += 1;
+    planned.completedOperations += 1;
   }
 
   private findPlannedFailure(

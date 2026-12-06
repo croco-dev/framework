@@ -4,9 +4,10 @@
     {
       "package": "testing",
       "classification": "pure-contract",
-      "reason": "Keep a local TestClock monotonic when bounded advances overlap and reject concurrent drivers during a drain.",
+      "reason": "Keep virtual time monotonic and preserve planned failures when a drain prevents a scenario advance.",
       "files": {
-        "packages/testing/src/libs/TestRuntime.ts": "baa8e8b3f645f1a00f7d61d8141a05ed2074b0f45d8034f92fc0d989f5b7c9a2"
+        "packages/testing/src/libs/TestRuntime.ts": "741f27fa3b2eb0f5c9db716c8d04e2c28e0b7eec665afe29be4e034f3b4c2c6b",
+        "packages/testing/src/libs/ScenarioRuntime.ts": "880165b0d2f33c35d6bb3a4aba7cf3eeafc282296daa2efb8beeca9876db1bdf"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -17,7 +18,9 @@
           "constraints": ["Clock operations and their pending work are local to one test clock."],
           "references": [
             "packages/testing/src/libs/TestRuntime.ts",
-            "packages/testing/src/tests/TestRuntime.spec.ts"
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
           ]
         },
         "aws-lambda": {
@@ -27,7 +30,9 @@
           "constraints": ["Clock operations and their pending work are local to one test clock."],
           "references": [
             "packages/testing/src/libs/TestRuntime.ts",
-            "packages/testing/src/tests/TestRuntime.spec.ts"
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
           ]
         },
         "cloudflare": {
@@ -37,7 +42,9 @@
           "constraints": ["Clock operations and their pending work are local to one test clock."],
           "references": [
             "packages/testing/src/libs/TestRuntime.ts",
-            "packages/testing/src/tests/TestRuntime.spec.ts"
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
           ]
         }
       }
@@ -47,7 +54,7 @@
       "classification": "pure-contract",
       "reason": "Publish the generated Problem code and recovery metadata for overlapping TestClock operations.",
       "files": {
-        "packages/problems-core/src/generated/problem-code-registry.ts": "2aa848d76625e17ff5309a8000b74f6c1551404692d31778be2cce3b0cb07d40"
+        "packages/problems-core/src/generated/problem-code-registry.ts": "cd05ea7f09f123ae6b6225b2a03288376b20c1b42c1d8ad375c8405cc76909a3"
       },
       "catalogRuntimes": [],
       "profiles": {

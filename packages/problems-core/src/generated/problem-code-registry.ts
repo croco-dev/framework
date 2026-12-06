@@ -22164,8 +22164,8 @@ export type CrocoProblemRegistry = {
       readonly cookbookPath: "/reference/problem-recovery-cookbook/#testing-test-clock-overlap";
       readonly recovery: {
         readonly cause: "A drain overlaps another operation on the same TestClock.";
-        readonly userAction: "Await the active clock operation from the test before retrying.";
-        readonly operatorAction: "Sequence drain and advance calls on the same clock. Use clock.sleep() for delays inside scheduled callbacks.";
+        readonly userAction: "Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.";
+        readonly operatorAction: "Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.";
         readonly retryability: "conditional";
         readonly redactionPolicy: "safe-message";
         readonly telemetry: {
@@ -50266,9 +50266,10 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
       cookbookPath: "/reference/problem-recovery-cookbook/#testing-test-clock-overlap",
       recovery: {
         cause: "A drain overlaps another operation on the same TestClock.",
-        userAction: "Await the active clock operation from the test before retrying.",
+        userAction:
+          "Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.",
         operatorAction:
-          "Sequence drain and advance calls on the same clock. Use clock.sleep() for delays inside scheduled callbacks.",
+          "Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.",
         retryability: "conditional",
         redactionPolicy: "safe-message",
         telemetry: {

@@ -155,10 +155,17 @@ when the call was made, and reaching a later target never rewinds the clock. A f
 its own call, and queued advances can still run.
 
 `drain()` waits for every running callback to finish. An overlapping `drain()` or an advance during
-a drain rejects with `testing/test-clock-overlap`. Await the active clock operation before draining
-or advancing during a drain. Callback failures reject the driving operation, and one
-10,000-callback budget covers the entire operation, including sleep resolvers. Work not yet executed
-remains queued after a failure or budget exhaustion. External promises must still settle externally.
+a drain rejects with `testing/test-clock-overlap`. Complete any external work that the drain awaits
+before awaiting the active clock operation. A planned scenario timeout rejected by an active drain
+remains available for the next call to that boundary. If a lost-response operation finishes but an
+active drain prevents its planned time advance from starting, retrying that boundary resumes the
+injection without rerunning the completed operation.
+
+Scheduled callbacks can use `clock.sleep()` for delays on the same clock. If a callback tries to
+drive the clock and fails, correct it and rerun the test with a fresh clock. A failed advance may
+have already moved the clock and run callbacks. Check `clock.now` and the work already executed
+before repeating an advance. One 10,000-callback budget covers the driving operation, including
+sleep resolvers. Work that has yet to execute remains queued after a failure or budget exhaustion.
 
 Environment overrides are immutable per-kernel snapshots. They do not mutate `process.env`, which
 makes concurrent kernels safe and leaves the ambient environment unchanged. `network: "deny"` is

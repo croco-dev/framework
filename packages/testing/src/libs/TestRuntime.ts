@@ -93,17 +93,23 @@ class TestClockOverlapProblem extends Problem {
       "TestClock.drain() cannot run concurrently with advanceBy() or another drain().",
       {
         extensions: {
-          recovery: "Await the active clock operation before advancing or draining the clock.",
+          recovery:
+            "Complete any external work the drain awaits before awaiting the active clock operation.",
         },
       },
     );
   }
 }
 
+const drainingClocks = new WeakSet<TestClock>();
+
+export function assertTestClockCanAdvance(clock: TestClock): void {
+  if (drainingClocks.has(clock)) throw new TestClockOverlapProblem();
+}
+
 export class TestClock {
   private currentTimeMs: number;
   private advanceTail: Promise<void> | undefined;
-  private draining = false;
   private scheduledSequence = 0;
   private readonly scheduled = new Map<string, ScheduledEntry>();
   private readonly running = new Map<Promise<void>, ScheduledEntry>();
@@ -154,7 +160,7 @@ export class TestClock {
   }
 
   async advanceBy(duration: TestDuration): Promise<void> {
-    if (this.draining) throw new TestClockOverlapProblem();
+    assertTestClockCanAdvance(this);
     const targetTime = nextDateTime(this.currentTimeMs, parseDuration(duration));
     const advance = () => this.drainUntil(targetTime);
     const pending = this.advanceTail ? this.advanceTail.then(advance, advance) : advance();
@@ -167,12 +173,13 @@ export class TestClock {
   }
 
   async drain(): Promise<void> {
-    if (this.draining || this.advanceTail) throw new TestClockOverlapProblem();
-    this.draining = true;
+    if (this.advanceTail) throw new TestClockOverlapProblem();
+    assertTestClockCanAdvance(this);
+    drainingClocks.add(this);
     try {
       await this.drainUntil(Infinity);
     } finally {
-      this.draining = false;
+      drainingClocks.delete(this);
     }
   }
 
