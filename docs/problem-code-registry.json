@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1204,
+  "problemCount": 1205,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -32784,6 +32784,36 @@
         {
           "file": "packages/testing/src/libs/telemetry-testing.ts",
           "line": 57,
+          "column": 5,
+          "kind": "problem-constructor"
+        }
+      ]
+    },
+    {
+      "code": "testing/test-clock-overlap",
+      "category": "Conflict",
+      "status": 409,
+      "title": "Conflict",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#testing-test-clock-overlap",
+      "recovery": {
+        "cause": "A drain overlaps another operation on the same TestClock.",
+        "userAction": "Await the active clock operation from the test before retrying.",
+        "operatorAction": "Sequence drain and advance calls on the same clock. Use clock.sleep() for delays inside scheduled callbacks.",
+        "retryability": "conditional",
+        "redactionPolicy": "safe-message",
+        "telemetry": {
+          "eventName": "croco.problem.warning",
+          "severity": "warning",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/testing/src/libs/TestRuntime.ts",
+          "line": 90,
           "column": 5,
           "kind": "problem-constructor"
         }

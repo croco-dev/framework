@@ -150,8 +150,13 @@ the queue while tracking callback completion. Promise continuations settle befor
 and between virtual callbacks, before the next timestamp is chosen. This uses a Node microtask checkpoint without replacing global timers.
 `advanceBy()` never executes work beyond its target time; a callback sleeping past that target remains
 in progress until a later advance or drain. A bounded advance also returns while a callback waits for
-an external promise; only `drain()` waits for every running callback to finish. Callback failures reject
-the driving operation, and one
+an external promise. Concurrent advances run in call order. Each target is relative to the clock time
+when the call was made, and reaching a later target never rewinds the clock. A failed advance rejects
+its own call, and queued advances can still run.
+
+`drain()` waits for every running callback to finish. An overlapping `drain()` or an advance during
+a drain rejects with `testing/test-clock-overlap`. Await the active clock operation before draining
+or advancing during a drain. Callback failures reject the driving operation, and one
 10,000-callback budget covers the entire operation, including sleep resolvers. Work not yet executed
 remains queued after a failure or budget exhaustion. External promises must still settle externally.
 

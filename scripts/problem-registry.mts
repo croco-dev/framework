@@ -4790,6 +4790,15 @@ const recoveryMetadataByCode = {
     redactionPolicy: "public",
     severity: "error",
   }),
+  "testing/test-clock-overlap": recovery({
+    cause: "A drain overlaps another operation on the same TestClock.",
+    userAction: "Await the active clock operation from the test before retrying.",
+    operatorAction:
+      "Sequence drain and advance calls on the same clock. Use clock.sleep() for delays inside scheduled callbacks.",
+    retryability: "conditional",
+    redactionPolicy: "safe-message",
+    severity: "warning",
+  }),
   "testing/contract-generation-unsupported": recovery({
     cause:
       "Automatic contract-case generation encountered a schema shape outside its deterministic supported subset.",

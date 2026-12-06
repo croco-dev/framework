@@ -1,3 +1,4 @@
+import { nextTick } from "node:process";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSlidingWindowPolicy, SlidingWindowInMemoryStore } from "@croco/ratelimit-core";
 import { ExponentialBackoff } from "@croco/retry-core";
@@ -52,6 +53,129 @@ describe("TestRuntime", () => {
         source: "retry:late",
       },
     ]);
+  });
+
+  it("keeps concurrent advances monotonic and settles callbacks between timestamps", async () => {
+    const clock = fixedClock("2026-01-01T00:00:00.000Z");
+    const start = clock.now.getTime();
+    const observed: [string, number][] = [];
+    clock.schedule(async () => {
+      await clock.sleep(25);
+      observed.push(["resumed", clock.now.getTime() - start]);
+    }, 0);
+    clock.schedule(() => {
+      observed.push(["later", clock.now.getTime() - start]);
+    }, 75);
+
+    const longer = clock.advanceBy(500).then(() => clock.now.getTime() - start);
+    const shorter = clock.advanceBy(100).then(() => clock.now.getTime() - start);
+
+    expect(await Promise.all([longer, shorter])).toEqual([500, 500]);
+    expect(observed).toEqual([
+      ["resumed", 25],
+      ["later", 75],
+    ]);
+    expect(clock.now.getTime() - start).toBe(500);
+  });
+
+  it("schedules work registered at an advance boundary from the published clock time", async () => {
+    const clock = fixedClock("2026-01-01T00:00:00.000Z");
+    const start = clock.now.getTime();
+    const observed: number[] = [];
+    const longer = clock.advanceBy(500).then(() => clock.now.getTime() - start);
+    const shorter = clock.advanceBy(100).then(() => clock.now.getTime() - start);
+
+    // Register work at the first advance's completion boundary, before the queued advance runs.
+    const scheduled = new Promise<void>((resolve) => {
+      queueMicrotask(() => {
+        nextTick(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+          clock.schedule(() => {
+            observed.push(clock.now.getTime() - start);
+          }, 10);
+          resolve();
+        });
+      });
+    });
+
+    const [longerTime, shorterTime] = await Promise.all([longer, shorter, scheduled]);
+    expect([longerTime, shorterTime]).toEqual([500, 500]);
+    expect(clock.now.getTime() - start).toBe(500);
+    expect(observed).toEqual([]);
+    await clock.drain();
+    expect(observed).toEqual([510]);
+  });
+
+  it("lets a queued advance run after a previous advance rejects", async () => {
+    const clock = fixedClock("2026-01-01T00:00:00.000Z");
+    const start = clock.now.getTime();
+    const problem = new TestRuntimeConfigurationProblem("duration", "-1", "non-negative");
+    const observed: number[] = [];
+    clock.schedule(() => {
+      throw problem;
+    }, 10);
+    clock.schedule(() => {
+      observed.push(clock.now.getTime() - start);
+    }, 30);
+
+    const failed = clock.advanceBy(20);
+    const queued = clock.advanceBy(50);
+
+    await expect(failed).rejects.toBe(problem);
+    await queued;
+    expect(observed).toEqual([30]);
+    expect(clock.now.getTime() - start).toBe(50);
+  });
+
+  it("rejects a drain while a bounded advance owns the clock", async () => {
+    const clock = fixedClock("2026-01-01T00:00:00.000Z");
+    const start = clock.now.getTime();
+    const observed: number[] = [];
+    clock.schedule(() => {
+      observed.push(clock.now.getTime() - start);
+    }, 10);
+
+    const advancing = clock.advanceBy(5);
+    await expect(clock.drain()).rejects.toMatchObject({ code: "testing/test-clock-overlap" });
+    await advancing;
+    expect(observed).toEqual([]);
+    expect(clock.now.getTime() - start).toBe(5);
+
+    await clock.drain();
+    expect(observed).toEqual([10]);
+  });
+
+  it("rejects another driver while a drain waits for an external promise", async () => {
+    const clock = fixedClock("2026-01-01T00:00:00.000Z");
+    let markStarted = () => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    clock.schedule(async () => {
+      markStarted();
+      await gate;
+      await clock.sleep(10);
+    }, 0);
+
+    const draining = clock.drain();
+    try {
+      await started;
+      await expect(clock.advanceBy(5)).rejects.toMatchObject({
+        code: "testing/test-clock-overlap",
+      });
+      await expect(clock.drain()).rejects.toMatchObject({ code: "testing/test-clock-overlap" });
+    } finally {
+      release();
+      await draining;
+    }
+    expect(clock.now.toISOString()).toBe("2026-01-01T00:00:00.010Z");
+    await clock.advanceBy(5);
+    expect(clock.now.toISOString()).toBe("2026-01-01T00:00:00.015Z");
   });
 
   it("preserves insertion order for work scheduled at the same virtual time", async () => {

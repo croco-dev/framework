@@ -134,6 +134,34 @@ describe("ScenarioRuntime", () => {
     ]);
   });
 
+  it("reports monotonic virtual time when two timed boundaries run concurrently", async () => {
+    const problem = ProblemFactory.internalServerError("task/timeout", "Task timed out.");
+    const scenario = createScenarioRuntime({
+      scenarioId: "concurrent-boundary-timeouts",
+      initialTime: "2026-01-01T00:00:00.000Z",
+    })
+      .at("task.long", "task", timeout(problem, 500))
+      .at("task.short", "task", timeout(problem, 100))
+      .expectProblem("task/timeout", 2);
+
+    const report = await scenario.run(async () => {
+      const results = await Promise.allSettled([
+        scenario.execute("task.long", "task", () => undefined),
+        scenario.execute("task.short", "task", () => undefined),
+      ]);
+      expect(results).toEqual([
+        { status: "rejected", reason: problem },
+        { status: "rejected", reason: problem },
+      ]);
+    });
+
+    expect(report.replay.virtualTime).toBe("2026-01-01T00:00:00.500Z");
+    expect(report.timeline.filter(({ kind }) => kind === "time")).toMatchObject([
+      { name: "advance:500", at: "2026-01-01T00:00:00.500Z" },
+      { name: "advance:100", at: "2026-01-01T00:00:00.500Z" },
+    ]);
+  });
+
   it("replays the same seed and failure timeline into an identical report", async () => {
     const original = createScenarioRuntime({ scenarioId: "replayable", seed: "stable-seed" }).at(
       "task.publish",

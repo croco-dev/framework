@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "testing",
+      "classification": "pure-contract",
+      "reason": "Keep a local TestClock monotonic when bounded advances overlap and reject concurrent drivers during a drain.",
+      "files": {
+        "packages/testing/src/libs/TestRuntime.ts": "baa8e8b3f645f1a00f7d61d8141a05ed2074b0f45d8034f92fc0d989f5b7c9a2"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from the Kubernetes Node Host.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from the AWS Lambda Host.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from a Cloudflare Worker or Node Container.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Publish the generated Problem code and recovery metadata for overlapping TestClock operations.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "2aa848d76625e17ff5309a8000b74f6c1551404692d31778be2cce3b0cb07d40"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
