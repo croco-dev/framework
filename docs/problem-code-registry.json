@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1204,
+  "problemCount": 1205,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -32753,7 +32753,7 @@
       "sources": [
         {
           "file": "packages/testing/src/libs/ScenarioRuntime.ts",
-          "line": 131,
+          "line": 133,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -32784,6 +32784,36 @@
         {
           "file": "packages/testing/src/libs/telemetry-testing.ts",
           "line": 57,
+          "column": 5,
+          "kind": "problem-constructor"
+        }
+      ]
+    },
+    {
+      "code": "testing/test-clock-overlap",
+      "category": "Conflict",
+      "status": 409,
+      "title": "Conflict",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#testing-test-clock-overlap",
+      "recovery": {
+        "cause": "A drain overlaps another operation on the same TestClock.",
+        "userAction": "Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.",
+        "operatorAction": "Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.",
+        "retryability": "conditional",
+        "redactionPolicy": "safe-message",
+        "telemetry": {
+          "eventName": "croco.problem.warning",
+          "severity": "warning",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/testing/src/libs/TestRuntime.ts",
+          "line": 90,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -36300,7 +36330,7 @@
       "className": "ReplayedScenarioProblem",
       "source": {
         "file": "packages/testing/src/libs/ScenarioRuntime.ts",
-        "line": 140,
+        "line": 142,
         "column": 1,
         "kind": "problem-class"
       },

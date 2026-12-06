@@ -85,8 +85,31 @@ export class TestRuntimeDrainProblem extends Problem {
   }
 }
 
+class TestClockOverlapProblem extends Problem {
+  constructor() {
+    super(
+      "testing/test-clock-overlap",
+      ProblemCategory.Conflict,
+      "TestClock.drain() cannot run concurrently with advanceBy() or another drain().",
+      {
+        extensions: {
+          recovery:
+            "Complete any external work the drain awaits before awaiting the active clock operation.",
+        },
+      },
+    );
+  }
+}
+
+const drainingClocks = new WeakSet<TestClock>();
+
+export function assertTestClockCanAdvance(clock: TestClock): void {
+  if (drainingClocks.has(clock)) throw new TestClockOverlapProblem();
+}
+
 export class TestClock {
   private currentTimeMs: number;
+  private advanceTail: Promise<void> | undefined;
   private scheduledSequence = 0;
   private readonly scheduled = new Map<string, ScheduledEntry>();
   private readonly running = new Map<Promise<void>, ScheduledEntry>();
@@ -137,13 +160,27 @@ export class TestClock {
   }
 
   async advanceBy(duration: TestDuration): Promise<void> {
+    assertTestClockCanAdvance(this);
     const targetTime = nextDateTime(this.currentTimeMs, parseDuration(duration));
-    await this.drainUntil(targetTime);
-    this.currentTimeMs = targetTime;
+    const advance = () => this.drainUntil(targetTime);
+    const pending = this.advanceTail ? this.advanceTail.then(advance, advance) : advance();
+    this.advanceTail = pending;
+    try {
+      await pending;
+    } finally {
+      if (this.advanceTail === pending) this.advanceTail = undefined;
+    }
   }
 
   async drain(): Promise<void> {
-    await this.drainUntil(Infinity);
+    if (this.advanceTail) throw new TestClockOverlapProblem();
+    assertTestClockCanAdvance(this);
+    drainingClocks.add(this);
+    try {
+      await this.drainUntil(Infinity);
+    } finally {
+      drainingClocks.delete(this);
+    }
   }
 
   private async drainUntil(targetTime: number): Promise<void> {
@@ -154,8 +191,12 @@ export class TestClock {
       if (this.failures.length > 0) throw this.failures.shift();
       const next = this.nextScheduled();
       if (!next || next.dueAtMs > targetTime) {
-        // A bounded advance leaves sleeps beyond its horizon for a later advance.
-        if (this.running.size === 0 || Number.isFinite(targetTime)) return;
+        if (Number.isFinite(targetTime)) {
+          // Publish the target before a continuation can schedule work against the old time.
+          this.currentTimeMs = Math.max(this.currentTimeMs, targetTime);
+          return;
+        }
+        if (this.running.size === 0) return;
         let notify = () => {};
         const scheduled = new Promise<void>((resolve) => {
           notify = resolve;

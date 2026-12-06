@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1204;
+  readonly problemCount: 1205;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -22157,6 +22157,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "testing/test-clock-overlap";
+      readonly category: "Conflict";
+      readonly status: 409;
+      readonly title: "Conflict";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#testing-test-clock-overlap";
+      readonly recovery: {
+        readonly cause: "A drain overlaps another operation on the same TestClock.";
+        readonly userAction: "Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.";
+        readonly operatorAction: "Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.";
+        readonly retryability: "conditional";
+        readonly redactionPolicy: "safe-message";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.warning";
+          readonly severity: "warning";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "testing/test-kernel-disposal-failed";
       readonly category: "InternalServerError";
       readonly status: 500;
@@ -24468,7 +24488,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1204,
+  problemCount: 1205,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -50231,6 +50251,30 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         telemetry: {
           eventName: "croco.problem.error",
           severity: "error",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "testing/test-clock-overlap",
+      category: "Conflict",
+      status: 409,
+      title: "Conflict",
+      cookbookPath: "/reference/problem-recovery-cookbook/#testing-test-clock-overlap",
+      recovery: {
+        cause: "A drain overlaps another operation on the same TestClock.",
+        userAction:
+          "Complete any external work the drain awaits before awaiting the active operation. Check clock.now and which callbacks ran before retrying an advance.",
+        operatorAction:
+          "Use clock.sleep() for delays inside scheduled callbacks. If a callback tried to drive the clock and failed, correct it and rerun the test with a fresh clock.",
+        retryability: "conditional",
+        redactionPolicy: "safe-message",
+        telemetry: {
+          eventName: "croco.problem.warning",
+          severity: "warning",
           attributes: ["problem.code", "problem.category", "problem.status"],
         },
       },

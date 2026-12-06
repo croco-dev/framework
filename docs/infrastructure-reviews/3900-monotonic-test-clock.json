@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "testing",
+      "classification": "pure-contract",
+      "reason": "Keep virtual time monotonic and preserve planned failures when a drain prevents a scenario advance.",
+      "files": {
+        "packages/testing/src/libs/TestRuntime.ts": "741f27fa3b2eb0f5c9db716c8d04e2c28e0b7eec665afe29be4e034f3b4c2c6b",
+        "packages/testing/src/libs/ScenarioRuntime.ts": "880165b0d2f33c35d6bb3a4aba7cf3eeafc282296daa2efb8beeca9876db1bdf"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from the Kubernetes Node Host.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from the AWS Lambda Host.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "This change coordinates the Node test harness's in-memory clock. It uses no capabilities, storage, or lifecycle from a Cloudflare Worker or Node Container.",
+          "providers": [],
+          "constraints": ["Clock operations and their pending work are local to one test clock."],
+          "references": [
+            "packages/testing/src/libs/TestRuntime.ts",
+            "packages/testing/src/tests/TestRuntime.spec.ts",
+            "packages/testing/src/libs/ScenarioRuntime.ts",
+            "packages/testing/src/tests/ScenarioRuntime.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Publish the generated Problem code and recovery metadata for overlapping TestClock operations.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "cd05ea7f09f123ae6b6225b2a03288376b20c1b42c1d8ad375c8405cc76909a3"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated entry is static Problem metadata with no host capability, storage, or lifecycle requirement.",
+          "providers": ["@croco/problems-core"],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "packages/testing/src/libs/TestRuntime.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

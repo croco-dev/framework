@@ -134,6 +134,138 @@ describe("ScenarioRuntime", () => {
     ]);
   });
 
+  it("reports monotonic virtual time when two timed boundaries run concurrently", async () => {
+    const problem = ProblemFactory.internalServerError("task/timeout", "Task timed out.");
+    const scenario = createScenarioRuntime({
+      scenarioId: "concurrent-boundary-timeouts",
+      initialTime: "2026-01-01T00:00:00.000Z",
+    })
+      .at("task.long", "task", timeout(problem, 500))
+      .at("task.short", "task", timeout(problem, 100))
+      .expectProblem("task/timeout", 2);
+
+    const report = await scenario.run(async () => {
+      const results = await Promise.allSettled([
+        scenario.execute("task.long", "task", () => undefined),
+        scenario.execute("task.short", "task", () => undefined),
+      ]);
+      expect(results).toEqual([
+        { status: "rejected", reason: problem },
+        { status: "rejected", reason: problem },
+      ]);
+    });
+
+    expect(report.replay.virtualTime).toBe("2026-01-01T00:00:00.500Z");
+    expect(report.timeline.filter(({ kind }) => kind === "time")).toMatchObject([
+      { name: "advance:500", at: "2026-01-01T00:00:00.500Z" },
+      { name: "advance:100", at: "2026-01-01T00:00:00.500Z" },
+    ]);
+  });
+
+  it("keeps a planned timeout available when a concurrent drain rejects the advance", async () => {
+    const problem = ProblemFactory.internalServerError("task/timeout", "Task timed out.");
+    const scenario = createScenarioRuntime({ scenarioId: "timeout-during-drain" })
+      .at("task.publish", "task", timeout(problem, 100))
+      .expectProblem("task/timeout");
+    const clock = scenario.controls.clock;
+    let ranOperation = false;
+    const operation = () => {
+      ranOperation = true;
+    };
+
+    const report = await scenario.run(async () => {
+      const draining = clock.drain();
+      try {
+        await expect(scenario.execute("task.publish", "task", operation)).rejects.toMatchObject({
+          code: "testing/test-clock-overlap",
+        });
+      } finally {
+        await draining;
+      }
+
+      await expect(scenario.execute("task.publish", "task", operation)).rejects.toBe(problem);
+    });
+
+    expect(ranOperation).toBe(false);
+    expect(report.replay.virtualTime).toBe("2026-01-01T00:00:00.100Z");
+  });
+
+  it("lets a timed lost-response operation finish an active drain before advancing", async () => {
+    const problem = ProblemFactory.internalServerError("task/response-lost", "Response was lost.");
+    const scenario = createScenarioRuntime({ scenarioId: "lost-response-after-drain" })
+      .at("task.publish", "task", { ...loseResponse(problem), virtualTimeAdvance: 100 })
+      .expectProblem(problem.code);
+    let operations = 0;
+
+    const report = await scenario.run(async () => {
+      const draining = scenario.controls.clock.drain();
+      try {
+        await expect(
+          scenario.execute("task.publish", "task", async () => {
+            operations += 1;
+            await draining;
+          }),
+        ).rejects.toBe(problem);
+      } finally {
+        await draining;
+      }
+    });
+
+    expect(operations).toBe(1);
+    expect(report.replay.virtualTime).toBe("2026-01-01T00:00:00.100Z");
+  });
+
+  it("resumes a timed lost-response injection without repeating its completed operation", async () => {
+    const problem = ProblemFactory.internalServerError("task/response-lost", "Response was lost.");
+    const nextProblem = ProblemFactory.internalServerError(
+      "task/next-failure",
+      "Another task failed.",
+    );
+    const scenario = createScenarioRuntime({ scenarioId: "lost-response-during-drain" })
+      .at("task.publish", "task", { ...loseResponse(problem), virtualTimeAdvance: 100 })
+      .at("task.next", "task", terminalFailure(nextProblem))
+      .expectProblem(problem.code)
+      .expectProblem(nextProblem.code);
+    let operations = 0;
+    let completeOperation = () => {};
+    const operationGate = new Promise<void>((resolve) => {
+      completeOperation = resolve;
+    });
+    let releaseDrain = () => {};
+    const drainGate = new Promise<void>((resolve) => {
+      releaseDrain = resolve;
+    });
+    const operation = async () => {
+      operations += 1;
+      await operationGate;
+    };
+
+    const report = await scenario.run(async () => {
+      const clock = scenario.controls.clock;
+      const executing = scenario.execute("task.publish", "task", operation);
+      clock.schedule(() => drainGate, 0);
+      const draining = clock.drain();
+      try {
+        completeOperation();
+        await expect(executing).rejects.toMatchObject({ code: "testing/test-clock-overlap" });
+      } finally {
+        releaseDrain();
+        await draining;
+      }
+
+      await expect(scenario.execute("task.next", "task", () => undefined)).rejects.toThrow(
+        "before ordered failure point 'task.publish'",
+      );
+      await expect(scenario.execute("task.publish", "task", operation)).rejects.toBe(problem);
+      await expect(scenario.execute("task.next", "task", () => undefined)).rejects.toBe(
+        nextProblem,
+      );
+    });
+
+    expect(operations).toBe(1);
+    expect(report.replay.virtualTime).toBe("2026-01-01T00:00:00.100Z");
+  });
+
   it("replays the same seed and failure timeline into an identical report", async () => {
     const original = createScenarioRuntime({ scenarioId: "replayable", seed: "stable-seed" }).at(
       "task.publish",
