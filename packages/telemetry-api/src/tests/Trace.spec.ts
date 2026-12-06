@@ -95,8 +95,13 @@ function createMockTracer(mockSpan: Span): Tracer {
 function createTracedAsyncIterable<ReturnType>(
   iterable: AsyncIterable<ReturnType>,
   mockSpan: Span,
+  ...additionalSpans: Span[]
 ): AsyncIterable<ReturnType> {
-  vi.spyOn(tracerModule, "getTracer").mockReturnValue(createMockTracer(mockSpan));
+  const startSpan = vi.fn(() => mockSpan).mockReturnValueOnce(mockSpan);
+  for (const span of additionalSpans) {
+    startSpan.mockReturnValueOnce(span);
+  }
+  vi.spyOn(tracerModule, "getTracer").mockReturnValue({ ...createMockTracer(mockSpan), startSpan });
 
   class TestService {
     stream(): AsyncIterable<ReturnType> {
@@ -665,6 +670,255 @@ describe("Trace return value identity", () => {
 });
 
 describe("Trace async iterable lifecycle", () => {
+  it.each(["sequential", "concurrent"])("should preserve %s traversals", async (mode) => {
+    const firstSpan = createMockSpan();
+    const secondSpan = createMockSpan();
+    const iterable = createTracedAsyncIterable(
+      {
+        async *[Symbol.asyncIterator]() {
+          yield 1;
+          yield 4;
+        },
+      },
+      firstSpan.span,
+      secondSpan.span,
+    );
+
+    const collect = async () => {
+      const values: number[] = [];
+      for await (const value of iterable) {
+        values.push(value);
+      }
+      return values;
+    };
+
+    const values =
+      mode === "sequential"
+        ? [await collect(), await collect()]
+        : await Promise.all([collect(), collect()]);
+
+    expect(values).toEqual([
+      [1, 4],
+      [1, 4],
+    ]);
+    expect(firstSpan.end).toHaveBeenCalledOnce();
+    expect(secondSpan.end).toHaveBeenCalledOnce();
+  });
+
+  it("should claim the invocation span on first use and keep its parent for later traversals", async () => {
+    const parentContext = trace.setSpan(context.active(), createMockSpan().span);
+    const consumerContext = trace.setSpan(context.active(), createMockSpan().span);
+    const methodSpan = createMockSpan().span;
+    const siblingSpan = createMockSpan().span;
+    const iterable = context.with(parentContext, () =>
+      createTracedAsyncIterable(
+        {
+          async *[Symbol.asyncIterator]() {
+            yield trace.getSpan(context.active());
+          },
+        },
+        methodSpan,
+        siblingSpan,
+      ),
+    );
+    const startSpan = vi.mocked(getTracer().startSpan);
+
+    await context.with(consumerContext, async () => {
+      const first = iterable[Symbol.asyncIterator]();
+      const second = iterable[Symbol.asyncIterator]();
+
+      expect(startSpan).toHaveBeenCalledTimes(1);
+      expect((await second.next()).value).toBe(methodSpan);
+      await second.return?.();
+
+      expect(startSpan).toHaveBeenCalledTimes(1);
+      expect((await first.next()).value).toBe(siblingSpan);
+      await first.return?.();
+    });
+
+    expect(startSpan).toHaveBeenCalledTimes(2);
+    expect(startSpan).toHaveBeenNthCalledWith(
+      1,
+      "async-iterable-operation",
+      undefined,
+      parentContext,
+    );
+    expect(startSpan).toHaveBeenNthCalledWith(
+      2,
+      "async-iterable-operation",
+      undefined,
+      parentContext,
+    );
+  });
+
+  it.each(["cancellation", "failure"])("should isolate %s to its own traversal", async (mode) => {
+    const firstSpan = createMockSpan();
+    const secondSpan = createMockSpan();
+    const failure = new Error("first traversal failed");
+    const firstCleanup = vi.fn(
+      async (): Promise<IteratorResult<number>> => ({ done: true, value: undefined }),
+    );
+    const secondCleanup = vi.fn(
+      async (): Promise<IteratorResult<number>> => ({ done: true, value: undefined }),
+    );
+    const firstNext = vi
+      .fn<() => Promise<IteratorResult<number>>>()
+      .mockResolvedValueOnce({ done: false, value: 1 })
+      .mockRejectedValueOnce(failure);
+    const secondNext = vi
+      .fn<() => Promise<IteratorResult<number>>>()
+      .mockResolvedValueOnce({ done: false, value: 2 })
+      .mockResolvedValueOnce({ done: false, value: 4 })
+      .mockResolvedValue({ done: true, value: undefined });
+    const iterable = createTracedAsyncIterable(
+      {
+        [Symbol.asyncIterator]: vi
+          .fn<() => AsyncIterator<number>>()
+          .mockReturnValueOnce({ next: firstNext, return: firstCleanup })
+          .mockReturnValueOnce({ next: secondNext, return: secondCleanup }),
+      },
+      firstSpan.span,
+      secondSpan.span,
+    );
+    const first = iterable[Symbol.asyncIterator]();
+    const second = iterable[Symbol.asyncIterator]();
+
+    await expect(first.next()).resolves.toEqual({ done: false, value: 1 });
+    await expect(second.next()).resolves.toEqual({ done: false, value: 2 });
+    if (mode === "failure") {
+      await expect(first.next()).rejects.toBe(failure);
+      expect(firstSpan.recordException).toHaveBeenCalledOnce();
+    } else {
+      await expect(first.return?.()).resolves.toEqual({ done: true, value: undefined });
+    }
+
+    await expect(first.return?.()).resolves.toEqual({ done: true, value: undefined });
+    expect(firstCleanup).toHaveBeenCalledOnce();
+    expect(firstSpan.end).toHaveBeenCalledOnce();
+    expect(secondSpan.end).not.toHaveBeenCalled();
+    await expect(second.next()).resolves.toEqual({ done: false, value: 4 });
+    await expect(second.next()).resolves.toEqual({ done: true, value: undefined });
+    expect(secondCleanup).not.toHaveBeenCalled();
+    expect(secondSpan.recordException).not.toHaveBeenCalled();
+    expect(secondSpan.end).toHaveBeenCalledOnce();
+  });
+
+  it.each(["during acquisition", "after acquisition"])(
+    "should preserve operation order and clean up a shared source iterator only once when canceled %s",
+    async (mode) => {
+      const methodSpan = createMockSpan();
+      const otherSpan = createMockSpan();
+      let resolveRead: ((result: IteratorResult<number>) => void) | undefined;
+      const pendingRead = new Promise<IteratorResult<number>>((resolve) => {
+        resolveRead = resolve;
+      });
+      const cleanup = vi
+        .fn<() => Promise<IteratorResult<number>>>()
+        .mockResolvedValueOnce({ done: true, value: undefined })
+        .mockRejectedValue(new Error("source was already closed"));
+      const source = {
+        next: vi
+          .fn<() => Promise<IteratorResult<number>>>()
+          .mockResolvedValueOnce({ done: false, value: 1 })
+          .mockReturnValueOnce(pendingRead)
+          .mockResolvedValueOnce({ done: false, value: 9 }),
+        return: cleanup,
+      };
+      let acquired = 0;
+      let cancellation: Promise<IteratorResult<number>> | undefined;
+      const iterable = createTracedAsyncIterable(
+        {
+          [Symbol.asyncIterator]() {
+            acquired++;
+            if (acquired === 2 && mode === "during acquisition") {
+              cancellation = second.return?.();
+            }
+            return source;
+          },
+        },
+        methodSpan.span,
+        otherSpan.span,
+      );
+      const first = iterable[Symbol.asyncIterator]();
+      const second = iterable[Symbol.asyncIterator]();
+
+      await expect(first.next()).resolves.toEqual({ done: false, value: 1 });
+      const read = second.next();
+      const close = cancellation ?? second.return?.();
+      const readAfterClose = first.next();
+      resolveRead?.({ done: false, value: 4 });
+
+      await expect(read).resolves.toEqual({ done: false, value: 4 });
+      await expect(close).resolves.toEqual({ done: true, value: undefined });
+      await expect(readAfterClose).resolves.toEqual({ done: true, value: undefined });
+      await expect(first.return?.()).resolves.toEqual({ done: true, value: undefined });
+
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(methodSpan.end).toHaveBeenCalledOnce();
+      expect(otherSpan.end).not.toHaveBeenCalled();
+    },
+  );
+
+  it("should preserve read order when a reentrant factory returns the same source", async () => {
+    const methodSpan = createMockSpan();
+    const otherSpan = createMockSpan();
+    const next = vi
+      .fn<() => Promise<IteratorResult<number>>>()
+      .mockResolvedValueOnce({ done: false, value: 1 })
+      .mockResolvedValueOnce({ done: false, value: 4 });
+    const sourceIterator = { next };
+    let acquired = 0;
+    let laterRead: Promise<IteratorResult<number>> | undefined;
+    const iterable = createTracedAsyncIterable(
+      {
+        [Symbol.asyncIterator]() {
+          acquired++;
+          if (acquired === 1) {
+            laterRead = later.next();
+          }
+          return sourceIterator;
+        },
+      },
+      methodSpan.span,
+      otherSpan.span,
+    );
+
+    const first = iterable[Symbol.asyncIterator]();
+    const later = iterable[Symbol.asyncIterator]();
+    await expect(first.next()).resolves.toEqual({ done: false, value: 1 });
+    await expect(laterRead).resolves.toEqual({ done: false, value: 4 });
+    await first.return?.();
+    expect(methodSpan.end).toHaveBeenCalledOnce();
+    expect(otherSpan.end).not.toHaveBeenCalled();
+  });
+
+  it("should reserve the method span before the source factory starts another traversal", async () => {
+    const methodSpan = createMockSpan().span;
+    const siblingSpan = createMockSpan().span;
+    let acquired = 0;
+    let laterRead: Promise<IteratorResult<Span | undefined>> | undefined;
+    const iterable = createTracedAsyncIterable<Span | undefined>(
+      {
+        [Symbol.asyncIterator]() {
+          acquired++;
+          if (acquired === 1) {
+            laterRead = later.next();
+          }
+          return { next: async () => ({ done: false, value: trace.getSpan(context.active()) }) };
+        },
+      },
+      methodSpan,
+      siblingSpan,
+    );
+
+    const first = iterable[Symbol.asyncIterator]();
+    const later = iterable[Symbol.asyncIterator]();
+    expect((await first.next()).value).toBe(methodSpan);
+    expect((await laterRead)?.value).toBe(siblingSpan);
+    await first.return?.();
+    await later.return?.();
+  });
+
   it("should allow the acquired iterator to be consumed as an async iterable", async () => {
     const mockSpan = createMockSpan();
     const iterable: AsyncIterable<number> = {
@@ -723,6 +977,71 @@ describe("Trace async iterable lifecycle", () => {
       expect.objectContaining({ message: "iterator acquisition failed" }),
     );
     expect(mockSpan.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("should queue cancellation triggered during iterator acquisition", async () => {
+    const methodSpan = createMockSpan();
+    const cleanup = vi.fn(
+      async (): Promise<IteratorResult<number>> => ({ done: true, value: undefined }),
+    );
+    const controller = new AbortController();
+    const iterable = createTracedAsyncIterable(
+      {
+        [Symbol.asyncIterator]() {
+          controller.abort();
+          return { next: async () => ({ done: false, value: 4 }), return: cleanup };
+        },
+      },
+      methodSpan.span,
+    );
+    const iterator = iterable[Symbol.asyncIterator]();
+    let cancellation: Promise<IteratorResult<number>> | undefined;
+    controller.signal.addEventListener(
+      "abort",
+      () => {
+        cancellation = iterator.return?.();
+      },
+      { once: true },
+    );
+
+    await expect(iterator.next()).resolves.toEqual({ done: false, value: 4 });
+    await expect(cancellation).resolves.toEqual({ done: true, value: undefined });
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(methodSpan.end).toHaveBeenCalledOnce();
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it("should end the span when recording an iterator acquisition error fails", async () => {
+    const methodSpan = createMockSpan();
+    const iterable = createTracedAsyncIterable(
+      {
+        [Symbol.asyncIterator]() {
+          throw Object.create(null);
+        },
+      },
+      methodSpan.span,
+    );
+    const iterator = iterable[Symbol.asyncIterator]();
+
+    await expect(iterator.next()).rejects.toBeInstanceOf(TypeError);
+    expect(methodSpan.end).toHaveBeenCalledOnce();
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it("should record an invalid iterator result and close the traversal", async () => {
+    const methodSpan = createMockSpan();
+    const createIterator = vi.fn(() => null as unknown as AsyncIterator<number>);
+    const iterable = createTracedAsyncIterable(
+      { [Symbol.asyncIterator]: createIterator },
+      methodSpan.span,
+    );
+    const iterator = iterable[Symbol.asyncIterator]();
+
+    await expect(iterator.next()).rejects.toBeInstanceOf(TypeError);
+    expect(methodSpan.recordException).toHaveBeenCalledOnce();
+    expect(methodSpan.end).toHaveBeenCalledOnce();
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+    expect(createIterator).toHaveBeenCalledOnce();
   });
 
   it("should end the span once after normal completion without cleaning up again", async () => {
