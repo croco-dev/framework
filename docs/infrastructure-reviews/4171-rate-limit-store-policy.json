@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "ratelimit-core",
+      "classification": "pure-contract",
+      "reason": "In-memory admission rejects an incompatible policy before quota arithmetic or state access. The limiter propagates policy configuration Problems.",
+      "files": {
+        "packages/ratelimit-core/src/index.ts": "72b93dca5845a5ba11ef4749aa13d2bf58f249a4f4cf08b3c92ee9a54169061c",
+        "packages/ratelimit-core/src/libs/InMemoryRateLimitStore.ts": "9e39a14787796abec2d0022c5990c16027bf89b5eb444e8fb2fd1fb994a81f30",
+        "packages/ratelimit-core/src/libs/RateLimiter.ts": "256345e4d5db5b5bba2735cc056e1503b9a014d36c1ee34cb5aea45a9dd80ed8",
+        "packages/ratelimit-core/src/libs/problems/RateLimitConfigProblems.ts": "ed34a4ada85dc865cb1d671792a72c8605a08aadd336938466959af2adede12f"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no Kubernetes Node Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-core"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-core/src/libs/InMemoryRateLimitStore.ts",
+            "packages/ratelimit-core/src/libs/RateLimiter.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no AWS Lambda Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-core"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-core/src/libs/InMemoryRateLimitStore.ts",
+            "packages/ratelimit-core/src/libs/RateLimiter.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no Cloudflare Workers Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-core"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-core/src/libs/InMemoryRateLimitStore.ts",
+            "packages/ratelimit-core/src/libs/RateLimiter.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "ratelimit-upstash",
+      "classification": "pure-contract",
+      "reason": "The Upstash adapter retains its configuration Problem and marks it as such at the core limiter boundary. Its admission check raises the Problem before making a Redis call.",
+      "files": {
+        "packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts": "bbabeb11b09ea89beeb5d79b035f90d2efa54fc4e5ccd577c8b024bdb7d20865"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no Kubernetes Node Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-upstash"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-upstash/src/libs/UpstashRateLimitStore.ts",
+            "packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no AWS Lambda Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-upstash"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-upstash/src/libs/UpstashRateLimitStore.ts",
+            "packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Policy compatibility and error classification run before storage access and use no Cloudflare Workers Host capability or lifecycle hook.",
+          "providers": ["@croco/ratelimit-upstash"],
+          "constraints": [
+            "The compatibility check applies before quota storage. This review covers policy configuration errors."
+          ],
+          "references": [
+            "packages/ratelimit-upstash/src/libs/UpstashRateLimitStore.ts",
+            "packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

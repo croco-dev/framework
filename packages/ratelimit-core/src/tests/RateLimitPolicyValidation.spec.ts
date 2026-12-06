@@ -12,7 +12,7 @@ import {
 } from "../libs/RateLimiter";
 import { parseWindowMs } from "../libs/types";
 import type { RateLimitStore } from "../libs/RateLimitStore";
-import type { RateLimitPolicy } from "../libs/types";
+import type { LegacyFixedWindowPolicy, RateLimitPolicy } from "../libs/types";
 
 const policies = [
   { name: "fixed", algorithm: "fixed", limit: 2, windowMs: 1000 },
@@ -100,6 +100,45 @@ describe("RateLimitPolicyValidation", () => {
       },
     );
   }
+
+  const legacyFixed: LegacyFixedWindowPolicy = Object.freeze({
+    name: "legacy",
+    limit: 1,
+    windowMs: 1000,
+  });
+
+  it.each([
+    [policies[0], policies[1]],
+    [policies[1], policies[2]],
+    [policies[2], policies[1]],
+    [policies[1], legacyFixed],
+  ] as const)(
+    "rejects incompatible store and policy pair %j %j before using quota",
+    async (storePolicy, requestPolicy) => {
+      const store = createStore(storePolicy);
+      const limiter = new RateLimiter(store, () => "key", { failOpen: true });
+      const mismatch = {
+        ...configProblem,
+        extensions: { field: "algorithm", value: requestPolicy.algorithm ?? "fixed" },
+      };
+
+      await expect(store.check("key", requestPolicy)).rejects.toMatchObject(mismatch);
+      await expect(limiter.check({ get: () => undefined }, requestPolicy)).rejects.toMatchObject(
+        mismatch,
+      );
+      await expect(
+        limiter.checkWithKey("key", requestPolicy, { failOpen: false }),
+      ).rejects.toMatchObject(mismatch);
+      expect(await store.getStats()).toEqual({ allowed: 0, denied: 0, total: 0 });
+      expect(await store.check("key", storePolicy)).toMatchObject({ success: true, remaining: 1 });
+    },
+  );
+
+  it("enforces legacy fixed-window quota through the store directly", async () => {
+    const store = new FixedWindowInMemoryStore({ now: () => 10_000, pruneIntervalMs: 0 });
+    expect(await store.check("key", legacyFixed)).toMatchObject({ success: true, remaining: 0 });
+    expect(await store.check("key", legacyFixed)).toMatchObject({ success: false, remaining: 0 });
+  });
 
   it.each([NaN, Infinity, -Infinity, 0, -0.5, Number.MAX_SAFE_INTEGER + 1, Number.MIN_VALUE])(
     "rejects invalid or unrepresentable token refill rates (%s)",

@@ -11,9 +11,9 @@ const packageDir = resolve(__dirname, "../..");
 const rootDir = resolve(packageDir, "../..");
 const spawnTimeoutMs = 180_000;
 
-describe("published rate-limit policy types", () => {
+describe("published rate-limit policy contract", () => {
   it(
-    "preserves exhaustive algorithm-specific declarations in a clean packed consumer",
+    "preserves algorithm-specific declarations and configuration errors in a clean packed consumer",
     () => {
       const packRoot = mkdtempSync(join(tmpdir(), "croco-ratelimit-core-pack-"));
       const consumerRoot = mkdtempSync(join(tmpdir(), "croco-ratelimit-core-consumer-"));
@@ -50,6 +50,7 @@ describe("published rate-limit policy types", () => {
         writeConsumerTypecheck(consumerRoot);
         run("pnpm", ["add", "--prod", rateLimitCoreTarball, "--ignore-scripts"], consumerRoot);
         run("node", [tscPath(), "-p", "tsconfig.json"], consumerRoot);
+        run("node", ["--input-type=module", "-e", mixedModuleCheck], consumerRoot);
       } finally {
         rmSync(packRoot, { force: true, recursive: true });
         rmSync(consumerRoot, { force: true, recursive: true });
@@ -58,6 +59,19 @@ describe("published rate-limit policy types", () => {
     spawnTimeoutMs,
   );
 });
+
+const mixedModuleCheck = [
+  'import assert from "node:assert/strict";',
+  'import { createRequire } from "node:module";',
+  'import * as esm from "@croco/ratelimit-core";',
+  'const commonjs = createRequire(import.meta.url)("@croco/ratelimit-core");',
+  "for (const [limiterModule, storeModule] of [[esm, commonjs], [commonjs, esm]]) {",
+  "  const store = new storeModule.FixedWindowInMemoryStore({ pruneIntervalMs: 0 });",
+  '  const limiter = new limiterModule.RateLimiter(store, () => "key", { failOpen: true });',
+  '  const policy = limiterModule.createSlidingWindowPolicy("sliding", 1, 1_000);',
+  '  await assert.rejects(limiter.checkWithKey("key", policy), storeModule.RateLimitPolicyProblem);',
+  "}",
+].join("\n");
 
 function ensureBuilt(): void {
   const packages = [

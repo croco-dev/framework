@@ -9,7 +9,10 @@ import {
 import { RateLimit } from "../libs/decorators/RateLimit";
 import { RateLimitExceededProblem } from "../libs/problems/RateLimitExceededProblem";
 import { RateLimiter } from "../libs/RateLimiter";
-import { SlidingWindowInMemoryStore } from "../libs/InMemoryRateLimitStore";
+import {
+  SlidingWindowInMemoryStore,
+  TokenBucketInMemoryStore,
+} from "../libs/InMemoryRateLimitStore";
 import { RateLimitKeyBuilder } from "../libs/RateLimitKeyBuilder";
 import type { RateLimitPolicy, RateLimitResult } from "../libs/types";
 
@@ -232,6 +235,25 @@ describe("RateLimitGuard", () => {
     await guard.canActivate(context);
 
     expect(store.get("rateLimitResult")).toEqual(successResult);
+  });
+
+  it("rejects an incompatible store for the decorator's default sliding policy", async () => {
+    class Controller {
+      @RateLimit({ limit: 5, window: "1m" })
+      limited() {}
+    }
+
+    const store = new TokenBucketInMemoryStore({ now: () => 10_000, pruneIntervalMs: 0 });
+    const limiter = new RateLimiter(store, () => "key", { failOpen: true });
+    const guard = new RateLimitGuard(limiter);
+    const context = createContext(new Controller().limited);
+    const set = vi.spyOn(context, "set");
+
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: "ratelimit/invalid-policy",
+      extensions: { field: "algorithm", value: "sliding" },
+    });
+    expect(set).not.toHaveBeenCalled();
   });
 
   it.each(["limited", Symbol("limited")])("should resolve named handler %s", async (name) => {

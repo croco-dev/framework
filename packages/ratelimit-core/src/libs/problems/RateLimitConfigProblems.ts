@@ -68,7 +68,24 @@ export class RateLimitDuplicateDefaultPolicyProblem extends Problem {
   }
 }
 
-export class RateLimitPolicyProblem extends Problem {
+const POLICY_CONFIGURATION_PROBLEM = Symbol.for("@croco/ratelimit-core/policy-configuration");
+
+/** A policy configuration error that must propagate even when a store can fail open. */
+export abstract class RateLimitPolicyConfigurationProblem extends Problem {
+  static {
+    Object.defineProperty(this.prototype, POLICY_CONFIGURATION_PROBLEM, { value: true });
+  }
+}
+
+export function isRateLimitPolicyConfigurationProblem(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    POLICY_CONFIGURATION_PROBLEM in error &&
+    error[POLICY_CONFIGURATION_PROBLEM] === true
+  );
+}
+
+export class RateLimitPolicyProblem extends RateLimitPolicyConfigurationProblem {
   constructor(field: string, value: unknown, requirement: string) {
     super(
       "ratelimit/invalid-policy",

@@ -1,7 +1,10 @@
 import { normalizeRateLimitPolicy, validateRateLimitPolicy } from "./validateRateLimitPolicy";
 import type { KeyContext, RateLimitKeyBuilder } from "./RateLimitKeyBuilder";
 import type { RateLimitStore } from "./RateLimitStore";
-import { RateLimitUnexpectedPolicyProblem } from "./problems/RateLimitConfigProblems";
+import {
+  isRateLimitPolicyConfigurationProblem,
+  RateLimitUnexpectedPolicyProblem,
+} from "./problems/RateLimitConfigProblems";
 import type {
   FixedWindowPolicy,
   RateLimitPolicy,
@@ -120,6 +123,10 @@ export class RateLimiter<TContext = KeyContext> {
     policy: RateLimitPolicy,
     failOpen = this.failOpen,
   ): RateLimitResult {
+    if (isRateLimitPolicyConfigurationProblem(error)) {
+      throw error;
+    }
+
     const now = Date.now();
     const storeError = normalizeStoreError(error);
     this.onStoreError?.(storeError);

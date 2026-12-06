@@ -115,6 +115,8 @@ rate-limited 트래픽을 중단하세요. 그 기간이 지나 기존 limiter s
 - 저장소 장애 시 `resetAtMs`는 장애를 관측한 시각을 기준으로 계산한 추정값입니다. fixed/sliding/legacy 정책은 `windowMs`, token-bucket 정책은 다음 토큰 보충 간격(`refillIntervalMs / refillRate`)을 사용하며, 사용할 수 없는 저장소의 정확한 경계를 의미하지 않습니다.
 - `getStats()`는 저장소 통계 조회가 실패하면 `degraded: true`와 직렬화 가능한 `error` 메타데이터를 함께 반환합니다.
 - 윈도우 문자열은 `1s`, `1m`, `1h`, `1d` 형식을 사용합니다.
+- 정책과 저장소의 알고리즘이 다르면 설정 오류가 발생하며 `failOpen: true`에서도 요청을 허용하지 않습니다.
+  `algorithm`을 생략한 기존 정책은 고정 윈도우 저장소에서 사용할 수 있습니다.
 
 ### 정책 숫자 검증
 

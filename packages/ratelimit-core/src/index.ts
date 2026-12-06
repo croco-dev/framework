@@ -49,6 +49,7 @@ export {
   RateLimitDuplicateDefaultPolicyProblem,
   RateLimitKeyBuilderProblem,
   RateLimitPruneIntervalProblem,
+  RateLimitPolicyConfigurationProblem,
   RateLimitPolicyProblem,
   RateLimitRefundUnsupportedProblem,
   RateLimitWindowProblem,

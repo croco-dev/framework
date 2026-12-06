@@ -18637,7 +18637,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:6:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:7:1` (problem-class)
 
 <a id="ratelimit-upstash-missing-config"></a>
 
@@ -18655,7 +18655,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:20:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:21:1` (problem-class)
 
 <a id="ratelimit-upstash-upstream-failed"></a>
 
@@ -18673,7 +18673,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:34:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:35:1` (problem-class)
 
 <a id="ratelimit-invalid-policy"></a>
 
@@ -18691,7 +18691,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-core/src/libs/problems/RateLimitConfigProblems.ts:73:5` (problem-constructor)
+- `packages/ratelimit-core/src/libs/problems/RateLimitConfigProblems.ts:90:5` (problem-constructor)
 
 <a id="ratelimit-prune-interval"></a>
 
