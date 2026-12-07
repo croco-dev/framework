@@ -1581,20 +1581,33 @@ describe("DataGovernanceResource", () => {
     "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
     "Wed, 01 Jul 2026 00:00:00 GMT",
     "Wed, 01-Jul-2026 09:00:00 +09:00",
+    "Wed Jul 01 09:00:00 +09:00 2026",
+    "Wed Jul 01 09:00:00 GMT+0900 2026",
+    "2026-07-01 GMT+0900 09:00:00",
     "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
     "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
-  ])("accepts an explicitly zoned request at the retention cutoff (%s)", (requestedAt) => {
+  ])("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt) => {
+    const check = {
+      audit,
+      policyId: "account-retention",
+      requestedAt,
+      resourceKind: "user",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      subjectId: "user-1",
+      subjectType: "user",
+    };
+    expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
     expect(() =>
       assertRetentionPolicySatisfied({
-        audit,
-        policyId: "account-retention",
-        requestedAt,
-        resourceKind: "user",
-        retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
-        subjectId: "user-1",
-        subjectType: "user",
+        ...check,
+        retainedUntil: new Date("2026-07-01T00:00:00.001Z"),
       }),
-    ).not.toThrow();
+    ).toThrow(
+      expect.objectContaining({
+        code: "governance-core/retention-policy-violation",
+        extensions: expect.objectContaining({ requestedAt: "2026-07-01T00:00:00.000Z" }),
+      }),
+    );
   });
 
   it.each([
