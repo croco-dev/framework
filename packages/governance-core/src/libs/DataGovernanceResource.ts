@@ -28,8 +28,10 @@ const DATA_MAP_VERSION = "croco.data-map.v1";
 const DEFAULT_DATA_MAP_PATH = ".croco/build/data-map.json";
 const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
 const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
-const ZONED_RETENTION_TIMESTAMP_PATTERN =
-  /^[^()]*:\d{1,2}(?:\.\d+)?\s*(?:[AP]M\s*)?(?:Z|GMT|UTC|(?:(?:GMT|UTC)\s*)?[+-]\d{1,4}(?::\d{2})?)(?:\s*\([^()]*\))?$/i;
+const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
+  /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+const ZONED_LEGACY_RETENTION_TIMESTAMP_PATTERN =
+  /^((?:(?:[a-z]+,?\s+)?(?:[a-z]+\s+\d{1,2}|\d{1,2}\s+[a-z]+)\s+-?\d{2,6}|\d{1,6}[-/]\d{1,2}[-/]\d{1,6})\s+\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?(?:\s*[AP]M\b)?)\s*(?:Z|GMT|UTC|(?:(?:GMT|UTC)\s*)?([+-]\d{1,4}(?::\d{2})?))$/i;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1782,14 +1784,12 @@ function asArray(value: unknown): readonly unknown[] {
 
 function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retainedUntil"): Date {
   const value = check[fieldName];
-  let date: Date | undefined;
-  if (typeof value !== "string") {
-    date = value instanceof Date ? value : new Date(value);
-  } else if (RETENTION_DATE_PATTERN.test(value)) {
-    date = new Date(`${value}T00:00:00Z`);
-  } else if (!value.includes("\0") && ZONED_RETENTION_TIMESTAMP_PATTERN.test(value.trim())) {
-    date = new Date(value);
-  }
+  const date =
+    value instanceof Date
+      ? value
+      : typeof value === "string"
+        ? parseRetentionTimestamp(value)
+        : new Date(value);
 
   if (!date || Number.isNaN(date.getTime())) {
     throw new RetentionPolicyViolationProblem({
@@ -1805,6 +1805,36 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
   }
 
   return date;
+}
+
+function parseRetentionTimestamp(value: string): Date | undefined {
+  if (value.includes("\0")) return undefined;
+  if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
+  if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
+
+  const uncommented = removeTimestampComments(value);
+  const legacy = uncommented && ZONED_LEGACY_RETENTION_TIMESTAMP_PATTERN.exec(uncommented.trim());
+  if (!legacy) return undefined;
+
+  const [, dateTime, offset = ""] = legacy;
+  return new Date(`${dateTime} GMT${offset}`);
+}
+
+function removeTimestampComments(value: string): string | undefined {
+  let depth = 0;
+  let text = "";
+  for (const character of value) {
+    if (character === "(") {
+      if (depth === 0) text += " ";
+      depth++;
+    } else if (character === ")") {
+      if (depth === 0) return undefined;
+      depth--;
+    } else if (depth === 0) {
+      text += character;
+    }
+  }
+  return depth === 0 ? text : undefined;
 }
 
 function stringifyTimestamp(value: Date | string): string {

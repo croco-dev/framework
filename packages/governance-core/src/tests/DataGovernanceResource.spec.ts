@@ -1579,6 +1579,8 @@ describe("DataGovernanceResource", () => {
     "2026-07-01 09:00:00 +0900 ",
     "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
     "Wed, 01 Jul 2026 00:00:00 GMT",
+    "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
+    "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
   ])("accepts an explicitly zoned request at the retention cutoff (%s)", (requestedAt) => {
     expect(() =>
       assertRetentionPolicySatisfied({
@@ -1625,6 +1627,14 @@ describe("DataGovernanceResource", () => {
       expectedRequestedAt: "2026-07-02T00:00:00\u000000:00+0900",
       expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
       invalidTimestamp: "2026-07-02T00:00:00\u000000:00+0900",
+    },
+    {
+      name: "calendar delimiter mistaken for a UTC offset",
+      requestedAt: "2026 00:00:00 :07-1",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "2026 00:00:00 :07-1",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "2026 00:00:00 :07-1",
     },
     {
       name: "invalid signed year in a date-only retainedUntil",
