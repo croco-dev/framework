@@ -31,7 +31,7 @@ const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
 const ZONED_LEGACY_RETENTION_TIMESTAMP_PATTERN =
-  /^((?:(?:[a-z]+,?\s+)?(?:[a-z]+\s+\d{1,2}|\d{1,2}\s+[a-z]+)\s+-?\d{2,6}|\d{1,6}[-/]\d{1,2}[-/]\d{1,6})\s+\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?(?:\s*[AP]M\b)?)\s*(?:Z|GMT|UTC|(?:(?:GMT|UTC)\s*)?([+-]\d{1,4}(?::\d{2})?))$/i;
+  /^([^:]*\b\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?(?:\s*[AP]M\b)?)\s*(?:Z|GMT|UTC|(?:(?:GMT|UTC)\s*)?([+-]\d{1,4}(?::\d{2})?))$/i;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",

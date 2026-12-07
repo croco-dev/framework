@@ -1547,11 +1547,14 @@ describe("DataGovernanceResource", () => {
     ).not.toThrow();
   });
 
-  it("compares date-only inputs at midnight UTC against explicit offsets", () => {
+  it.each([
+    ["2026-07-01T09:00:00+09:00", "2026-07-01T08:59:59.999+09:00"],
+    ["2026-07-01 09:00:00+0900", "2026-07-01 08:59:59.999+0900"],
+  ])("compares date-only inputs at midnight UTC against %s", (onTime, early) => {
     const check = {
       audit,
       policyId: "account-retention",
-      requestedAt: "2026-07-01T09:00:00+09:00",
+      requestedAt: onTime,
       resourceKind: "user",
       retainedUntil: "2026-07-01",
       subjectId: "user-1",
@@ -1559,9 +1562,7 @@ describe("DataGovernanceResource", () => {
     };
 
     expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
-    expect(() =>
-      assertRetentionPolicySatisfied({ ...check, requestedAt: "2026-07-01 08:59:59.999+0900" }),
-    ).toThrow(
+    expect(() => assertRetentionPolicySatisfied({ ...check, requestedAt: early })).toThrow(
       expect.objectContaining({
         code: "governance-core/retention-policy-violation",
         extensions: expect.objectContaining({
@@ -1579,6 +1580,7 @@ describe("DataGovernanceResource", () => {
     "2026-07-01 09:00:00 +0900 ",
     "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
     "Wed, 01 Jul 2026 00:00:00 GMT",
+    "Wed, 01-Jul-2026 09:00:00 +09:00",
     "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
     "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
   ])("accepts an explicitly zoned request at the retention cutoff (%s)", (requestedAt) => {
