@@ -30,13 +30,9 @@ const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
 const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
-const LEGACY_RETENTION_DATE_PATTERN =
-  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]*(?:[a-z]{3,9}|\d{1,6})){0,2}[./\s]*$/i;
-const NAMED_RETENTION_ZONE_PATTERN = /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])/i;
-const LEGACY_RETENTION_CLOCK_PATTERN =
-  /(?<![^\s.])0*(?:[01]?\d|2[0-4])::?\s*0*[0-5]?\d(?!\d)(?::\s*0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
-const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN =
-  /(?:\+|(?<![^\s,])-)\d{1,4}(?::\s*\d{1,2})?(?![\d:])/g;
+const NAMED_RETENTION_ZONE_PATTERN = /^(?:GMT|UTC|UT|Z|[CEMP][DS]T)$/i;
+const LEGACY_MONTH_PREFIX_PATTERN = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+const DECIMAL_TOKEN_PATTERN = /^\d+$/;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1817,27 +1813,62 @@ function parseRetentionTimestamp(value: string): Date | undefined {
   if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
   if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
 
-  const legacyText = removeTimestampComments(value)?.replace(/[!-'*,/;-@\p{Zs}\uFEFF]/gu, " ");
-  if (!legacyText || /[^\p{ASCII}]/u.test(legacyText)) return undefined;
+  const legacyText = removeTimestampComments(value)?.replace(/[\p{Zs}\uFEFF]/gu, " ");
+  return legacyText && hasLegacyRetentionOffset(legacyText) ? new Date(value) : undefined;
+}
 
-  // V8 recognizes a legacy zone word only after reading a number.
-  const firstNumber = legacyText.search(/\d/);
-  if (firstNumber >= 0 && NAMED_RETENTION_ZONE_PATTERN.test(legacyText.slice(firstNumber + 1))) {
-    return new Date(value);
+function hasLegacyRetentionOffset(value: string): boolean {
+  const prefixLength = isoCalendarPrefixLength(value);
+  const tokens = value.slice(prefixLength).match(/\d+|[A-\uFFFF]+|[\s\S]/g) ?? [];
+  if (prefixLength > 0 && tokens[0]?.toLowerCase() === "t") return false;
+
+  // Track token roles until the first offset. Date validates the original input and computes the instant.
+  let hasNumber = prefixLength > 0;
+  let clockFields = 0;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index] ?? "";
+    const next = tokens[index + 1];
+    if (hasNumber && NAMED_RETENTION_ZONE_PATTERN.test(token)) return true;
+    if (clockFields > 0 && (token === "+" || token === "-")) return true;
+
+    if (!DECIMAL_TOKEN_PATTERN.test(token)) {
+      if (next === "-" && LEGACY_MONTH_PREFIX_PATTERN.test(token)) index++;
+      continue;
+    }
+
+    hasNumber = true;
+    if (next === ":") {
+      const separator = tokens[index + 2];
+      clockFields += separator === ":" ? 2 : 1;
+      index += separator === ":" || separator === "." ? 2 : 1;
+      continue;
+    }
+
+    const hasFraction = next === ".";
+    if (hasFraction) index++;
+    if (clockFields > 0 && clockFields < 4 && Number(token) <= (clockFields === 3 ? 999 : 59)) {
+      clockFields = 4;
+      if (hasFraction) index++;
+    } else if (tokens[index + 1] === "-") {
+      index++;
+    }
   }
+  return false;
+}
 
-  if (/^(?:\d{4}|[+-]\d{6}):/.test(legacyText.trimStart())) return undefined;
-  const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(legacyText);
-  if (!clock) return undefined;
+function isoCalendarPrefixLength(value: string): number {
+  const year = /^(?:\d{4}|[+-]\d{6})(?!\d)/.exec(value)?.[0];
+  if (!year) return 0;
 
-  const before = legacyText.slice(0, clock.index);
-  const after = legacyText.slice(clock.index + clock[0].length);
-  const calendarAfter = after.replace(LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN, " ");
-  if (after === calendarAfter) return undefined;
-
-  // Check the whole calendar layout before delegating offset precedence to Date.
-  const calendar = `${before} ${calendarAfter}`.trim();
-  return LEGACY_RETENTION_DATE_PATTERN.test(calendar) ? new Date(value) : undefined;
+  let length = year.length;
+  for (const max of [12, 31]) {
+    if (value[length] !== "-") break;
+    length++;
+    const field = /^\d{2}(?!\d)/.exec(value.slice(length))?.[0];
+    if (!field || Number(field) < 1 || Number(field) > max) break;
+    length += field.length;
+  }
+  return length;
 }
 
 function removeTimestampComments(value: string): string | undefined {
