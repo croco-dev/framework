@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "esbuild-plugin",
+      "classification": "pure-contract",
+      "reason": "Resolve static namespace members through the DI compiler's existing import identity rules when generating provider IDs and factory references.",
+      "files": {
+        "packages/esbuild-plugin/src/libs/DiCompiler.ts": "146b59c298a72128c04feb64f684bb1da387c7a7f8865d78a483a46e04958fd0"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Token identity is resolved during TypeScript graph generation and has no capability, storage, or lifecycle requirements for the deployed Node host.",
+          "providers": [],
+          "constraints": ["Build-time DI graph generation."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/tests/DiCompiler.spec.ts",
+            "docs/architecture/compile-time-di.md"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated factory uses the existing container contract and requires no Lambda invocation capability, storage, or lifecycle change.",
+          "providers": [],
+          "constraints": ["Build-time DI graph generation."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/tests/DiCompiler.spec.ts",
+            "docs/architecture/compile-time-di.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Static import resolution runs on the build host and has no capability, storage, or lifecycle requirements for Workers or Node Containers.",
+          "providers": [],
+          "constraints": ["Build-time DI graph generation."],
+          "references": [
+            "packages/esbuild-plugin/src/libs/DiCompiler.ts",
+            "packages/esbuild-plugin/src/tests/DiCompiler.spec.ts",
+            "docs/architecture/compile-time-di.md"
+          ]
+        }
+      }
+    }
+  ]
+}
