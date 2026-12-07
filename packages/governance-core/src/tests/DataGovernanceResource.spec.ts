@@ -1573,26 +1573,36 @@ describe("DataGovernanceResource", () => {
     );
   });
 
-  it.each([
-    "2026-07T00:00:00Z",
-    "2026-07-01 09:00:00 +09:00",
-    "2026-07-01 9:00 AM +0900",
-    "2026-07-01 09:00:00 +0900 ",
-    "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
-    "Wed, 01 Jul 2026 00:00:00 GMT",
-    "Wed, 01-Jul-2026 09:00:00 +09:00",
-    "Wed Jul 01 09:00:00 +09:00 2026",
-    "Wed Jul 01 09:00:00 GMT+0900 2026",
-    "2026-07-01 GMT+0900 09:00:00",
-    "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
-    "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
-  ])("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt) => {
+  it.each(
+    [
+      "2026-07T00:00:00Z",
+      "2026-07-01 09:00:00 +09:00",
+      "2026-07-01 9:00 AM +0900",
+      "2026-07-01 09:00:00 +0900 ",
+      "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
+      "Wed, 01 Jul 2026 00:00:00 GMT",
+      "Wed, 01-Jul-2026 09:00:00 +09:00",
+      "Wed Jul 01 09:00:00 +09:00 2026",
+      "Wed Jul 01 09:00:00 GMT+0900 2026",
+      "2026-07-01 GMT+0900 09:00:00",
+      "Wed Jul 01 09:00:00 2026+0900",
+      "2026-07-01 09:00:00 GMT+9:0",
+      "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
+      "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
+    ]
+      .map((timestamp) => [timestamp, "2026-07-01T00:00:00.000Z"])
+      .concat([
+        ["Wed, 01 Jul 2026 09:00:00 EST", "2026-07-01T14:00:00.000Z"],
+        ["2026-07-01 09:00:00 +0900 +0100", "2026-07-01T08:00:00.000Z"],
+      ]),
+  )("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt, expectedUtc) => {
+    const cutoff = new Date(expectedUtc);
     const check = {
       audit,
       policyId: "account-retention",
       requestedAt,
       resourceKind: "user",
-      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      retainedUntil: cutoff,
       subjectId: "user-1",
       subjectType: "user",
     };
@@ -1600,12 +1610,12 @@ describe("DataGovernanceResource", () => {
     expect(() =>
       assertRetentionPolicySatisfied({
         ...check,
-        retainedUntil: new Date("2026-07-01T00:00:00.001Z"),
+        retainedUntil: new Date(cutoff.getTime() + 1),
       }),
     ).toThrow(
       expect.objectContaining({
         code: "governance-core/retention-policy-violation",
-        extensions: expect.objectContaining({ requestedAt: "2026-07-01T00:00:00.000Z" }),
+        extensions: expect.objectContaining({ requestedAt: expectedUtc }),
       }),
     );
   });
@@ -1650,6 +1660,22 @@ describe("DataGovernanceResource", () => {
       expectedRequestedAt: "2026 00:00:00 :07-1",
       expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
       invalidTimestamp: "2026 00:00:00 :07-1",
+    },
+    {
+      name: "zone name before any temporal component",
+      requestedAt: "GMT 2026-07-02 00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "GMT 2026-07-02 00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "GMT 2026-07-02 00:00:00",
+    },
+    {
+      name: "prefix resembling a zone name",
+      requestedAt: "GMT_ 2026-07-02 00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "GMT_ 2026-07-02 00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "GMT_ 2026-07-02 00:00:00",
     },
     {
       name: "invalid signed year in a date-only retainedUntil",

@@ -30,11 +30,10 @@ const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
 const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
-const NAMED_RETENTION_ZONE_PATTERN =
-  /(?<![a-z])(?:GMT|UTC|UT|Z)(?![a-z])(?:\s*([+-]\d{1,4}(?::\d{2})?)(?![\d:]))?/i;
+const NAMED_RETENTION_ZONE_PATTERN = /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])/i;
 const LEGACY_RETENTION_CLOCK_PATTERN =
-  /^[^:]*\b\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?(?:\s*[AP]M\b)?/i;
-const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN = /(?<!\S)[+-]\d{1,4}(?::\d{2})?(?=$|[\s,])/;
+  /^[^:]*(?<!\d)\d+::?0*[0-5]?\d(?!\d)(?::0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
+const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN = /(?:\+|(?<![^\s,])-)\d/;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1815,30 +1814,21 @@ function parseRetentionTimestamp(value: string): Date | undefined {
   if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
   if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
 
-  const uncommented = removeTimestampComments(value)?.trim();
+  const uncommented = removeTimestampComments(value);
   if (!uncommented) return undefined;
 
-  const namedZone = NAMED_RETENTION_ZONE_PATTERN.exec(uncommented);
-  if (namedZone) {
-    const before = uncommented.slice(0, namedZone.index);
-    const after = uncommented.slice(namedZone.index + namedZone[0].length);
-    const dateTime = `${before} ${after}`;
-    if (NAMED_RETENTION_ZONE_PATTERN.test(dateTime)) return undefined;
-    return new Date(`${dateTime} GMT${namedZone[1] ?? ""}`);
+  // V8 recognizes a legacy zone word only after reading a number.
+  const firstNumber = uncommented.search(/\d/);
+  if (firstNumber >= 0 && NAMED_RETENTION_ZONE_PATTERN.test(uncommented.slice(firstNumber + 1))) {
+    return new Date(value);
   }
 
+  // A negative sign beside a later calendar component can be a date delimiter.
   const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(uncommented)?.[0];
-  if (!clock) return undefined;
-
-  const remainder = uncommented.slice(clock.length);
-  const offset = LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN.exec(remainder);
-  if (!offset) return undefined;
-
-  const before = remainder.slice(0, offset.index);
-  const after = remainder.slice(offset.index + offset[0].length);
-  if (before.includes(":") || after.includes(":")) return undefined;
-
-  return new Date(`${clock}${before} ${after} GMT${offset[0]}`);
+  if (clock && LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN.test(uncommented.slice(clock.length))) {
+    return new Date(value);
+  }
+  return undefined;
 }
 
 function removeTimestampComments(value: string): string | undefined {
