@@ -31,11 +31,11 @@ const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
 const LEGACY_RETENTION_DATE_PATTERN =
-  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]+(?:[a-z]{3,9}|\d{1,6})){2}$/i;
+  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]*(?:[a-z]{3,9}|\d{1,6})){0,2}\/?$/i;
 const NAMED_RETENTION_ZONE_PATTERN =
   /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])(?:\s*[+-]\d{1,4}(?::\d{1,2})?(?![\d:]))?/gi;
 const LEGACY_RETENTION_CLOCK_PATTERN =
-  /(?<!\S)(?:[01]?\d|2[0-4])::?\s*0*[0-5]?\d(?!\d)(?::\s*0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
+  /(?<![^\s/])(?:[01]?\d|2[0-4])::?\s*0*[0-5]?\d(?!\d)(?::\s*0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
 const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN = /(?:\+|(?<![^\s,])-)\d{1,4}(?::\d{1,2})?(?![\d:])/g;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
@@ -1813,7 +1813,7 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
 }
 
 function parseRetentionTimestamp(value: string): Date | undefined {
-  if (value.includes("\0") || value.startsWith("-000000")) return undefined;
+  if (value.includes("\0") || value.trimStart().startsWith("-000000")) return undefined;
   if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
   if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
 
@@ -1821,10 +1821,8 @@ function parseRetentionTimestamp(value: string): Date | undefined {
   if (!legacyText || /[^\p{ASCII}]/u.test(legacyText)) return undefined;
 
   const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(legacyText);
-  if (!clock) return undefined;
-
-  const before = legacyText.slice(0, clock.index);
-  const after = legacyText.slice(clock.index + clock[0].length);
+  const before = clock ? legacyText.slice(0, clock.index) : legacyText;
+  const after = clock ? legacyText.slice(clock.index + clock[0].length) : "";
   const firstNumber = before.search(/\d/);
   const hasZoneBeforeClock =
     firstNumber >= 0 &&
