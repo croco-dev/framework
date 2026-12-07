@@ -31,7 +31,7 @@ const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
 const LEGACY_RETENTION_DATE_PATTERN =
-  /^(?:(?:[a-z]{3,9}[,:]?\s+)?(?:[a-z]{3,9}[-\s]+\d{1,2}[-\s]+-?\d{2,6}|\d{1,2}[-\s]+[a-z]{3,9}[-\s]+-?\d{2,6})|[+-]?\d{1,6}(?:[-/.]|\s+)\d{1,2}(?:[-/.]|\s+)\d{1,6})$/i;
+  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]+(?:[a-z]{3,9}|\d{1,6})){2}$/i;
 const NAMED_RETENTION_ZONE_PATTERN =
   /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])(?:\s*[+-]\d{1,4}(?::\d{1,2})?(?![\d:]))?/gi;
 const LEGACY_RETENTION_CLOCK_PATTERN =
@@ -1817,14 +1817,14 @@ function parseRetentionTimestamp(value: string): Date | undefined {
   if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
   if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
 
-  const uncommented = removeTimestampComments(value);
-  if (!uncommented || /[^\p{ASCII}]/u.test(uncommented)) return undefined;
+  const legacyText = removeTimestampComments(value)?.replace(/[,\p{Zs}\uFEFF]/gu, " ");
+  if (!legacyText || /[^\p{ASCII}]/u.test(legacyText)) return undefined;
 
-  const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(uncommented);
+  const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(legacyText);
   if (!clock) return undefined;
 
-  const before = uncommented.slice(0, clock.index);
-  const after = uncommented.slice(clock.index + clock[0].length);
+  const before = legacyText.slice(0, clock.index);
+  const after = legacyText.slice(clock.index + clock[0].length);
   const firstNumber = before.search(/\d/);
   const hasZoneBeforeClock =
     firstNumber >= 0 &&
