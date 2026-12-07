@@ -1547,7 +1547,48 @@ describe("DataGovernanceResource", () => {
     ).not.toThrow();
   });
 
+  it("compares date-only inputs at midnight UTC against explicit offsets", () => {
+    const check = {
+      audit,
+      policyId: "account-retention",
+      requestedAt: "2026-07-01T09:00:00+09:00",
+      resourceKind: "user",
+      retainedUntil: "2026-07-01",
+      subjectId: "user-1",
+      subjectType: "user",
+    };
+
+    expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
+    expect(() =>
+      assertRetentionPolicySatisfied({ ...check, requestedAt: "2026-07-01 08:59:59.999+0900" }),
+    ).toThrow(RetentionPolicyViolationProblem);
+  });
+
   it.each([
+    {
+      name: "offset-free requestedAt",
+      requestedAt: "2026-07-02T00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      expectedRequestedAt: "2026-07-02T00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02T00:00:00",
+    },
+    {
+      name: "offset-free retainedUntil",
+      requestedAt: new Date("2026-06-30T20:00:00.000Z"),
+      retainedUntil: "2026-07-01T00:00:00",
+      expectedRequestedAt: "2026-06-30T20:00:00.000Z",
+      expectedRetainedUntil: "2026-07-01T00:00:00",
+      invalidTimestamp: "2026-07-01T00:00:00",
+    },
+    {
+      name: "invalid signed year in a date-only retainedUntil",
+      requestedAt: new Date("2026-07-02T00:00:00.000Z"),
+      retainedUntil: "-000000-07-01",
+      expectedRequestedAt: "2026-07-02T00:00:00.000Z",
+      expectedRetainedUntil: "-000000-07-01",
+      invalidTimestamp: "-000000-07-01",
+    },
     {
       name: "invalid requestedAt Date",
       requestedAt: new Date("not-a-date"),
