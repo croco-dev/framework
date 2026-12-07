@@ -969,7 +969,7 @@ This cookbook documents 1205 public Croco Problem codes. The deterministic JSON 
 | [`protocols-trpc/route-handler-not-callable`](#protocols-trpc-route-handler-not-callable)                                                       | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`ratelimit-core/duplicate-default-policy`](#ratelimit-core-duplicate-default-policy)                                                           | ValidationError                                                                          |                     422 | not-retryable | public        | active     |       1 |
 | [`ratelimit-core/unexpected-policy`](#ratelimit-core-unexpected-policy)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
-| [`ratelimit-upstash/invalid-policy`](#ratelimit-upstash-invalid-policy)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
+| [`ratelimit-upstash/invalid-policy`](#ratelimit-upstash-invalid-policy)                                                                         | InternalServerError                                                                      |                     500 | not-retryable | operator-only | active     |       1 |
 | [`ratelimit-upstash/missing-config`](#ratelimit-upstash-missing-config)                                                                         | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`ratelimit-upstash/upstream-failed`](#ratelimit-upstash-upstream-failed)                                                                       | Runtime-dependent: BadRequest, InternalServerError, TooManyRequests                      |           400, 429, 500 | conditional   | safe-message  | active     |       1 |
 | [`ratelimit/invalid-policy`](#ratelimit-invalid-policy)                                                                                         | ValidationError                                                                          |                     422 | not-retryable | public        | active     |       1 |
@@ -18627,17 +18627,17 @@ Sources:
 
 - Category: `InternalServerError`
 - HTTP status: `500` Internal Server Error
-- Retryability: `conditional`
+- Retryability: `not-retryable`
 - Redaction policy: `operator-only`
 - Lifecycle: `active`
-- Cause: Croco or an upstream dependency failed after accepting the request.
-- User action: Retry later only when the operation is idempotent or the caller owns retry safety.
-- Operator action: Use traces, logs, and upstream diagnostics to isolate the failing boundary.
+- Cause: The Upstash store received a policy for another algorithm or a refund call with a missing or incompatible receipt.
+- User action: Contact the application operator to correct the policy or refund call before retrying.
+- Operator action: Check the storeType extension and match the policy algorithm to the store. Refund only with the refundReceipt from the original successful check. Skip the refund if the result has no receipt.
 - Telemetry: `croco.problem.error` (error) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:6:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:7:1` (problem-class)
 
 <a id="ratelimit-upstash-missing-config"></a>
 
@@ -18655,7 +18655,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:20:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:21:1` (problem-class)
 
 <a id="ratelimit-upstash-upstream-failed"></a>
 
@@ -18673,7 +18673,7 @@ Sources:
 
 Sources:
 
-- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:34:1` (problem-class)
+- `packages/ratelimit-upstash/src/libs/problems/RateLimitUpstashProblems.ts:35:1` (problem-class)
 
 <a id="ratelimit-invalid-policy"></a>
 
@@ -18684,14 +18684,14 @@ Sources:
 - Retryability: `not-retryable`
 - Redaction policy: `public`
 - Lifecycle: `active`
-- Cause: The request or generated contract failed schema or semantic validation.
-- User action: Fix the invalid fields and retry with schema-conformant input.
-- Operator action: Inspect schema diagnostics, generated contracts, and validation metadata.
+- Cause: A rate-limit policy or client identification setting is invalid, or the policy algorithm is incompatible with the store.
+- User action: Correct the configuration reported in the validation details before retrying. Contact the application operator if they own the configuration.
+- Operator action: Check the reported field, including trustedProxyHops for client identification. If the algorithms differ, align the rate-limit policy with the store.
 - Telemetry: `croco.problem.info` (info) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:
 
-- `packages/ratelimit-core/src/libs/problems/RateLimitConfigProblems.ts:73:5` (problem-constructor)
+- `packages/ratelimit-core/src/libs/problems/RateLimitConfigProblems.ts:90:5` (problem-constructor)
 
 <a id="ratelimit-prune-interval"></a>
 

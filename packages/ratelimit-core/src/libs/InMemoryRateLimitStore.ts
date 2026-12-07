@@ -1,7 +1,10 @@
-import { validateRateLimitPolicy } from "./validateRateLimitPolicy";
+import { normalizeRateLimitPolicy, validateRateLimitPolicy } from "./validateRateLimitPolicy";
 import { FixedWindowStore, SlidingWindowStore, TokenBucketStore } from "./RateLimitStore";
+import { isFixedWindowPolicy, isSlidingWindowPolicy, isTokenBucketPolicy } from "./types";
 import type {
   FixedWindowPolicy,
+  LegacyFixedWindowPolicy,
+  RateLimitAlgorithm,
   RateLimitPolicy,
   RateLimitRefundReceipt,
   RateLimitRefundResult,
@@ -10,9 +13,22 @@ import type {
   TokenBucketPolicy,
 } from "./types";
 import {
+  RateLimitPolicyProblem,
   RateLimitPruneIntervalProblem,
   RateLimitRefundUnsupportedProblem,
 } from "./problems/RateLimitConfigProblems";
+
+function incompatibleStorePolicy(
+  policy: RateLimitPolicy,
+  expected: RateLimitAlgorithm,
+): RateLimitPolicyProblem {
+  const algorithm = policy.algorithm === undefined ? "fixed" : policy.algorithm;
+  return new RateLimitPolicyProblem(
+    "algorithm",
+    algorithm,
+    `must match the store algorithm '${expected}'`,
+  );
+}
 
 export type InMemoryRateLimitStoreOptions = {
   readonly now?: () => number;
@@ -194,8 +210,15 @@ export class FixedWindowInMemoryStore extends FixedWindowStore {
     return this.operations.run(key, () => super.checkFixedWindow(key, policy));
   }
 
-  async check(key: string, policy: FixedWindowPolicy): Promise<RateLimitResult> {
-    const result = await this.checkFixedWindow(key, policy);
+  async check(
+    key: string,
+    policy: FixedWindowPolicy | LegacyFixedWindowPolicy,
+  ): Promise<RateLimitResult> {
+    const normalized = policy.algorithm === undefined ? normalizeRateLimitPolicy(policy) : policy;
+    if (!isFixedWindowPolicy(normalized)) {
+      throw incompatibleStorePolicy(normalized, "fixed");
+    }
+    const result = await this.checkFixedWindow(key, normalized);
     if (result.success) {
       this.globalStats.allowed++;
     } else {
@@ -345,6 +368,9 @@ export class SlidingWindowInMemoryStore extends SlidingWindowStore {
   }
 
   async check(key: string, policy: SlidingWindowPolicy): Promise<RateLimitResult> {
+    if (!isSlidingWindowPolicy(policy)) {
+      throw incompatibleStorePolicy(policy, "sliding");
+    }
     const result = await this.checkSlidingWindow(key, policy);
     if (result.success) {
       this.globalStats.allowed++;
@@ -545,6 +571,9 @@ export class TokenBucketInMemoryStore extends TokenBucketStore {
   }
 
   async check(key: string, policy: TokenBucketPolicy): Promise<RateLimitResult> {
+    if (!isTokenBucketPolicy(policy)) {
+      throw incompatibleStorePolicy(policy, "token-bucket");
+    }
     const result = await this.checkTokenBucket(key, policy);
     if (result.success) {
       this.globalStats.allowed++;

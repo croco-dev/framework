@@ -9,7 +9,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 ## Extends
 
-- [`Problem`](/api/problems-core/src/classes/problem/)
+- [`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/)
 
 ## Constructors
 
@@ -29,7 +29,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Overrides
 
-`Problem.constructor`
+`RateLimitPolicyConfigurationProblem.constructor`
 
 ## Properties
 
@@ -39,7 +39,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Overrides
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`category`](/api/problems-core/src/classes/problem/#category)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`category`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#category)
 
 ---
 
@@ -49,7 +49,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`cause`](/api/problems-core/src/classes/problem/#cause)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`cause`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#cause)
 
 ---
 
@@ -59,7 +59,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Overrides
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`code`](/api/problems-core/src/classes/problem/#code)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`code`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#code)
 
 ---
 
@@ -69,7 +69,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`detail`](/api/problems-core/src/classes/problem/#detail)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`detail`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#detail)
 
 ---
 
@@ -79,7 +79,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`extensions`](/api/problems-core/src/classes/problem/#extensions)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`extensions`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#extensions)
 
 ---
 
@@ -89,7 +89,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`instance`](/api/problems-core/src/classes/problem/#instance)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`instance`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#instance)
 
 ---
 
@@ -99,7 +99,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`message`](/api/problems-core/src/classes/problem/#message)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`message`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#message)
 
 ---
 
@@ -109,7 +109,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`name`](/api/problems-core/src/classes/problem/#name)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`name`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#name)
 
 ---
 
@@ -119,7 +119,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`stack`](/api/problems-core/src/classes/problem/#stack)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`stack`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#stack)
 
 ---
 
@@ -129,7 +129,7 @@ title: "InvalidRateLimitPolicyProblem"
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`type`](/api/problems-core/src/classes/problem/#type)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`type`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#type)
 
 ---
 
@@ -149,7 +149,7 @@ not capture any frames.
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`stackTraceLimit`](/api/problems-core/src/classes/problem/#stacktracelimit)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`stackTraceLimit`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#stacktracelimit)
 
 ## Accessors
 
@@ -165,7 +165,7 @@ not capture any frames.
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`status`](/api/problems-core/src/classes/problem/#status)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`status`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#status)
 
 ---
 
@@ -181,7 +181,7 @@ not capture any frames.
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`title`](/api/problems-core/src/classes/problem/#title)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`title`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#title)
 
 ## Methods
 
@@ -195,7 +195,7 @@ not capture any frames.
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`toJSON`](/api/problems-core/src/classes/problem/#tojson)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`toJSON`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#tojson)
 
 ---
 
@@ -263,7 +263,7 @@ a();
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`captureStackTrace`](/api/problems-core/src/classes/problem/#capturestacktrace)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`captureStackTrace`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#capturestacktrace)
 
 ---
 
@@ -291,4 +291,4 @@ https://v8.dev/docs/stack-trace-api#customizing-stack-traces
 
 #### Inherited from
 
-[`Problem`](/api/problems-core/src/classes/problem/).[`prepareStackTrace`](/api/problems-core/src/classes/problem/#preparestacktrace)
+[`RateLimitPolicyConfigurationProblem`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/).[`prepareStackTrace`](/api/ratelimit-core/src/classes/ratelimitpolicyconfigurationproblem/#preparestacktrace)

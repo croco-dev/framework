@@ -4197,6 +4197,17 @@ const recoveryMetadataByCode = {
     redactionPolicy: "safe-message",
     severity: "error",
   }),
+  "ratelimit-upstash/invalid-policy": recovery({
+    cause:
+      "The Upstash store received a policy for another algorithm or a refund call with a missing or incompatible receipt.",
+    userAction:
+      "Contact the application operator to correct the policy or refund call before retrying.",
+    operatorAction:
+      "Check the storeType extension and match the policy algorithm to the store. Refund only with the refundReceipt from the original successful check. Skip the refund if the result has no receipt.",
+    retryability: "not-retryable",
+    redactionPolicy: "operator-only",
+    severity: "error",
+  }),
   "ratelimit-upstash/upstream-failed": recovery({
     cause: "The Upstash Redis provider rejected or failed the rate-limit operation.",
     userAction:
@@ -4414,6 +4425,17 @@ const recoveryMetadataByCode = {
     retryability: "not-retryable",
     redactionPolicy: "operator-only",
     severity: "error",
+  }),
+  "ratelimit/invalid-policy": recovery({
+    cause:
+      "A rate-limit policy or client identification setting is invalid, or the policy algorithm is incompatible with the store.",
+    userAction:
+      "Correct the configuration reported in the validation details before retrying. Contact the application operator if they own the configuration.",
+    operatorAction:
+      "Check the reported field, including trustedProxyHops for client identification. If the algorithms differ, align the rate-limit policy with the store.",
+    retryability: "not-retryable",
+    redactionPolicy: "public",
+    severity: "info",
   }),
   "ratelimit-core/duplicate-default-policy": recovery({
     cause: "Unrelated controllers declared the same implicit rate-limit policy name.",

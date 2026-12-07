@@ -45,7 +45,7 @@ title: "FixedWindowInMemoryStore"
 
 ##### policy
 
-[`FixedWindowPolicy`](/api/ratelimit-core/src/type-aliases/fixedwindowpolicy/)
+[`FixedWindowPolicy`](/api/ratelimit-core/src/type-aliases/fixedwindowpolicy/) \| [`LegacyFixedWindowPolicy`](/api/ratelimit-core/src/type-aliases/legacyfixedwindowpolicy/)
 
 #### Returns
 

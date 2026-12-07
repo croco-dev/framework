@@ -45,6 +45,40 @@ function createMockRedis(): {
   };
 }
 
+it.each([
+  {
+    Store: UpstashFixedWindowStore,
+    policy: createSlidingWindowPolicy("sliding", 2, 1_000),
+    storeType: "fixed window",
+  },
+  {
+    Store: UpstashSlidingWindowStore,
+    policy: createTokenBucketPolicy("bucket", 2, 1, 1_000),
+    storeType: "sliding window",
+  },
+  {
+    Store: UpstashTokenBucketStore,
+    policy: { name: "legacy", limit: 2, windowMs: 1_000 },
+    storeType: "token bucket",
+  },
+])(
+  "rejects an incompatible policy for the $storeType store before Redis access",
+  async ({ Store, policy, storeType }) => {
+    const redis = createMockRedis();
+    const store = new Store({ redis: redis as never });
+    const limiter = new RateLimiter(store, () => "key", { failOpen: true });
+    const mismatch = {
+      code: "ratelimit-upstash/invalid-policy",
+      status: 500,
+      extensions: { retryable: false, storeType },
+    };
+
+    await expect(store.check("key", policy)).rejects.toMatchObject(mismatch);
+    await expect(limiter.checkWithKey("key", policy)).rejects.toMatchObject(mismatch);
+    expect(redis.eval).not.toHaveBeenCalled();
+  },
+);
+
 describe.each([
   {
     name: "fixed",
