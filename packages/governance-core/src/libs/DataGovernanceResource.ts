@@ -27,8 +27,9 @@ export const DATA_CLASSIFICATION_TAGS = [
 const DATA_MAP_VERSION = "croco.data-map.v1";
 const DEFAULT_DATA_MAP_PATH = ".croco/build/data-map.json";
 const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
-const RETENTION_TIMESTAMP_PATTERN =
-  /^((?:\d{4}|[+-]\d{6})-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})))?$/i;
+const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
+const ZONED_RETENTION_TIMESTAMP_PATTERN =
+  /^[^()\r\n]*:\d{1,2}(?:\.\d+)?[ \t]*(?:Z|(?:GMT|UTC)(?:[+-]\d{1,4}(?::\d{2})?)?|[+-]\d{1,4}(?::\d{2})?)(?:[ \t]+\([^()\r\n]*\))?$/i;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1782,13 +1783,12 @@ function asArray(value: unknown): readonly unknown[] {
 function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retainedUntil"): Date {
   const value = check[fieldName];
   let date: Date | undefined;
-  if (typeof value === "string") {
-    const [, day, time] = RETENTION_TIMESTAMP_PATTERN.exec(value) ?? [];
-    if (day) {
-      date = new Date(`${day}T${time ?? "00:00:00Z"}`);
-    }
-  } else {
+  if (typeof value !== "string") {
     date = value instanceof Date ? value : new Date(value);
+  } else if (RETENTION_DATE_PATTERN.test(value)) {
+    date = new Date(`${value}T00:00:00Z`);
+  } else if (ZONED_RETENTION_TIMESTAMP_PATTERN.test(value)) {
+    date = new Date(value);
   }
 
   if (!date || Number.isNaN(date.getTime())) {

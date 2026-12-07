@@ -8,7 +8,7 @@ title: "RetentionPolicyCheck"
 > **RetentionPolicyCheck** = `object`
 
 Retention timestamps accept a Date, an ISO calendar date at midnight UTC,
-or an ISO-style date-time with an explicit UTC offset.
+or a date-time with an explicit UTC offset.
 
 ## Properties
 

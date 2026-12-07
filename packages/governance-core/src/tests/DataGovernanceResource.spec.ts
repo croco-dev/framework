@@ -1561,7 +1561,34 @@ describe("DataGovernanceResource", () => {
     expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
     expect(() =>
       assertRetentionPolicySatisfied({ ...check, requestedAt: "2026-07-01 08:59:59.999+0900" }),
-    ).toThrow(RetentionPolicyViolationProblem);
+    ).toThrow(
+      expect.objectContaining({
+        code: "governance-core/retention-policy-violation",
+        extensions: expect.objectContaining({
+          requestedAt: "2026-06-30T23:59:59.999Z",
+          retainedUntil: "2026-07-01T00:00:00.000Z",
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    "2026-07T00:00:00Z",
+    "2026-07-01 09:00:00 +09:00",
+    "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
+    "Wed, 01 Jul 2026 00:00:00 GMT",
+  ])("accepts an explicitly zoned request at the retention cutoff (%s)", (requestedAt) => {
+    expect(() =>
+      assertRetentionPolicySatisfied({
+        audit,
+        policyId: "account-retention",
+        requestedAt,
+        resourceKind: "user",
+        retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+        subjectId: "user-1",
+        subjectType: "user",
+      }),
+    ).not.toThrow();
   });
 
   it.each([
@@ -1580,6 +1607,14 @@ describe("DataGovernanceResource", () => {
       expectedRequestedAt: "2026-06-30T20:00:00.000Z",
       expectedRetainedUntil: "2026-07-01T00:00:00",
       invalidTimestamp: "2026-07-01T00:00:00",
+    },
+    {
+      name: "offset-free requestedAt with an offset in a comment",
+      requestedAt: "2026-07-02 00:00:00 (comment:00+0900",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      expectedRequestedAt: "2026-07-02 00:00:00 (comment:00+0900",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02 00:00:00 (comment:00+0900",
     },
     {
       name: "invalid signed year in a date-only retainedUntil",
