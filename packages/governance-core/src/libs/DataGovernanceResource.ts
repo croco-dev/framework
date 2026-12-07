@@ -1811,21 +1811,22 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
 function parseRetentionTimestamp(value: string): Date | undefined {
   const terminator = value.indexOf("\0");
   const timestamp = terminator < 0 ? value : value.slice(0, terminator);
-  if (timestamp.trimStart().startsWith("-000000")) return undefined;
   if (RETENTION_DATE_PATTERN.test(timestamp)) return new Date(`${timestamp}T00:00:00Z`);
   if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(timestamp)) return new Date(timestamp);
 
-  const legacyText = removeTimestampComments(timestamp)?.replace(/[\p{Zs}\uFEFF]/gu, " ");
-  return legacyText && hasLegacyRetentionOffset(legacyText) ? new Date(timestamp) : undefined;
+  const legacyText = removeTimestampComments(timestamp).replace(/[\p{Zs}\uFEFF]/gu, " ");
+  return hasLegacyRetentionOffset(legacyText) ? new Date(timestamp) : undefined;
 }
 
 function hasLegacyRetentionOffset(value: string): boolean {
-  const prefixLength = isoCalendarPrefixLength(value);
+  // V8 consumes an invalid negative zero year without recording a calendar field.
+  const discardedYear = /^-000000(?!\d)/.exec(value)?.[0];
+  const prefixLength = discardedYear?.length ?? isoCalendarPrefixLength(value);
   const tokens = value.slice(prefixLength).match(/\d+|[A-\uFFFF]+|[\s\S]/g) ?? [];
-  if (prefixLength > 0 && tokens[0]?.toLowerCase() === "t") return false;
+  let hasNumber = discardedYear === undefined && prefixLength > 0;
+  if (hasNumber && tokens[0]?.toLowerCase() === "t") return false;
 
   // Track token roles until the first offset. Date validates the original input and computes the instant.
-  let hasNumber = prefixLength > 0;
   let clockFields = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] ?? "";
@@ -1880,15 +1881,14 @@ function isoCalendarPrefixLength(value: string): number {
   return length;
 }
 
-function removeTimestampComments(value: string): string | undefined {
+function removeTimestampComments(value: string): string {
   let depth = 0;
   let text = "";
   for (const character of value) {
     if (character === "(") {
       if (depth === 0) text += " ";
       depth++;
-    } else if (character === ")") {
-      if (depth === 0) return undefined;
+    } else if (character === ")" && depth > 0) {
       depth--;
     } else if (depth === 0) {
       text += character;
