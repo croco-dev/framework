@@ -273,10 +273,13 @@ that wins first prevents admission; a pause after admission fails explicitly.
 Admission is durably recorded before invoking the provider. A crash or uncertain
 provider response leaves an `indeterminate` episode that is never automatically
 replayed. `reconcile()` requires actor, reason, revision, command identity, action attempt
-identity, and a provider/operator proof reference. Accepted proof advances once;
-rejected proof fails the episode. Neither outcome resends the action. The
-application must authorize and verify the proof before calling this method. Stop cannot retract an already admitted action. Resume
-starts a paused wait again for its full duration, preventing catch-up bursts.
+identity, and a provider/operator proof reference. In an indeterminate episode,
+accepted proof advances once and rejected proof fails the episode. After a stop,
+either outcome updates the unresolved action intent and records a receipt while
+the episode remains exited at the same node. Reconciliation never resends the
+action. The application must authorize and verify the proof before calling this
+method. Stop cannot retract an already admitted action. Resume starts a paused
+wait again for its full duration, preventing catch-up bursts.
 
 `command()` requires actor, reason, expected revision, and command idempotency key.
 Applications must authorize the scope and operation server-side before invoking

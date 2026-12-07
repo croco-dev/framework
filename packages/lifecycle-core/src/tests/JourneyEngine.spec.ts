@@ -66,6 +66,13 @@ function setup(store = new InMemoryJourneyStore(), registeredDefinition = defini
     },
   };
 }
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
 describe("JourneyEngine", () => {
   it("checks latest goal before and after a delayed wake", async () => {
     const f = setup();
@@ -386,29 +393,162 @@ describe("JourneyEngine", () => {
     expect(stopped.intents[0].status).toBe("accepted");
     expect(f.dispatch).toHaveBeenCalledTimes(1);
   });
-  it("reconciles provider proof once without replaying an uncertain action", async () => {
-    const f = setup();
-    f.dispatch.mockRejectedValueOnce(new Error("lost acceptance"));
+  it.each(["accepted", "rejected"] as const)(
+    "records %s proof for a stopped episode without advancing or resending",
+    async (outcome) => {
+      const f = setup(new InMemoryJourneyStore(), actionDefinition);
+      f.dispatch.mockRejectedValueOnce(new Error("lost acceptance"));
+      await f.engine.enter("purchase", "1", entry);
+      const uncertain = await f.engine.tick(scope, entry.id);
+      const stopped = await f.engine.command(scope, entry.id, {
+        type: "stop",
+        expectedRevision: uncertain.revision,
+        actor: "operator",
+        reason: "stop",
+        idempotencyKey: "stop",
+      });
+      const proof = {
+        actor: "operator",
+        reason: "provider receipt checked",
+        proofReference: "provider:receipt-1",
+        idempotencyKey: "reconcile-1",
+        expectedRevision: stopped.revision,
+        attemptIdentity: uncertain.intents[0].attemptIdentity,
+        outcome,
+      };
+
+      await expect(
+        f.engine.reconcile(scope, entry.id, { ...proof, expectedRevision: uncertain.revision }),
+      ).rejects.toMatchObject({ code: "lifecycle-core/journey-stale-revision" });
+      const unrelatedScope = { ...scope, tenantId: "another" };
+      await expect(f.engine.reconcile(unrelatedScope, entry.id, proof)).rejects.toMatchObject({
+        code: "lifecycle-core/journey-not-found",
+      });
+      const [reconciled, concurrentReplay] = await Promise.all([
+        f.engine.reconcile(scope, entry.id, proof),
+        f.engine.reconcile(scope, entry.id, proof),
+      ]);
+      expect(concurrentReplay).toEqual(reconciled);
+      expect(reconciled).toMatchObject({
+        status: "exited",
+        reason: "operator-stop",
+        nodeId: "send",
+        wakeAt: null,
+        revision: stopped.revision + 1,
+        reconciliations: [proof],
+        intents: [{ status: outcome, attemptIdentity: proof.attemptIdentity }],
+      });
+      expect(reconciled.receipts.at(-1)).toMatchObject({
+        nodeId: "send",
+        reason: `reconciled-${outcome}`,
+      });
+      expect(await f.engine.reconcile(scope, entry.id, proof)).toEqual(reconciled);
+      await expect(
+        f.engine.reconcile(scope, entry.id, { ...proof, proofReference: "provider:different" }),
+      ).rejects.toMatchObject({ code: "lifecycle-core/journey-command-conflict" });
+      await expect(
+        f.engine.reconcile(scope, entry.id, {
+          ...proof,
+          idempotencyKey: "reconcile-2",
+          expectedRevision: reconciled.revision,
+        }),
+      ).rejects.toMatchObject({ code: "lifecycle-core/journey-reconciliation" });
+      expect(await f.engine.tick(scope, entry.id)).toEqual(reconciled);
+      expect(f.dispatch).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("preserves proof committed while a stopped dispatch result is being saved", async () => {
+    const f = setup(new InMemoryJourneyStore(), actionDefinition);
+    const providerResult = deferred<"accepted">();
+    const providerCalled = deferred<void>();
+    f.dispatch.mockImplementationOnce(() => {
+      providerCalled.resolve();
+      return providerResult.promise;
+    });
     await f.engine.enter("purchase", "1", entry);
-    await f.engine.tick(scope, entry.id);
-    f.time(3600000);
-    await f.engine.tick(scope, entry.id);
-    const uncertain = await f.engine.tick(scope, entry.id);
-    const proof = {
+    const ticking = f.engine.tick(scope, entry.id);
+    await providerCalled.promise;
+    const admitted = await f.store.get(scope, entry.id);
+    if (!admitted) throw new Error("Expected admitted episode");
+    const stopped = await f.engine.command(scope, entry.id, {
+      type: "stop",
+      expectedRevision: admitted.revision,
       actor: "operator",
-      reason: "provider receipt checked",
-      proofReference: "provider:receipt-1",
-      idempotencyKey: "reconcile-1",
-      expectedRevision: uncertain.revision,
-      attemptIdentity: uncertain.intents[0].attemptIdentity,
-      outcome: "accepted" as const,
-    };
-    const reconciled = await f.engine.reconcile(scope, entry.id, proof);
-    expect(reconciled.nodeId).toBe("end");
-    expect(await f.engine.reconcile(scope, entry.id, proof)).toEqual(reconciled);
-    expect((await f.engine.tick(scope, entry.id)).status).toBe("completed");
-    expect(f.dispatch).toHaveBeenCalledTimes(1);
+      reason: "stop",
+      idempotencyKey: "stop",
+    });
+
+    const saveProviderResult = deferred<void>();
+    const providerReadyToSave = deferred<void>();
+    const compareAndSet = f.store.compareAndSet.bind(f.store);
+    vi.spyOn(f.store, "compareAndSet").mockImplementation(async (...args) => {
+      if (args[3].receipts.at(-1)?.reason === "dispatch-accepted-after-stop") {
+        providerReadyToSave.resolve();
+        await saveProviderResult.promise;
+      }
+      return compareAndSet(...args);
+    });
+    providerResult.resolve("accepted");
+    await providerReadyToSave.promise;
+
+    try {
+      const proof = {
+        actor: "operator",
+        reason: "provider receipt checked",
+        proofReference: "provider:receipt-1",
+        idempotencyKey: "reconcile-1",
+        expectedRevision: stopped.revision,
+        attemptIdentity: admitted.intents[0].attemptIdentity,
+        outcome: "rejected" as const,
+      };
+      await expect(
+        f.engine.reconcile(scope, entry.id, { ...proof, attemptIdentity: "unrelated-attempt" }),
+      ).rejects.toMatchObject({ code: "lifecycle-core/journey-reconciliation" });
+      const reconciled = await f.engine.reconcile(scope, entry.id, proof);
+      saveProviderResult.resolve();
+      expect(await ticking).toEqual(reconciled);
+      expect(await f.store.get(scope, entry.id)).toMatchObject({
+        status: "exited",
+        nodeId: "send",
+        reconciliations: [proof],
+        intents: [{ status: "rejected" }],
+      });
+      expect(reconciled.receipts.at(-1)?.reason).toBe("reconciled-rejected");
+      expect(f.dispatch).toHaveBeenCalledTimes(1);
+    } finally {
+      saveProviderResult.resolve();
+      await ticking;
+    }
   });
+  it.each([
+    { outcome: "accepted", status: "running", nodeId: "end", statusAfterTick: "completed" },
+    { outcome: "rejected", status: "failed", nodeId: "send", statusAfterTick: "failed" },
+  ] as const)(
+    "reconciles $outcome proof once without replaying an uncertain action",
+    async ({ outcome, status, nodeId, statusAfterTick }) => {
+      const f = setup();
+      f.dispatch.mockRejectedValueOnce(new Error("lost acceptance"));
+      await f.engine.enter("purchase", "1", entry);
+      await f.engine.tick(scope, entry.id);
+      f.time(3600000);
+      await f.engine.tick(scope, entry.id);
+      const uncertain = await f.engine.tick(scope, entry.id);
+      const proof = {
+        actor: "operator",
+        reason: "provider receipt checked",
+        proofReference: "provider:receipt-1",
+        idempotencyKey: "reconcile-1",
+        expectedRevision: uncertain.revision,
+        attemptIdentity: uncertain.intents[0].attemptIdentity,
+        outcome,
+      };
+      const reconciled = await f.engine.reconcile(scope, entry.id, proof);
+      expect(reconciled).toMatchObject({ status, nodeId, intents: [{ status: outcome }] });
+      expect(await f.engine.reconcile(scope, entry.id, proof)).toEqual(reconciled);
+      expect((await f.engine.tick(scope, entry.id)).status).toBe(statusAfterTick);
+      expect(f.dispatch).toHaveBeenCalledTimes(1);
+    },
+  );
   it("rejects pause once dispatch admission wins and checks consent before admission", async () => {
     const f = setup();
     await f.engine.enter("purchase", "1", entry);

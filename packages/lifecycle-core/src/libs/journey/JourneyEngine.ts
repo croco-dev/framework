@@ -25,8 +25,8 @@ export function validateJourneyScope(scope: JourneyScope): void {
   if (!scope.appId?.trim() || !scope.environment?.trim() || !scope.tenantId?.trim())
     throw new JourneyProblem("scope", "App, environment and tenant are required");
 }
-function serializeDefinition(definition: JourneyDefinition): string {
-  return JSON.stringify(definition, (_key: string, value: unknown) => {
+function canonicalJourneyJson(value: JourneyDefinition | JourneyReconciliation): string {
+  return JSON.stringify(value, (_key: string, value: unknown) => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
     return Object.fromEntries(
       Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
@@ -137,7 +137,7 @@ export class JourneyEngine {
       ...structuredClone(input),
       definitionId: definition.id,
       definitionVersion: definition.version,
-      definitionSnapshot: serializeDefinition(definition),
+      definitionSnapshot: canonicalJourneyJson(definition),
       reentryKey: JSON.stringify([
         definition.id,
         input.subject,
@@ -167,23 +167,19 @@ export class JourneyEngine {
     const episode = await this.options.store.get(scope, id);
     if (!episode) throw new JourneyProblem("not-found", "Episode not found in scope");
     const registered = this.definition(episode.definitionId, episode.definitionVersion);
-    if (serializeDefinition(registered) !== episode.definitionSnapshot)
+    if (canonicalJourneyJson(registered) !== episode.definitionSnapshot)
       throw new JourneyProblem(
         "version-drift",
         "Pinned definition differs from the registered version",
       );
     return episode;
   }
-  private async save(previous: JourneyEpisode, next: JourneyEpisode): Promise<JourneyEpisode> {
+  private saveIfCurrent(previous: JourneyEpisode, next: JourneyEpisode): Promise<boolean> {
     next.revision = previous.revision + 1;
-    if (
-      !(await this.options.store.compareAndSet(
-        previous.scope,
-        previous.id,
-        previous.revision,
-        next,
-      ))
-    )
+    return this.options.store.compareAndSet(previous.scope, previous.id, previous.revision, next);
+  }
+  private async save(previous: JourneyEpisode, next: JourneyEpisode): Promise<JourneyEpisode> {
+    if (!(await this.saveIfCurrent(previous, next)))
       throw new JourneyProblem("stale-revision", "Episode changed concurrently");
     return next;
   }
@@ -420,7 +416,11 @@ export class JourneyEngine {
         ...evidence,
         sourceEventId: stopped.sourceEventId,
       });
-      return this.save(current, stopped);
+      if (await this.saveIfCurrent(current, stopped)) return stopped;
+      const latest = await this.load(current.scope, current.id);
+      if (latest.reconciliations.some((item) => item.attemptIdentity === intent.attemptIdentity))
+        return latest;
+      throw new JourneyProblem("stale-revision", "Episode changed concurrently");
     }
     return { ...finalized, revision: admitted.revision + 1 };
   }
@@ -481,17 +481,11 @@ export class JourneyEngine {
     )
       throw new JourneyProblem("reconciliation", "Acceptance proof and actor audit are required");
     const previous = await this.load(scope, id);
-    const existing = previous.reconciliations.find(
-      (item) => item.idempotencyKey === reconciliation.idempotencyKey,
-    );
-    if (existing) {
-      if (JSON.stringify(existing) !== JSON.stringify(reconciliation))
-        throw new JourneyProblem("command-conflict", "Reconciliation identity reused");
-      return previous;
-    }
+    if (this.isReconciliationReplay(previous, reconciliation)) return previous;
     if (previous.revision !== reconciliation.expectedRevision)
       throw new JourneyProblem("stale-revision", "Episode changed concurrently");
-    if (previous.status !== "indeterminate")
+    const stopped = previous.status === "exited";
+    if (!stopped && previous.status !== "indeterminate")
       throw new JourneyProblem("transition", "Only uncertain acceptance can be reconciled");
     const next = structuredClone(previous);
     const intent = next.intents.find(
@@ -508,13 +502,33 @@ export class JourneyEngine {
     )
       throw new JourneyProblem("reconciliation", "Uncertain action intent is unavailable");
     intent.status = reconciliation.outcome;
-    next.status = reconciliation.outcome === "accepted" ? "running" : "failed";
-    next.wakeAt = null;
-    this.clearUnknown(next);
     this.receipt(next, `reconciled-${reconciliation.outcome}`, this.now());
-    if (reconciliation.outcome === "accepted") next.nodeId = node.next;
+    if (stopped) {
+      next.reason = previous.reason;
+    } else {
+      next.status = reconciliation.outcome === "accepted" ? "running" : "failed";
+      next.wakeAt = null;
+      this.clearUnknown(next);
+      if (reconciliation.outcome === "accepted") next.nodeId = node.next;
+    }
     next.reconciliations.push(structuredClone(reconciliation));
-    return this.save(previous, next);
+    if (await this.saveIfCurrent(previous, next)) return next;
+
+    const current = await this.load(scope, id);
+    if (this.isReconciliationReplay(current, reconciliation)) return current;
+    throw new JourneyProblem("stale-revision", "Episode changed concurrently");
+  }
+  private isReconciliationReplay(
+    episode: JourneyEpisode,
+    reconciliation: JourneyReconciliation,
+  ): boolean {
+    const existing = episode.reconciliations.find(
+      (item) => item.idempotencyKey === reconciliation.idempotencyKey,
+    );
+    if (!existing) return false;
+    if (canonicalJourneyJson(existing) !== canonicalJourneyJson(reconciliation))
+      throw new JourneyProblem("command-conflict", "Reconciliation identity reused");
+    return true;
   }
   async dryRun(id: string, version: string, input: JourneyEntry): Promise<JourneyDryRunResult> {
     const definition = this.definition(id, version);
