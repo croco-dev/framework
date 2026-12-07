@@ -1589,11 +1589,14 @@ describe("DataGovernanceResource", () => {
       "2026-07-01 09:00:00 GMT+9:0",
       "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
       "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
+      "Wed: Jul 01 2026 09:00:00 +09:00",
+      "2026 07 01 09:00:00 +09:00",
     ]
       .map((timestamp) => [timestamp, "2026-07-01T00:00:00.000Z"])
       .concat([
         ["Wed, 01 Jul 2026 09:00:00 EST", "2026-07-01T14:00:00.000Z"],
         ["2026-07-01 09:00:00 +0900 +0100", "2026-07-01T08:00:00.000Z"],
+        ["2026-07-01 09: 00:00 -0900", "2026-07-01T18:00:00.000Z"],
       ]),
   )("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt, expectedUtc) => {
     const cutoff = new Date(expectedUtc);
@@ -1676,6 +1679,30 @@ describe("DataGovernanceResource", () => {
       expectedRequestedAt: "GMT_ 2026-07-02 00:00:00",
       expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
       invalidTimestamp: "GMT_ 2026-07-02 00:00:00",
+    },
+    {
+      name: "colon in the date before an offset-free clock",
+      requestedAt: "2026:07-01 00:00:00",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "2026:07-01 00:00:00",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "2026:07-01 00:00:00",
+    },
+    {
+      name: "zone name after an invalid signed year",
+      requestedAt: new Date("2026-06-30T20:00:00Z"),
+      retainedUntil: "-000000 GMT 2026-07-01 00:00:00",
+      expectedRequestedAt: "2026-06-30T20:00:00.000Z",
+      expectedRetainedUntil: "-000000 GMT 2026-07-01 00:00:00",
+      invalidTimestamp: "-000000 GMT 2026-07-01 00:00:00",
+    },
+    {
+      name: "zone name separated from a month by a Unicode line separator",
+      requestedAt: "01 Jul\u2028GMT 2026 00:00:00",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "01 Jul\u2028GMT 2026 00:00:00",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "01 Jul\u2028GMT 2026 00:00:00",
     },
     {
       name: "invalid signed year in a date-only retainedUntil",
