@@ -1,3 +1,4 @@
+import { ChunkExecutor } from "@croco/batch-core";
 import type { ItemWriter, Step } from "@croco/batch-core";
 import { ExecutionManagerImpl, ExecutionProblems } from "@croco/execution-core";
 import {
@@ -190,6 +191,40 @@ describe("QStashChunkExecutor continuation execution", () => {
       await run();
     });
   });
+
+  it.each([
+    { filter: "all", outputs: [] },
+    { filter: "some", outputs: [2] },
+    { filter: "none", outputs: [1, 2, 3] },
+  ])(
+    "matches local input counts when the processor filters $filter records",
+    async ({ outputs }) => {
+      const harness = createHarness();
+      const local = await harness.createExecution();
+      const distributed = await harness.createExecution();
+      const input = [1, 2, 3];
+      const processor = { process: async (item: number) => (outputs.includes(item) ? item : null) };
+      const writer = createWriter();
+
+      await new ChunkExecutor(harness.manager).execute(local.id, {
+        ...createStep(createCheckpointReader(input), writer),
+        processor,
+      });
+      expect((await harness.manager.get(local.id)).result).toEqual({ processedCount: 3 });
+
+      await expect(
+        harness.executor.executeChunk(distributed.id, {
+          ...createStep(createCheckpointReader(input), writer),
+          processor,
+        }),
+      ).resolves.toEqual({ hasMore: false, processedCount: 3 });
+      expect((await harness.manager.get(distributed.id)).result).toEqual({ processedCount: 3 });
+      expect(writer.writeIdempotent.mock.calls.flatMap(([items]) => items)).toEqual(outputs);
+      if (outputs.length === 0) {
+        expect(writer.writeIdempotent).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("processes three chunks with the real manager and completes attempt one cumulatively", async () => {
     const harness = createHarness();
@@ -398,9 +433,12 @@ describe("QStashChunkExecutor continuation execution", () => {
   it("recovers a staged publish failure by publishing only the stored token", async () => {
     const harness = createHarness({ maxAttempts: 2 });
     const execution = await harness.createExecution();
-    const reader = createCheckpointReader([1, 2, 3, 4]);
+    const reader = createCheckpointReader([1, 2, 3, 4, 5]);
     const writer = createWriter();
-    const step = createStep(reader, writer, 2);
+    const step = {
+      ...createStep(reader, writer, 2),
+      processor: { process: async (item: number) => (item % 2 === 0 ? item : null) },
+    };
     harness.publishJSON.mockRejectedValueOnce(new Error("upstream timeout"));
 
     await expect(harness.executor.executeChunk(execution.id, step)).rejects.toMatchObject({
@@ -408,6 +446,10 @@ describe("QStashChunkExecutor continuation execution", () => {
     });
     expect(writer.writeIdempotent).toHaveBeenCalledTimes(1);
     expect(reader.read).toHaveBeenCalledTimes(3);
+    expect((await harness.manager.get(execution.id)).checkpoints).toEqual({
+      "numbers.cursor": { cursor: 2 },
+      "numbers.processedCount": 2,
+    });
 
     const recovered = await harness.executor.executeChunk(execution.id, step, {
       continuationToken: "initial",
@@ -440,13 +482,27 @@ describe("QStashChunkExecutor continuation execution", () => {
     });
     expect(delayedOldAttempt).toMatchObject({ kind: "stale" });
 
-    await harness.executor.executeChunk(execution.id, step, {
-      continuationToken: "next-token-1",
-      workerId: "next-chunk",
+    await expect(
+      harness.executor.executeChunk(execution.id, step, {
+        continuationToken: "next-token-1",
+        workerId: "next-chunk",
+      }),
+    ).resolves.toEqual({ hasMore: true, processedCount: 2 });
+    expect((await harness.manager.get(execution.id)).checkpoints).toEqual({
+      "numbers.cursor": { cursor: 4 },
+      "numbers.processedCount": 4,
     });
-    expect(writer.writeIdempotent).toHaveBeenCalledTimes(2);
+
+    await expect(
+      harness.executor.executeChunk(execution.id, step, {
+        continuationToken: publishedToken(harness, 2),
+      }),
+    ).resolves.toEqual({ hasMore: false, processedCount: 1 });
+    expect(writer.writeIdempotent.mock.calls.map(([items]) => items)).toEqual([[2], [4]]);
     expect(await harness.manager.get(execution.id)).toMatchObject({
       attempts: 2,
+      status: "completed",
+      result: { processedCount: 5 },
     });
   });
 
@@ -843,6 +899,30 @@ describe("QStashChunkExecutor continuation execution", () => {
     expect(completed).toMatchObject({ status: "completed", result: { processedCount: 3 } });
     expect(writer.writeIdempotent.mock.calls.map(([items]) => items)).toEqual([[1, 2], [3]]);
     expect(harness.publishJSON).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the saved count when resuming a legacy cursor with filtered inputs", async () => {
+    const harness = createHarness();
+    const execution = await harness.createExecution();
+    await harness.store.update(execution.id, {
+      checkpoints: {
+        "numbers.cursor": { cursor: 2 },
+        "numbers.processedCount": 1,
+      },
+    });
+    const writer = createWriter();
+
+    await expect(
+      harness.executor.executeChunk(execution.id, {
+        ...createStep(createCheckpointReader([1, 2, 3, 4]), writer),
+        processor: { process: async (item: number) => (item === 4 ? item : null) },
+      }),
+    ).resolves.toEqual({ hasMore: false, processedCount: 2 });
+    expect(writer.writeIdempotent.mock.calls.map(([items]) => items)).toEqual([[4]]);
+    expect(await harness.manager.get(execution.id)).toMatchObject({
+      status: "completed",
+      result: { processedCount: 3 },
+    });
   });
 
   it("rejects a non-checkpointable reader with the configuration Problem before any work", async () => {
