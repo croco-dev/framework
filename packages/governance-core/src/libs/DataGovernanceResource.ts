@@ -1809,12 +1809,14 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
 }
 
 function parseRetentionTimestamp(value: string): Date | undefined {
-  if (value.includes("\0") || value.trimStart().startsWith("-000000")) return undefined;
-  if (RETENTION_DATE_PATTERN.test(value)) return new Date(`${value}T00:00:00Z`);
-  if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(value)) return new Date(value);
+  const terminator = value.indexOf("\0");
+  const timestamp = terminator < 0 ? value : value.slice(0, terminator);
+  if (timestamp.trimStart().startsWith("-000000")) return undefined;
+  if (RETENTION_DATE_PATTERN.test(timestamp)) return new Date(`${timestamp}T00:00:00Z`);
+  if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(timestamp)) return new Date(timestamp);
 
-  const legacyText = removeTimestampComments(value)?.replace(/[\p{Zs}\uFEFF]/gu, " ");
-  return legacyText && hasLegacyRetentionOffset(legacyText) ? new Date(value) : undefined;
+  const legacyText = removeTimestampComments(timestamp)?.replace(/[\p{Zs}\uFEFF]/gu, " ");
+  return legacyText && hasLegacyRetentionOffset(legacyText) ? new Date(timestamp) : undefined;
 }
 
 function hasLegacyRetentionOffset(value: string): boolean {
@@ -1829,7 +1831,14 @@ function hasLegacyRetentionOffset(value: string): boolean {
     const token = tokens[index] ?? "";
     const next = tokens[index + 1];
     if (hasNumber && NAMED_RETENTION_ZONE_PATTERN.test(token)) return true;
-    if (clockFields > 0 && (token === "+" || token === "-")) return true;
+    if (clockFields > 0 && (token === "+" || token === "-")) {
+      if (next !== ":") return DECIMAL_TOKEN_PATTERN.test(next ?? "");
+
+      let minuteIndex = index + 2;
+      while (tokens[minuteIndex]?.trim() === "") minuteIndex++;
+      const minutes = tokens[minuteIndex];
+      return DECIMAL_TOKEN_PATTERN.test(minutes ?? "") && Number(minutes) <= 59;
+    }
 
     if (!DECIMAL_TOKEN_PATTERN.test(token)) {
       if (next === "-" && LEGACY_MONTH_PREFIX_PATTERN.test(token)) index++;

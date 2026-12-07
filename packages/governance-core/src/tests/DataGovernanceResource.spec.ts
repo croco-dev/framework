@@ -1576,6 +1576,7 @@ describe("DataGovernanceResource", () => {
   it.each(
     [
       "2026-07T00:00:00Z",
+      "2026-07-01T00:00:00Z\0",
       "2026-07-01 09:00:00 +09:00",
       "2026-07-01 9:00 AM +0900",
       "2026-07-01 09:00:00 +0900 ",
@@ -1697,6 +1698,14 @@ describe("DataGovernanceResource", () => {
       expectedRequestedAt: "GMT_ 2026-07-02 00:00:00",
       expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
       invalidTimestamp: "GMT_ 2026-07-02 00:00:00",
+    },
+    {
+      name: "legacy offset with no numeric component",
+      requestedAt: "2026-07-02 00:00:00 +:",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "2026-07-02 00:00:00 +:",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02 00:00:00 +:",
     },
     {
       name: "colon in the date before an offset-free clock",
