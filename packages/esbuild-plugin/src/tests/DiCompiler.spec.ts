@@ -1080,6 +1080,165 @@ export class Conflict {}`,
     ).toBe("app:src/Dependency#Dependency");
   });
 
+  it("uses the same provider for named, aliased and namespace injection", async () => {
+    const baseDir = path.join(TEMP_DIR, "original");
+    const relocated = path.join(TEMP_DIR, "relocated");
+    const files = {
+      "src/Service.ts": `
+        import { Component, Token } from "@croco/framework-context";
+        @Component() export class Service { value = 37; }
+        @Component() export class Replacement { value = 53; }
+        @Component() export class DefaultReplacement { value = 71; }
+        export const TOKEN = new Token<Service>("service");
+        const privateToken = new Token<Service>("default-service");
+        export { privateToken as default };
+      `,
+      "src/barrel.ts": `
+        export { Service as PublicService, TOKEN as default } from "./Service";
+        export * as Nested from "./Service";
+      `,
+      "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import DirectDefault, { Service } from "./Service";
+        import { default as NamedToken, Nested as RenamedNamespace, PublicService as Alias } from "./barrel";
+        import * as Services from "./barrel";
+
+        @Component() export class Consumer {
+          constructor(
+            @Inject(Service) readonly named: Service,
+            @Inject(Alias) readonly aliased: Alias,
+            @Inject(Services.PublicService) readonly fromNamespace: Services.PublicService,
+            @Inject(() => Services.Nested.Service) readonly nested: Services.Nested.Service,
+            @Inject(RenamedNamespace.Service) readonly fromRenamedNamespace: Service,
+            @Inject(NamedToken) readonly namedToken: Service,
+            @Inject(Services.default) readonly namespaceToken: Service,
+            @Inject(DirectDefault) readonly directDefault: Service,
+            @Inject(Services.Nested.default) readonly namespaceDefault: Service,
+          ) {}
+        }
+      `,
+    };
+    writeProjectAt(baseDir, files);
+    writeProjectAt(relocated, files);
+
+    const options = {
+      graphId: "namespace-token",
+      bindings: (
+        [
+          ["TOKEN", "Replacement"],
+          ["default", "DefaultReplacement"],
+        ] as const
+      ).map(([exportName, replacement]) => ({
+        token: { moduleSpecifier: "./src/Service.ts", exportName },
+        useExisting: { moduleSpecifier: "./src/Service.ts", exportName: replacement },
+      })),
+    };
+    const result = compileDiGraph({ ...options, baseDir });
+    expect(
+      result.manifest.providers
+        .find(({ exportName }) => exportName === "Consumer")
+        ?.dependencies.map(({ tokenId }) => tokenId),
+    ).toEqual([
+      "app:src/Service#Service",
+      "app:src/Service#Service",
+      "app:src/Service#Service",
+      "app:src/Service#Service",
+      "app:src/Service#Service",
+      "app:src/Service#TOKEN",
+      "app:src/Service#TOKEN",
+      "app:src/Service#default",
+      "app:src/Service#default",
+    ]);
+    const relocatedResult = compileDiGraph({ ...options, baseDir: relocated });
+    expect(relocatedResult.manifest).toEqual(result.manifest);
+    expect(relocatedResult.code).toBe(result.code);
+
+    writeDiGraph(result);
+    const entry = path.join(baseDir, "runtime.ts");
+    fs.writeFileSync(
+      entry,
+      `
+      import { strict as assert } from "node:assert";
+      import { Container } from "@croco/framework-context";
+      import { generatedDiGraph } from "./.croco/di.generated";
+      import { Consumer } from "./src/Consumer";
+      import { DefaultReplacement, Replacement, Service } from "./src/Service";
+      const scope = Container.createScope();
+      scope.run(() => {
+        Container.installGeneratedGraph(generatedDiGraph);
+        const consumer = Container.get(Consumer);
+        const service = Container.get(Service);
+        const replacement = Container.get(Replacement);
+        const defaultReplacement = Container.get(DefaultReplacement);
+        assert.equal(service.value, 37);
+        assert.equal(replacement.value, 53);
+        assert.equal(consumer.named, service);
+        assert.equal(consumer.aliased, service);
+        assert.equal(consumer.fromNamespace, service);
+        assert.equal(consumer.nested, service);
+        assert.equal(consumer.fromRenamedNamespace, service);
+        assert.equal(consumer.namedToken, replacement);
+        assert.equal(consumer.namespaceToken, replacement);
+        assert.equal(consumer.directDefault, defaultReplacement);
+        assert.equal(consumer.namespaceDefault, defaultReplacement);
+      });
+      scope.dispose();
+    `,
+    );
+    const bundle = path.join(baseDir, "runtime.cjs");
+    await esbuild.build({
+      entryPoints: [entry],
+      outfile: bundle,
+      bundle: true,
+      platform: "node",
+      tsconfig: path.join(baseDir, "tsconfig.json"),
+    });
+    execFileSync(process.execPath, [bundle], { cwd: baseDir, stdio: "pipe" });
+  }, 30_000);
+
+  it("keeps diagnostics for object properties, computed expressions and type-only namespace exports", () => {
+    writeProject({
+      "src/Service.ts":
+        'import { Component } from "@croco/framework-context"; @Component() export class Service {}',
+      "src/type-barrel.ts": 'export type * as TypeOnly from "./Service";',
+      "src/type-forward.ts": 'export { TypeOnly } from "./type-barrel";',
+      "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import * as Services from "./Service";
+        import { TypeOnly } from "./type-forward";
+        const object = { Service: Services.Service };
+
+        @Component() export class Consumer {
+          constructor(
+            @Inject(object.Service) readonly fromObject: Services.Service,
+            @Inject(Services["Service"]) readonly computed: Services.Service,
+            @Inject(TypeOnly.Service) readonly typeOnly: Services.Service,
+          ) {}
+        }
+      `,
+    });
+    expect(() => compileDiGraph({ baseDir: TEMP_DIR })).toThrowError(
+      expect.objectContaining<Partial<DiCompilerError>>({
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            code: "CROCO_DI_COMPILE_003",
+            message: expect.stringContaining("app:src/Consumer#object.Service"),
+          }),
+          expect.objectContaining({
+            code: "CROCO_DI_COMPILE_002",
+            file: "src/Consumer.ts",
+            message: expect.stringContaining("Parameter 1"),
+          }),
+          expect.objectContaining({
+            code: "CROCO_DI_COMPILE_002",
+            file: "src/Consumer.ts",
+            message: expect.stringContaining("Parameter 2"),
+          }),
+        ]),
+      }),
+    );
+  });
+
   it("uses the same provider and factory for tsconfig paths and relative imports", async () => {
     const results = ["./barrel", "@app/barrel", "@app/barrel"].map((specifier, index) => {
       const baseDir = path.join(TEMP_DIR, `app-${index}`);
@@ -1168,54 +1327,205 @@ export class Conflict {}`,
     execFileSync(process.execPath, [bundle], { cwd: baseDir, stdio: "pipe" });
   }, 30_000);
 
-  it("honors explicit bindings for tokens imported through tsconfig paths", () => {
+  function writeTsconfigBindingFixture(
+    staticServiceInitializer: string,
+    tokensDeclaration = `@Component() export class Tokens {
+      static readonly SERVICE = new Token<Service>("static-service");
+    }`,
+  ) {
     writeProject({
       "src/Service.ts": `
         import { Component, Token } from "@croco/framework-context";
         @Component() export class Service {}
-        @Component() export class Tokens {
-          static readonly SERVICE = new Token<Service>("static-service");
-        }
+        ${tokensDeclaration}
         @Component() export class Replacement {}
         export const SERVICE = new Token<Service>("service");
-        const staticService = Tokens.SERVICE;
+        const staticService = ${staticServiceInitializer};
         export { staticService as "Tokens.SERVICE" };
       `,
       "src/Consumer.ts": `
         import { Component, Inject } from "@croco/framework-context";
-        import { SERVICE, Service, Tokens } from "@app/service";
+        import { PublicService, PublicServiceToken as SERVICE, PublicTokens, Service, Tokens } from "@app/service";
+        import * as Services from "@app/service";
         @Component() export class Consumer {
           constructor(
             @Inject(SERVICE) readonly value: Service,
             readonly replacement: Service,
             @Inject(Tokens.SERVICE) readonly fromStaticMember: Service,
+            @Inject(Services.PublicServiceToken) readonly fromNamespace: Service,
+            @Inject(Services.Service) readonly namespaceReplacement: Service,
+            @Inject(Services.Tokens.SERVICE) readonly namespaceStaticMember: Service,
+            @Inject(Services.Nested.SERVICE) readonly nestedNamespaceToken: Service,
+            @Inject(Services.Nested.Service) readonly nestedNamespaceReplacement: Service,
+            @Inject(PublicService) readonly fromNamedAlias: Service,
+            @Inject(Services.PublicService) readonly fromNamespaceAlias: Service,
+            @Inject(PublicTokens.SERVICE) readonly fromNamedTokenMember: Service,
+            @Inject(Services.PublicTokens.SERVICE) readonly fromNamespaceTokenMember: Service,
           ) {}
         }
+      `,
+      "src/service-barrel.ts": `
+        export { SERVICE as PublicServiceToken, Service, Service as PublicService, Tokens, Tokens as PublicTokens, "Tokens.SERVICE" } from "./Service";
+        export * as Nested from "./Service";
       `,
     });
     const configFile = path.join(TEMP_DIR, "tsconfig.json");
     const config = JSON.parse(fs.readFileSync(configFile, "utf8")) as {
       compilerOptions: { paths: Record<string, string[]> };
     };
-    config.compilerOptions.paths["@app/service"] = [path.join(TEMP_DIR, "src/Service.ts")];
+    config.compilerOptions.paths["@app/service"] = [path.join(TEMP_DIR, "src/service-barrel.ts")];
     fs.writeFileSync(configFile, JSON.stringify(config));
-    const result = compileDiGraph({
+    return {
       baseDir: TEMP_DIR,
-      bindings: ["SERVICE", "Service", "Tokens.SERVICE"].map((exportName) => ({
+      bindings: ["PublicServiceToken", "Service", "Tokens.SERVICE"].map((exportName) => ({
         token: { moduleSpecifier: "@app/service", exportName },
         useExisting: { moduleSpecifier: "./src/Service.ts", exportName: "Replacement" },
       })),
+    };
+  }
+
+  it.each([
+    ["parenthesized property access", "(Tokens.SERVICE)", undefined],
+    [
+      "shared const token",
+      "STATIC_SERVICE",
+      `const STATIC_SERVICE = new Token<Service>("static-service");
+       export const Tokens = { SERVICE: STATIC_SERVICE } as const;`,
+    ],
+  ] as const)(
+    "honors tsconfig path bindings exported using %s",
+    (_case, initializer, declaration) => {
+      const result = compileDiGraph(writeTsconfigBindingFixture(initializer, declaration));
+      expect(
+        result.manifest.providers
+          .find(({ exportName }) => exportName === "Consumer")
+          ?.dependencies.map(({ tokenId }) => tokenId),
+      ).toEqual([
+        "package:@app/service#PublicServiceToken",
+        "package:@app/service#Service",
+        "package:@app/service#Tokens.SERVICE",
+        "package:@app/service#PublicServiceToken",
+        "package:@app/service#Service",
+        "package:@app/service#Tokens.SERVICE",
+        "package:@app/service#PublicServiceToken",
+        "package:@app/service#Service",
+        "app:src/Service#Service",
+        "app:src/Service#Service",
+        "package:@app/service#Tokens.SERVICE",
+        "package:@app/service#Tokens.SERVICE",
+      ]);
+    },
+  );
+
+  it("preserves a configured token from a holder with a structural instance type", () => {
+    writeProject({
+      "src/Service.ts": `
+        import { Component, Token } from "@croco/framework-context";
+        @Component() export class Service {}
+        class Actual { readonly SERVICE = new Token<Service>("actual"); }
+        class View { readonly SERVICE = new Token<Service>("view"); }
+        const actual = new Actual();
+        export const Tokens: View = actual;
+        const binding = actual.SERVICE;
+        export { binding as "Tokens.SERVICE" };
+      `,
+      "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import { Tokens, Service } from "@app/service";
+        import * as Services from "@app/service";
+        @Component() export class Consumer {
+          constructor(@Inject(Tokens.SERVICE) readonly named: Service,
+                      @Inject(Services.Tokens.SERVICE) readonly namespaced: Service) {}
+        }
+      `,
     });
+    const configPath = path.join(TEMP_DIR, "tsconfig.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    config.compilerOptions.paths["@app/service"] = [path.join(TEMP_DIR, "src/Service.ts")];
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    const bindings = [
+      {
+        token: { moduleSpecifier: "@app/service", exportName: "Tokens.SERVICE" },
+        useExisting: { moduleSpecifier: "./src/Service.ts", exportName: "Service" },
+      },
+    ];
+    const result = compileDiGraph({ baseDir: TEMP_DIR, bindings });
     expect(
       result.manifest.providers
         .find(({ exportName }) => exportName === "Consumer")
         ?.dependencies.map(({ tokenId }) => tokenId),
-    ).toEqual([
-      "package:@app/service#SERVICE",
-      "package:@app/service#Service",
-      "package:@app/service#Tokens.SERVICE",
-    ]);
+    ).toEqual(["package:@app/service#Tokens.SERVICE", "package:@app/service#Tokens.SERVICE"]);
   });
+
+  it.each([
+    ["readonly static class member", undefined],
+    [
+      "const object member",
+      'export const Tokens = { SERVICE: new Token<Service>("static-service") } as const;',
+    ],
+    [
+      "parenthesized const object member",
+      'export const Tokens = ({ SERVICE: new Token<Service>("static-service") } as const);',
+    ],
+  ] as const)("rejects a distinct binding token for a %s", (_member, tokensDeclaration) => {
+    const options = writeTsconfigBindingFixture(
+      'new Token<Service>("different")',
+      tokensDeclaration,
+    );
+    expect(() => compileDiGraph(options)).toThrow(
+      /CROCO_DI_COMPILE_002 Parameter 2[\s\S]*CROCO_DI_COMPILE_002 Parameter 5[\s\S]*CROCO_DI_COMPILE_003.*#PublicTokens\.SERVICE/u,
+    );
+  });
+
+  it.each([
+    [
+      "direct token",
+      'SERVICE: new Token<Service>("static-service")',
+      'new Token<Service>("different")',
+      false,
+    ],
+    ["const alias", "SERVICE: SERVICE", 'new Token<Service>("different")', false],
+    ["shorthand const alias", "SERVICE", 'new Token<Service>("different")', false],
+    ["alias of the same token", "SERVICE: SERVICE", "(Tokens.SERVICE)", true],
+  ] as const)(
+    "validates a relative namespace binding for a %s",
+    (_case, member, exported, same) => {
+      writeProject({
+        "src/Service.ts": `
+        import { Component, Token } from "@croco/framework-context";
+        @Component() export class Service {}
+        const SERVICE = new Token<Service>("static-service");
+        export const Tokens = { ${member} } as const;
+        const binding = ${exported};
+        export { binding as "Tokens.SERVICE" };
+      `,
+        "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import * as Services from "./Service";
+        @Component() export class Consumer {
+          constructor(@Inject(Services.Tokens.SERVICE) readonly service: Services.Service) {}
+        }
+      `,
+      });
+      const bindings = [
+        {
+          token: { moduleSpecifier: "./src/Service.ts", exportName: "Tokens.SERVICE" },
+          useExisting: { moduleSpecifier: "./src/Service.ts", exportName: "Service" },
+        },
+      ];
+      const compile = () => compileDiGraph({ baseDir: TEMP_DIR, bindings });
+      if (same) {
+        const consumer = compile().manifest.providers.find(
+          ({ exportName }) => exportName === "Consumer",
+        );
+        expect(consumer?.dependencies[0]?.tokenId).toBe("app:src/Service#Tokens.SERVICE");
+      } else {
+        expect(compile).toThrow(/CROCO_DI_COMPILE_002 Parameter 0/u);
+      }
+    },
+  );
 
   it("preserves declared multi-binding order", () => {
     writeBindingFixture("InjectMany", "readonly Service[]");
@@ -1352,6 +1662,105 @@ export class Conflict {}`,
     ).toThrow("incompatible");
   });
 
+  it.each(["linked", "configured"] as const)(
+    "prefers a scanned class over a colliding %s binding through a remapped namespace",
+    (kind) => {
+      const libraryDir = path.join(TEMP_DIR, "library");
+      const appDir = path.join(TEMP_DIR, "app");
+      writeProjectAt(libraryDir, {
+        "src/LibraryService.ts": `
+        import { Component, Token } from "@croco/framework-context";
+        @Component() export class LibraryService {}
+        const service = new Token<LibraryService>("library service");
+        export { service as "Nested.LibraryService" };
+      `,
+      });
+      const library = compileDiGraph({
+        baseDir: libraryDir,
+        packageName: "@fixture/library",
+        bindings: [
+          {
+            token: {
+              moduleSpecifier: "./src/LibraryService.ts",
+              exportName: "Nested.LibraryService",
+            },
+            useExisting: {
+              moduleSpecifier: "./src/LibraryService.ts",
+              exportName: "LibraryService",
+            },
+          },
+        ],
+      });
+      writeDiGraph(library);
+      const descriptorFile = path.join(libraryDir, ".croco", "di.package.json");
+      writeDiPackageDescriptor(
+        descriptorFile,
+        createDiPackageDescriptor(library, {
+          packageName: "@fixture/library",
+          packageVersion: "1.0.0",
+          graphImport: "./di.generated",
+        }),
+      );
+      writeProjectAt(appDir, {
+        "src/LocalService.ts":
+          'import { Component } from "@croco/framework-context"; @Component() export class LibraryService {}',
+        "src/LocalBarrel.ts":
+          kind === "linked"
+            ? 'export * as Nested from "./LocalService";'
+            : `
+        import { Token } from "@croco/framework-context";
+        const collision = new Token("different");
+        export { collision as "Nested.LibraryService" };
+        export * as Nested from "./LocalService";
+      `,
+        "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import * as Library from "@fixture/library";
+        @Component() export class Consumer {
+          constructor(@Inject(Library.Nested.LibraryService) readonly service: Library.Nested.LibraryService) {}
+        }
+      `,
+      });
+      const configPath = path.join(appDir, "tsconfig.json");
+      const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+        compilerOptions: { paths: Record<string, string[]> };
+      };
+      config.compilerOptions.paths["@fixture/library"] = [path.join(appDir, "src/LocalBarrel.ts")];
+      fs.writeFileSync(configPath, JSON.stringify(config));
+
+      const graph = compileDiGraph(
+        kind === "linked"
+          ? {
+              baseDir: appDir,
+              packageDescriptors: [descriptorFile],
+            }
+          : {
+              baseDir: appDir,
+              bindings: [
+                {
+                  token: {
+                    moduleSpecifier: "@fixture/library",
+                    exportName: "Nested.LibraryService",
+                  },
+                  useExisting: {
+                    moduleSpecifier: "./src/LocalService.ts",
+                    exportName: "LibraryService",
+                  },
+                },
+              ],
+            },
+      );
+
+      expect(graph.manifest.providers.map(({ tokenId }) => tokenId)).toContain(
+        "package:@fixture/library#Nested.LibraryService",
+      );
+      expect(
+        graph.manifest.providers.find(({ exportName }) => exportName === "Consumer")
+          ?.dependencies[0]?.tokenId,
+      ).toBe("app:src/LocalService#LibraryService");
+    },
+  );
+
   it("links a selected package descriptor without scanning package sources", async () => {
     const libraryDir = path.join(TEMP_DIR, "library");
     const appDir = path.join(TEMP_DIR, "app");
@@ -1455,6 +1864,37 @@ export class Conflict {}`,
       tsconfig: path.join(appDir, "tsconfig.json"),
     });
     expect(build.errors).toEqual([]);
+    const remappedDir = path.join(TEMP_DIR, "remapped");
+    writeProjectAt(remappedDir, {
+      "src/LocalService.ts":
+        'import { Component } from "@croco/framework-context"; @Component() export class LibraryService {}',
+      "src/Consumer.ts": `
+        import { Component, Inject } from "@croco/framework-context";
+        import { LibraryService } from "@fixture/library";
+        import * as Library from "@fixture/library";
+        @Component() export class Consumer {
+          constructor(
+            @Inject(LibraryService) readonly named: LibraryService,
+            @Inject(Library.LibraryService) readonly namespaced: LibraryService,
+          ) {}
+        }
+      `,
+    });
+    const remappedConfigPath = path.join(remappedDir, "tsconfig.json");
+    const remappedConfig = JSON.parse(fs.readFileSync(remappedConfigPath, "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    remappedConfig.compilerOptions.paths["@fixture/library"] = [
+      path.join(remappedDir, "src/LocalService.ts"),
+    ];
+    fs.writeFileSync(remappedConfigPath, JSON.stringify(remappedConfig));
+    const remapped = compileDiGraph({ baseDir: remappedDir, packageDescriptors: [descriptorFile] });
+    expect(
+      remapped.manifest.providers
+        .find(({ exportName }) => exportName === "Consumer")
+        ?.dependencies.map(({ tokenId }) => tokenId),
+    ).toEqual(["app:src/LocalService#LibraryService", "app:src/LocalService#LibraryService"]);
+
     const multiDescriptor = createDiPackageDescriptor(library, {
       packageName: "@fixture/library",
       packageVersion: "1.0.0",

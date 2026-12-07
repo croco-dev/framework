@@ -285,9 +285,18 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
   );
   const configuredTokens = new Set(
     [...(options.bindings ?? []), ...(options.moduleProviders ?? [])].map(({ token }) =>
-      createReferenceTokenId(baseDir, token, options.packageName),
+      createReferenceTokenId(
+        baseDir,
+        normalizeImportReference(baseDir, token),
+        options.packageName,
+      ),
     ),
   );
+  const packageDescriptors = readPackageDescriptors(baseDir, options.packageDescriptors ?? []);
+  const linkedTokens = packageDescriptors.flatMap(({ descriptor }) =>
+    descriptor.providers.map(({ tokenId }) => tokenId),
+  );
+  const availablePackageTokens = new Set([...configuredTokens, ...linkedTokens]);
   const diagnostics: DiCompilerDiagnostic[] = [];
   const imports = new Map<string, string>();
   const providers: ProviderAnalysis[] = [];
@@ -340,6 +349,8 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
         checker,
         classDeclaration: statement,
         configuredTokens,
+        availablePackageTokens,
+        packageDescriptors,
         diagnostics,
         imports,
         localSources,
@@ -360,7 +371,13 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
     }
   }
 
-  const linkedPackages = readPackageDescriptors(baseDir, options.packageDescriptors ?? [], imports);
+  const linkedPackages = packageDescriptors.map(
+    ({ descriptor, descriptorFile, graphReference }) => ({
+      descriptor,
+      descriptorFile,
+      graphExpression: addImportReference(imports, graphReference),
+    }),
+  );
   const bindings = analyzeBindings(options, baseDir, imports, providers, linkedPackages);
   const moduleProviders = analyzeModuleProviders(
     options,
@@ -407,9 +424,7 @@ export function compileDiGraph(options: DiCompilerOptions = {}): DiCompilerResul
     ...providers.map((provider) => provider.tokenId),
     ...bindings.map((provider) => provider.tokenId),
     ...moduleProviders.map((provider) => provider.tokenId),
-    ...linkedPackages.flatMap(({ descriptor }) =>
-      descriptor.providers.map((provider) => provider.tokenId),
-    ),
+    ...linkedTokens,
   ]);
   for (const provider of providers) {
     for (const dependency of provider.dependencies) {
@@ -637,12 +652,7 @@ function analyzeModuleProviders(
         reference.moduleSpecifier,
         `Module provider token '${reference.exportName}' must name an exported runtime value.`,
       );
-    const normalized = {
-      ...reference,
-      moduleSpecifier: reference.moduleSpecifier.startsWith(".")
-        ? path.resolve(baseDir, reference.moduleSpecifier)
-        : reference.moduleSpecifier,
-    };
+    const normalized = normalizeImportReference(baseDir, reference);
     return {
       tokenId: createReferenceTokenId(baseDir, normalized, options.packageName),
       tokenExpression: addImportReference(imports, normalized),
@@ -685,15 +695,9 @@ function analyzeBindings(
 ): BindingAnalysis[] {
   const result: BindingAnalysis[] = [];
   const available = [...providers, ...packages.flatMap((item) => item.descriptor.providers)];
-  const normalize = (reference: ImportReference): ImportReference => ({
-    ...reference,
-    moduleSpecifier: reference.moduleSpecifier.startsWith(".")
-      ? path.resolve(baseDir, reference.moduleSpecifier)
-      : reference.moduleSpecifier,
-  });
   for (const binding of options.bindings ?? []) {
-    const token = normalize(binding.token);
-    const target = normalize(binding.useExisting);
+    const token = normalizeImportReference(baseDir, binding.token);
+    const target = normalizeImportReference(baseDir, binding.useExisting);
     const tokenId = createReferenceTokenId(baseDir, token, options.packageName);
     const targetId = createReferenceTokenId(baseDir, target, options.packageName);
     const provider = available.find((item) => item.tokenId === targetId);
@@ -828,11 +832,14 @@ function getSourceLocationAtPosition(
   };
 }
 
+type PackageDescriptorAnalysis = Omit<LinkedPackageAnalysis, "graphExpression"> & {
+  readonly graphReference: ImportReference;
+};
+
 function readPackageDescriptors(
   baseDir: string,
   descriptorFiles: readonly string[],
-  imports: Map<string, string>,
-): LinkedPackageAnalysis[] {
+): PackageDescriptorAnalysis[] {
   const requireFromApplication = createRequire(path.join(baseDir, "package.json"));
   return [
     ...new Set(
@@ -910,10 +917,10 @@ function readPackageDescriptors(
       return {
         descriptor: parsed,
         descriptorFile,
-        graphExpression: addImportReference(imports, {
+        graphReference: {
           moduleSpecifier: graphImport,
           exportName: parsed.graph.exportName,
-        }),
+        },
       };
     });
 }
@@ -1057,8 +1064,15 @@ function packageDescriptorError(
 type DependencyReferenceContext = {
   readonly baseDir: string;
   readonly checker: ts.TypeChecker;
+  readonly packageName?: string;
   readonly configuredTokens: ReadonlySet<string>;
+  readonly availablePackageTokens: ReadonlySet<string>;
+  readonly packageDescriptors: readonly PackageDescriptorAnalysis[];
   readonly localSources: ReadonlySet<ts.SourceFile>;
+};
+
+type DependencyReference = ResolvedImportReference & {
+  readonly linkedTokenId?: string;
 };
 
 function analyzeDependencies(
@@ -1066,7 +1080,6 @@ function analyzeDependencies(
     readonly classDeclaration: ts.ClassDeclaration;
     readonly diagnostics: DiCompilerDiagnostic[];
     readonly imports: Map<string, string>;
-    readonly packageName?: string;
     readonly sourceFile: ts.SourceFile;
   },
 ): DependencyAnalysis[] {
@@ -1124,7 +1137,9 @@ function analyzeDependencies(
       }
       const expression = addImportReference(input.imports, reference);
       dependencies.push({
-        tokenId: createReferenceTokenId(input.baseDir, reference, input.packageName),
+        tokenId:
+          reference.linkedTokenId ??
+          createReferenceTokenId(input.baseDir, reference, input.packageName),
         reason: tokenExpression
           ? injection.name === "InjectMany"
             ? "explicit-many-token"
@@ -1186,7 +1201,9 @@ function analyzeDependencies(
       continue;
     }
     dependencies.push({
-      tokenId: createReferenceTokenId(input.baseDir, reference, input.packageName),
+      tokenId:
+        reference.linkedTokenId ??
+        createReferenceTokenId(input.baseDir, reference, input.packageName),
       reason: tokenExpression
         ? injection.name === "InjectMany"
           ? "explicit-many-token"
@@ -1338,7 +1355,7 @@ function getDeclaredScope(
 function resolveParameterTypeReference(
   parameter: ts.ParameterDeclaration,
   context: DependencyReferenceContext,
-): ResolvedImportReference | undefined {
+): DependencyReference | undefined {
   if (!parameter.type || !ts.isTypeReferenceNode(parameter.type)) {
     return undefined;
   }
@@ -1357,7 +1374,7 @@ function resolveParameterTypeReference(
 function resolvePropertyTypeReference(
   property: ts.PropertyDeclaration,
   context: DependencyReferenceContext,
-): ResolvedImportReference | undefined {
+): DependencyReference | undefined {
   if (!property.type || !ts.isTypeReferenceNode(property.type)) {
     return undefined;
   }
@@ -1371,30 +1388,214 @@ function resolvePropertyTypeReference(
 function resolveExpressionReference(
   expression: ts.Expression,
   context: DependencyReferenceContext,
-  memberPath: readonly string[] = [],
-): ResolvedImportReference | undefined {
+  members: readonly ts.MemberName[] = [],
+): DependencyReference | undefined {
   if (ts.isIdentifier(expression)) {
     const symbol = context.checker.getSymbolAtLocation(expression);
-    const reference =
-      symbol && resolveSymbolReference(symbol, expression, context, memberPath.length === 0);
-    return reference && memberPath.length ? { ...reference, memberPath } : reference;
+    return symbol && resolveSymbolReference(symbol, expression, context, members);
   }
   if (ts.isPropertyAccessExpression(expression)) {
     return resolveExpressionReference(expression.expression, context, [
-      expression.name.text,
-      ...memberPath,
+      expression.name,
+      ...members,
     ]);
   }
   return undefined;
 }
 
+function resolveNamespaceReference(
+  initialModule: ts.StringLiteral,
+  initialImport: ResolvedImportReference,
+  members: readonly ts.MemberName[],
+  context: DependencyReferenceContext,
+  forwardedModule?: ts.StringLiteral,
+): DependencyReference | undefined {
+  const { checker, baseDir, availablePackageTokens, configuredTokens, packageName } = context;
+  const routes = [{ moduleSpecifier: initialModule, imported: initialImport }];
+  for (const [index, name] of members.entries()) {
+    if (forwardedModule && !forwardedModule.text.startsWith(".")) {
+      routes.push({
+        moduleSpecifier: forwardedModule,
+        imported: {
+          moduleSpecifier: forwardedModule.text,
+          exportName: name.text,
+          memberPath: members.slice(index + 1).map(({ text }) => text),
+        },
+      });
+    }
+    const member = checker.getSymbolAtLocation(name);
+    const resolved = member && getRuntimeValueReference(member, checker);
+    if (!resolved) return undefined;
+    const { symbol: target } = resolved;
+    if (target.declarations?.some(ts.isSourceFile)) {
+      forwardedModule = resolved.namespaceModule;
+      continue;
+    }
+
+    const valueMembers = members.slice(index + 1);
+    const memberPath = valueMembers.map(({ text }) => text);
+    for (const { moduleSpecifier, imported } of routes) {
+      if (moduleSpecifier.text.startsWith(".")) continue;
+      const importedToken = createReferenceTokenId(baseDir, imported);
+      const module = checker.getSymbolAtLocation(moduleSpecifier);
+      const registered = availablePackageTokens.has(importedToken);
+      const exact = registered
+        ? validateExactPackageBinding(module, imported, target, valueMembers, checker)
+        : undefined;
+      if (exact && configuredTokens.has(importedToken)) return exact;
+      if (module) {
+        const exportedNames = getRuntimeExportNames(module, target, checker);
+        if (exportedNames.includes(name.text)) {
+          const direct = {
+            moduleSpecifier: moduleSpecifier.text,
+            exportName: name.text,
+            memberPath,
+          };
+          const directToken = createReferenceTokenId(baseDir, direct);
+          const directBindingMatches =
+            (directToken === importedToken && exact !== undefined) ||
+            valueMembers.length === 0 ||
+            matchesPackageBinding(module, packageExportPath(direct), target, valueMembers, checker);
+          if (configuredTokens.has(directToken) && directBindingMatches) {
+            return validateExactPackageBinding(module, direct, target, valueMembers, checker);
+          }
+          const reference = resolveImportReference(
+            direct,
+            target,
+            context,
+            memberPath.length === 0,
+          );
+          if (reference !== direct) return reference;
+          if (availablePackageTokens.has(directToken) && directBindingMatches) {
+            return validateExactPackageBinding(module, direct, target, valueMembers, checker);
+          }
+        }
+        const local = memberPath.length === 0 ? resolveScannedClass(target, context) : undefined;
+        if (local) return local;
+        if (registered) return exact;
+        const candidates = registeredPackageExports(
+          module,
+          target,
+          exportedNames,
+          imported.moduleSpecifier,
+          valueMembers,
+          context,
+        );
+        if (candidates.length > 1) return undefined;
+        if (candidates.length === 1) return candidates[0];
+        if (valueMembers.length === 0 && imported.memberPath?.length) {
+          const linkedTokenId = resolveLinkedNamespaceToken(module, target, imported, context);
+          if (linkedTokenId) return { ...imported, linkedTokenId };
+        }
+      }
+    }
+    const imported = routes.at(-1)?.imported ?? initialImport;
+    const reference = resolveImportReference(imported, target, context, memberPath.length === 0);
+    if (reference === imported || memberPath.length === 0) return reference;
+    const local = { ...reference, memberPath };
+    if (!configuredTokens.has(createReferenceTokenId(baseDir, local, packageName))) return local;
+    const source = target.declarations?.[0]?.getSourceFile();
+    const module = source && checker.getSymbolAtLocation(source);
+    return validateExactPackageBinding(module, local, target, valueMembers, checker);
+  }
+  return undefined;
+}
+
+function resolveLinkedNamespaceToken(
+  module: ts.Symbol,
+  target: ts.Symbol,
+  imported: ResolvedImportReference,
+  { baseDir, checker, packageDescriptors }: DependencyReferenceContext,
+): string | undefined {
+  const declaration = target.valueDeclaration;
+  const entrypoint = module.declarations?.find(ts.isSourceFile)?.fileName;
+  if (!declaration || !entrypoint || packageDescriptors.length === 0) return undefined;
+
+  const source = declaration.getSourceFile();
+  const sourceModule = checker.getSymbolAtLocation(source);
+  if (!sourceModule) return undefined;
+  const exportName = ts.isClassDeclaration(declaration)
+    ? getNamedClassExport(declaration, checker)
+    : preferredExportName(target.getName(), getRuntimeExportNames(sourceModule, target, checker));
+  if (exportName === undefined) return undefined;
+
+  const tokenId = createReferenceTokenId(baseDir, {
+    moduleSpecifier: imported.moduleSpecifier,
+    exportName,
+  });
+  const providers = packageDescriptors.flatMap(({ descriptor, descriptorFile }) =>
+    descriptor.providers
+      .filter((provider) => provider.tokenId === tokenId && provider.stereotype !== "binding")
+      .map((provider) => ({ sourceFile: provider.source.file, descriptorFile })),
+  );
+  if (providers.length === 0) return undefined;
+
+  const packageManifest = findPackageManifest(entrypoint);
+  if (!packageManifest || packageManifest !== findPackageManifest(source.fileName)) {
+    return undefined;
+  }
+  const declarationFile = fs.realpathSync(source.fileName);
+  const packageRoot = path.dirname(packageManifest);
+  for (const { sourceFile, descriptorFile } of providers) {
+    if (findPackageManifest(descriptorFile) !== packageManifest) continue;
+
+    const descriptorDirectory = path.dirname(fs.realpathSync(descriptorFile));
+    const outputRoot =
+      path.basename(descriptorDirectory) === ".croco"
+        ? path.dirname(descriptorDirectory)
+        : descriptorDirectory;
+    const providerPath = sourceFileStem(sourceFile);
+    if (
+      sourceFileStem(path.relative(packageRoot, declarationFile)) === providerPath ||
+      sourceFileStem(path.relative(outputRoot, declarationFile)) === providerPath
+    ) {
+      return tokenId;
+    }
+  }
+  return undefined;
+}
+
+function findPackageManifest(fileName: string): string | undefined {
+  let directory = path.dirname(fileName);
+  for (;;) {
+    const manifest = path.join(directory, "package.json");
+    if (fs.existsSync(manifest)) return fs.realpathSync(manifest);
+    const parent = path.dirname(directory);
+    if (parent === directory || path.basename(directory) === "node_modules") return undefined;
+    directory = parent;
+  }
+}
+
+function sourceFileStem(fileName: string): string {
+  return normalizePath(fileName).replace(/(?:\.d)?\.(?:[cm]?[jt]s|[jt]sx)$/u, "");
+}
+
 function resolveSymbolReference(
   symbol: ts.Symbol,
   location: ts.Node,
-  { baseDir, checker, configuredTokens, localSources }: DependencyReferenceContext,
-  allowLocalAlias = true,
-): ResolvedImportReference | undefined {
+  context: DependencyReferenceContext,
+  members: readonly ts.MemberName[] = [],
+): DependencyReference | undefined {
+  const { checker } = context;
   const declaration = symbol.declarations?.[0];
+  const memberPath = members.map(({ text }) => text);
+  if (declaration && ts.isNamespaceImport(declaration)) {
+    const { moduleSpecifier } = declaration.parent.parent;
+    const [exportName, ...rest] = memberPath;
+    if (
+      declaration.parent.isTypeOnly ||
+      !ts.isStringLiteral(moduleSpecifier) ||
+      exportName === undefined
+    ) {
+      return undefined;
+    }
+    return resolveNamespaceReference(
+      moduleSpecifier,
+      { moduleSpecifier: moduleSpecifier.text, exportName, memberPath: rest },
+      members,
+      context,
+    );
+  }
   if (declaration && (ts.isImportSpecifier(declaration) || ts.isImportClause(declaration))) {
     const namedImport = ts.isImportSpecifier(declaration) ? declaration : undefined;
     const importDeclaration = namedImport ? namedImport.parent.parent.parent : declaration.parent;
@@ -1402,40 +1603,61 @@ function resolveSymbolReference(
       ts.isImportDeclaration(importDeclaration) &&
       ts.isStringLiteral(importDeclaration.moduleSpecifier)
     ) {
-      const specifier = importDeclaration.moduleSpecifier.text;
       const imported = {
-        moduleSpecifier: specifier,
+        moduleSpecifier: importDeclaration.moduleSpecifier.text,
         exportName: namedImport
           ? (namedImport.propertyName?.text ?? namedImport.name.text)
           : "default",
       };
-      const isRelative = specifier.startsWith(".");
-      if (
-        !isRelative &&
-        (!allowLocalAlias || configuredTokens.has(createReferenceTokenId(baseDir, imported)))
-      ) {
-        return imported;
-      }
       const target = checker.getAliasedSymbol(symbol);
-      const targetDeclaration = isRelative
-        ? target.declarations?.[0]
-        : target.declarations?.find(ts.isClassDeclaration);
-      if (targetDeclaration) {
-        const source = targetDeclaration.getSourceFile();
-        const isClass = ts.isClassDeclaration(targetDeclaration);
-        if (
-          isRelative ||
-          (isClass &&
-            localSources.has(source) &&
-            getStereotype(targetDeclaration, checker, baseDir))
-        ) {
-          const classExport = isClass ? getNamedClassExport(targetDeclaration, checker) : undefined;
-          const exportName =
-            classExport ?? (isRelative && namedImport ? target.getName() : undefined);
-          if (exportName !== undefined) return { moduleSpecifier: source.fileName, exportName };
+      if (members.length && target.declarations?.some(ts.isSourceFile)) {
+        const resolved = getRuntimeValueReference(symbol, checker);
+        if (!resolved) return undefined;
+        return resolveNamespaceReference(
+          importDeclaration.moduleSpecifier,
+          { ...imported, memberPath },
+          members,
+          context,
+          resolved.namespaceModule,
+        );
+      }
+      const reference = resolveImportReference(imported, target, context, members.length === 0);
+      const requestedReference = members.length ? { ...reference, memberPath } : reference;
+      if (
+        reference === imported &&
+        !imported.moduleSpecifier.startsWith(".") &&
+        context.availablePackageTokens.has(
+          createReferenceTokenId(context.baseDir, requestedReference),
+        )
+      ) {
+        return validateExactPackageBinding(
+          checker.getSymbolAtLocation(importDeclaration.moduleSpecifier),
+          requestedReference,
+          target,
+          members,
+          checker,
+        );
+      }
+      if (
+        reference === imported &&
+        !imported.moduleSpecifier.startsWith(".") &&
+        (ts.isTypeReferenceNode(location.parent) || getRuntimeValueReference(symbol, checker))
+      ) {
+        const module = checker.getSymbolAtLocation(importDeclaration.moduleSpecifier);
+        if (module) {
+          const candidates = registeredPackageExports(
+            module,
+            target,
+            getRuntimeExportNames(module, target, checker),
+            imported.moduleSpecifier,
+            members,
+            context,
+          );
+          if (candidates.length > 1) return undefined;
+          if (candidates.length === 1) return candidates[0];
         }
       }
-      return imported;
+      return requestedReference;
     }
   }
   const resolved = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
@@ -1452,7 +1674,247 @@ function resolveSymbolReference(
     exportName: ts.isClassDeclaration(resolvedDeclaration)
       ? (getNamedClassExport(resolvedDeclaration, checker) ?? resolved.getName())
       : resolved.getName() || location.getText(),
+    ...(members.length ? { memberPath } : {}),
   };
+}
+
+function resolveImportReference(
+  imported: ResolvedImportReference,
+  target: ts.Symbol,
+  context: DependencyReferenceContext,
+  allowLocalAlias: boolean,
+): ResolvedImportReference {
+  const { baseDir, checker, configuredTokens } = context;
+  if (!imported.moduleSpecifier.startsWith(".")) {
+    if (!allowLocalAlias || configuredTokens.has(createReferenceTokenId(baseDir, imported)))
+      return imported;
+    return resolveScannedClass(target, context) ?? imported;
+  }
+  const declaration = target.declarations?.[0];
+  if (!declaration) return imported;
+
+  const source = declaration.getSourceFile();
+  const classExport = ts.isClassDeclaration(declaration)
+    ? getNamedClassExport(declaration, checker)
+    : undefined;
+  const module = checker.getSymbolAtLocation(source);
+  const names =
+    module && classExport === undefined ? getRuntimeExportNames(module, target, checker) : [];
+  const exportName = classExport ?? preferredExportName(target.getName(), names);
+  return exportName === undefined ? imported : { moduleSpecifier: source.fileName, exportName };
+}
+
+function resolveScannedClass(
+  target: ts.Symbol,
+  { baseDir, checker, localSources }: DependencyReferenceContext,
+): ResolvedImportReference | undefined {
+  const declaration = target.declarations?.find(ts.isClassDeclaration);
+  if (!declaration) return undefined;
+  const source = declaration.getSourceFile();
+  if (!localSources.has(source) || !getStereotype(declaration, checker, baseDir)) return undefined;
+
+  const exportName = getNamedClassExport(declaration, checker);
+  return exportName === undefined ? undefined : { moduleSpecifier: source.fileName, exportName };
+}
+
+function registeredPackageExports(
+  module: ts.Symbol,
+  target: ts.Symbol,
+  exportNames: readonly string[],
+  moduleSpecifier: string,
+  members: readonly ts.MemberName[],
+  { baseDir, checker, availablePackageTokens }: DependencyReferenceContext,
+): ResolvedImportReference[] {
+  const memberPath = members.map(({ text }) => text);
+  const candidates = exportNames
+    .map((exportName) => ({ moduleSpecifier, exportName, memberPath }))
+    .filter((reference) => availablePackageTokens.has(createReferenceTokenId(baseDir, reference)));
+  if (members.length === 0) return candidates;
+
+  return candidates.filter(({ exportName }) =>
+    matchesPackageBinding(module, [exportName, ...memberPath].join("."), target, members, checker),
+  );
+}
+
+function matchesPackageBinding(
+  module: ts.Symbol,
+  bindingName: string,
+  target: ts.Symbol,
+  members: readonly ts.MemberName[],
+  checker: ts.TypeChecker,
+): boolean {
+  const binding = checker.tryGetMemberInModuleExports(bindingName, module);
+  const actual = binding && getRuntimeValueReference(binding, checker)?.symbol;
+  if (members.length === 0) return actual === target;
+
+  const sameOrigin = compareStaticTokenOrigins(actual, target, members, checker);
+  if (sameOrigin !== undefined) return sameOrigin;
+
+  const declaration = actual?.valueDeclaration;
+  if (!declaration || !isConstVariableDeclaration(declaration) || !declaration.initializer)
+    return false;
+
+  let expression = unwrapStaticExpression(declaration.initializer);
+  for (const member of [...members].reverse()) {
+    if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== member.text) {
+      return false;
+    }
+    expression = unwrapStaticExpression(expression.expression);
+  }
+  return getRuntimeExpressionSymbol(expression, checker) === target;
+}
+
+function packageExportPath(reference: ResolvedImportReference): string {
+  return [reference.exportName, ...(reference.memberPath ?? [])].join(".");
+}
+
+function validateExactPackageBinding(
+  module: ts.Symbol | undefined,
+  reference: ResolvedImportReference,
+  target: ts.Symbol,
+  members: readonly ts.MemberName[],
+  checker: ts.TypeChecker,
+): ResolvedImportReference | undefined {
+  if (!module || !reference.memberPath?.length) return reference;
+
+  const binding = checker.tryGetMemberInModuleExports(packageExportPath(reference), module);
+  const actual = binding && getRuntimeValueReference(binding, checker)?.symbol;
+  return compareStaticTokenOrigins(actual, target, members, checker) === false
+    ? undefined
+    : reference;
+}
+
+function compareStaticTokenOrigins(
+  actual: ts.Symbol | undefined,
+  target: ts.Symbol,
+  members: readonly ts.MemberName[],
+  checker: ts.TypeChecker,
+): boolean | undefined {
+  const lastMember = members.at(-1);
+  const requested = lastMember ? checker.getSymbolAtLocation(lastMember) : target;
+  if (!actual || !requested) return undefined;
+  if (actual === requested) return true;
+
+  const access = lastMember?.parent;
+  const receiver = access && ts.isPropertyAccessExpression(access) ? access.expression : undefined;
+  const registeredOrigin = getStaticTokenOrigin(actual, checker);
+  const requestedOrigin = getStaticTokenOrigin(requested, checker, receiver);
+  return registeredOrigin && requestedOrigin ? registeredOrigin === requestedOrigin : undefined;
+}
+
+function getStaticTokenOrigin(
+  symbol: ts.Symbol,
+  checker: ts.TypeChecker,
+  receiver?: ts.Expression,
+): ts.ClassDeclaration | ts.NewExpression | undefined {
+  const seen = new Set<ts.Declaration>();
+  let declaration = symbol.valueDeclaration;
+  while (declaration && !seen.has(declaration)) {
+    seen.add(declaration);
+    if (ts.isClassDeclaration(declaration)) return declaration;
+
+    const holder =
+      receiver && getRuntimeExpressionSymbol(unwrapStaticExpression(receiver), checker);
+    const initializer = getImmutableInitializer(declaration, holder?.valueDeclaration);
+    if (!initializer) return undefined;
+    const expression = unwrapStaticExpression(initializer);
+    if (ts.isNewExpression(expression)) {
+      const constructor = getRuntimeExpressionSymbol(
+        unwrapStaticExpression(expression.expression),
+        checker,
+      );
+      const isCrocoToken =
+        constructor?.getName() === "Token" &&
+        constructor.declarations?.some((node) => {
+          const file = normalizePath(node.getSourceFile().fileName);
+          return (
+            file.includes("/packages/framework-context/") ||
+            file.includes("/node_modules/@croco/framework-context/")
+          );
+        });
+      return isCrocoToken ? expression : undefined;
+    }
+    const shorthand = ts.isShorthandPropertyAssignment(declaration)
+      ? checker.getShorthandAssignmentValueSymbol(declaration)
+      : undefined;
+    declaration = shorthand
+      ? getRuntimeValueReference(shorthand, checker)?.symbol.valueDeclaration
+      : getRuntimeExpressionSymbol(expression, checker)?.valueDeclaration;
+    receiver = ts.isPropertyAccessExpression(expression) ? expression.expression : undefined;
+  }
+  return undefined;
+}
+
+function getImmutableInitializer(
+  declaration: ts.Declaration,
+  holder: ts.Declaration | undefined,
+): ts.Expression | undefined {
+  if (isConstVariableDeclaration(declaration)) return declaration.initializer;
+  if (
+    ts.isPropertyDeclaration(declaration) &&
+    holder === declaration.parent &&
+    ts.getModifiers(declaration)?.some(({ kind }) => kind === ts.SyntaxKind.ReadonlyKeyword)
+  ) {
+    return declaration.initializer;
+  }
+  if (!ts.isPropertyAssignment(declaration) && !ts.isShorthandPropertyAssignment(declaration))
+    return undefined;
+
+  let expression: ts.Node = declaration.parent;
+  let constAssertion = false;
+  while (isTransparentExpression(expression.parent)) {
+    expression = expression.parent;
+    if (
+      ts.isAssertionExpression(expression) &&
+      ts.isTypeReferenceNode(expression.type) &&
+      ts.isIdentifier(expression.type.typeName) &&
+      expression.type.typeName.text === "const"
+    ) {
+      constAssertion = true;
+    }
+  }
+  if (!constAssertion || holder !== expression.parent || !isConstVariableDeclaration(holder))
+    return undefined;
+  return ts.isPropertyAssignment(declaration) ? declaration.initializer : declaration.name;
+}
+
+function getRuntimeExpressionSymbol(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): ts.Symbol | undefined {
+  if (!ts.isIdentifier(expression) && !ts.isPropertyAccessExpression(expression)) return undefined;
+  const symbol = checker.getSymbolAtLocation(
+    ts.isPropertyAccessExpression(expression) ? expression.name : expression,
+  );
+  return symbol && getRuntimeValueReference(symbol, checker)?.symbol;
+}
+
+function unwrapStaticExpression(expression: ts.Expression): ts.Expression {
+  while (isTransparentExpression(expression)) expression = expression.expression;
+  return expression;
+}
+
+function isTransparentExpression(
+  node: ts.Node,
+): node is
+  | ts.AssertionExpression
+  | ts.ParenthesizedExpression
+  | ts.NonNullExpression
+  | ts.SatisfiesExpression {
+  return (
+    ts.isAssertionExpression(node) ||
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  );
+}
+
+function isConstVariableDeclaration(node: ts.Node): node is ts.VariableDeclaration {
+  return (
+    ts.isVariableDeclaration(node) &&
+    ts.isVariableDeclarationList(node.parent) &&
+    !!(node.parent.flags & ts.NodeFlags.Const)
+  );
 }
 
 function unwrapLazyReference(expression: ts.Expression): ts.Expression | undefined {
@@ -1743,6 +2205,12 @@ function addImportReference(
   );
 }
 
+function normalizeImportReference(baseDir: string, reference: ImportReference): ImportReference {
+  return reference.moduleSpecifier.startsWith(".")
+    ? { ...reference, moduleSpecifier: path.resolve(baseDir, reference.moduleSpecifier) }
+    : reference;
+}
+
 function createReferenceTokenId(
   baseDir: string,
   reference: ResolvedImportReference,
@@ -1924,20 +2392,56 @@ function getNamedClassExport(
   const classSymbol = checker.getSymbolAtLocation(declaration.name);
   const moduleSymbol = checker.getSymbolAtLocation(declaration.getSourceFile());
   if (!classSymbol || !moduleSymbol) return undefined;
-  const names = checker.getExportsOfModule(moduleSymbol).flatMap((entry) => {
-    if (entry.name === "default") return [];
-    if (
-      entry.declarations?.some(
-        (node) => ts.isExportSpecifier(node) && (node.isTypeOnly || node.parent.parent.isTypeOnly),
-      )
-    )
-      return [];
-    const target = entry.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(entry) : entry;
-    return target === classSymbol ? [entry.name] : [];
-  });
-  return names.includes(declaration.name.text)
-    ? declaration.name.text
-    : names.sort(compareStrings)[0];
+  const names = getRuntimeExportNames(moduleSymbol, classSymbol, checker).filter(
+    (name) => name !== "default",
+  );
+  return preferredExportName(declaration.name.text, names);
+}
+
+function getRuntimeExportNames(
+  module: ts.Symbol,
+  target: ts.Symbol,
+  checker: ts.TypeChecker,
+): string[] {
+  return checker
+    .getExportsOfModule(module)
+    .flatMap((entry) =>
+      getRuntimeValueReference(entry, checker)?.symbol === target ? [entry.name] : [],
+    );
+}
+
+function getRuntimeValueReference(
+  symbol: ts.Symbol,
+  checker: ts.TypeChecker,
+): { symbol: ts.Symbol; namespaceModule?: ts.StringLiteral } | undefined {
+  if (!(symbol.flags & ts.SymbolFlags.Alias)) {
+    return symbol.flags & ts.SymbolFlags.Value ? { symbol } : undefined;
+  }
+  const visited = new Set<ts.Symbol>();
+  let target: ts.Symbol | undefined = symbol;
+  let namespaceModule: ts.StringLiteral | undefined;
+  while (target && target.flags & ts.SymbolFlags.Alias) {
+    if (visited.has(target) || target.declarations?.some(ts.isTypeOnlyImportOrExportDeclaration)) {
+      return undefined;
+    }
+    const declaration = target.declarations?.[0];
+    const moduleSpecifier =
+      declaration && ts.isNamespaceExport(declaration)
+        ? declaration.parent.moduleSpecifier
+        : declaration && ts.isNamespaceImport(declaration)
+          ? declaration.parent.parent.moduleSpecifier
+          : undefined;
+    if (moduleSpecifier && ts.isStringLiteral(moduleSpecifier)) namespaceModule = moduleSpecifier;
+    visited.add(target);
+    target = checker.getImmediateAliasedSymbol(target);
+  }
+  return target && target.flags & ts.SymbolFlags.Value
+    ? { symbol: target, namespaceModule }
+    : undefined;
+}
+
+function preferredExportName(name: string, exportedNames: string[]): string | undefined {
+  return exportedNames.includes(name) ? name : exportedNames.sort(compareStrings)[0];
 }
 
 function getSourceLocation(
