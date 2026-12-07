@@ -20047,7 +20047,7 @@
       "sources": [
         {
           "file": "packages/governance-core/src/libs/DataGovernanceResource.ts",
-          "line": 131,
+          "line": 137,
           "column": 5,
           "kind": "problem-constructor"
         }

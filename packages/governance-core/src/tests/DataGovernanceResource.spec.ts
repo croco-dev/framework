@@ -1548,6 +1548,201 @@ describe("DataGovernanceResource", () => {
   });
 
   it.each([
+    ["2026-07-01T09:00:00+09:00", "2026-07-01T08:59:59.999+09:00"],
+    ["2026-07-01 09:00:00+0900", "2026-07-01 08:59:59.999+0900"],
+  ])("compares date-only inputs at midnight UTC against %s", (onTime, early) => {
+    const check = {
+      audit,
+      policyId: "account-retention",
+      requestedAt: onTime,
+      resourceKind: "user",
+      retainedUntil: "2026-07-01",
+      subjectId: "user-1",
+      subjectType: "user",
+    };
+
+    expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
+    expect(() => assertRetentionPolicySatisfied({ ...check, requestedAt: early })).toThrow(
+      expect.objectContaining({
+        code: "governance-core/retention-policy-violation",
+        extensions: expect.objectContaining({
+          requestedAt: "2026-06-30T23:59:59.999Z",
+          retainedUntil: "2026-07-01T00:00:00.000Z",
+        }),
+      }),
+    );
+  });
+
+  it.each(
+    [
+      "2026-07T00:00:00Z",
+      "2026-07-01T00:00:00Z\0",
+      "2026-07-01 09:00:00 +09:00",
+      "2026-07-01 9:00 AM +0900",
+      "2026-07-01 09:00:00 +0900 ",
+      "Wed Jul 01 2026 09:00:00 GMT+0900 (Korean Standard Time)",
+      "Wed, 01 Jul 2026 00:00:00 GMT",
+      "Wed, 01-Jul-2026 09:00:00 +09:00",
+      "Wed Jul 01 09:00:00 +09:00 2026",
+      "Wed Jul 01 09:00:00 GMT+0900 2026",
+      "2026-07-01 GMT+0900 09:00:00",
+      "2026-07-01 GMT+09:00 09:00:00",
+      "Wed Jul 01 09:00:00 2026+0900",
+      "2026-07-01 09:00:00 GMT+9:0",
+      "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
+      "Wed, 01 (date comment) Jul 2026 09:00:00 +0900",
+      "Wed: Jul 01 2026 09:00:00 +09:00",
+      "2026 07 01 09:00:00 +09:00",
+      "Jul 1, 2026 09:00:00 GMT+0900",
+      "2026 Jul 01 09:00:00 +0900",
+      "Wed, 2026/07/01 09:00:00 +0900",
+      "2026-07-01\u00A009:00:00 +0900",
+      "01Jul2026 09:00:00 +0900",
+      "2026-07 09:00:00 +09:00",
+      "2026-07-01/09:00:00 +0900",
+      "2026-07-01.09:00:00 +0900",
+      "2026-07-01 009:00:00 +0900",
+      "07-01-2026-09:00:00 +0900",
+      "2026-07-01 09: +0900",
+      "2026-07-01 09:: +0900",
+      "2026-07-01 09:00:00 +: GMT+0900",
+      "2026-07-01 09:00:00 GMT+0900 (Korean Standard Time",
+      "2026-07-01 09:00:00.000; +0900",
+      "-0000001 Jul 2026 09:00:00 GMT+0900",
+      ") 2026-07-01 09:00:00 GMT+0900",
+      "1 Jul 2026 GMT",
+    ]
+      .map((timestamp) => [timestamp, "2026-07-01T00:00:00.000Z"])
+      .concat([
+        ["Wed, 01 Jul 2026 09:00:00 EST", "2026-07-01T14:00:00.000Z"],
+        ["2026-07-01 09:00:00 +0900 +0100", "2026-07-01T08:00:00.000Z"],
+        ["2026-07-01 09: 00:00 -0900", "2026-07-01T18:00:00.000Z"],
+        ["2026-07-01 09:00:00 GMT+09: 30", "2026-06-30T23:30:00.000Z"],
+        ["2026-07-01 09:00:00 +09: 30", "2026-06-30T23:30:00.000Z"],
+        ["2026-07-01 09:00:00 +:,30", "2026-07-01T08:30:00.000Z"],
+      ]),
+  )("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt, expectedUtc) => {
+    const cutoff = new Date(expectedUtc);
+    const check = {
+      audit,
+      policyId: "account-retention",
+      requestedAt,
+      resourceKind: "user",
+      retainedUntil: cutoff,
+      subjectId: "user-1",
+      subjectType: "user",
+    };
+    expect(() => assertRetentionPolicySatisfied(check)).not.toThrow();
+    expect(() =>
+      assertRetentionPolicySatisfied({
+        ...check,
+        retainedUntil: new Date(cutoff.getTime() + 1),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "governance-core/retention-policy-violation",
+        extensions: expect.objectContaining({ requestedAt: expectedUtc }),
+      }),
+    );
+  });
+
+  it.each([
+    {
+      name: "offset-free requestedAt",
+      requestedAt: "2026-07-02T00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      expectedRequestedAt: "2026-07-02T00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02T00:00:00",
+    },
+    {
+      name: "offset-free retainedUntil",
+      requestedAt: new Date("2026-06-30T20:00:00.000Z"),
+      retainedUntil: "2026-07-01T00:00:00",
+      expectedRequestedAt: "2026-06-30T20:00:00.000Z",
+      expectedRetainedUntil: "2026-07-01T00:00:00",
+      invalidTimestamp: "2026-07-01T00:00:00",
+    },
+    {
+      name: "offset-free requestedAt with an offset in a comment",
+      requestedAt: "2026-07-02 00:00:00 (comment:00+0900",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      expectedRequestedAt: "2026-07-02 00:00:00 (comment:00+0900",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02 00:00:00 (comment:00+0900",
+    },
+    {
+      name: "offset-free requestedAt followed by a null character",
+      requestedAt: "2026-07-02T00:00:00\u000000:00+0900",
+      retainedUntil: new Date("2026-07-01T00:00:00.000Z"),
+      expectedRequestedAt: "2026-07-02T00:00:00\u000000:00+0900",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02T00:00:00\u000000:00+0900",
+    },
+    {
+      name: "calendar delimiter mistaken for a UTC offset",
+      requestedAt: "2026 00:00:00 :07-1",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "2026 00:00:00 :07-1",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "2026 00:00:00 :07-1",
+    },
+    {
+      name: "zone name before any temporal component",
+      requestedAt: "GMT 2026-07-02 00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "GMT 2026-07-02 00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "GMT 2026-07-02 00:00:00",
+    },
+    {
+      name: "prefix resembling a zone name",
+      requestedAt: "GMT_ 2026-07-02 00:00:00",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "GMT_ 2026-07-02 00:00:00",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "GMT_ 2026-07-02 00:00:00",
+    },
+    {
+      name: "legacy offset with no numeric component",
+      requestedAt: "2026-07-02 00:00:00 +:",
+      retainedUntil: new Date("2026-07-01T00:00:00Z"),
+      expectedRequestedAt: "2026-07-02 00:00:00 +:",
+      expectedRetainedUntil: "2026-07-01T00:00:00.000Z",
+      invalidTimestamp: "2026-07-02 00:00:00 +:",
+    },
+    {
+      name: "colon in the date before an offset-free clock",
+      requestedAt: "2026:07-01 00:00:00",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "2026:07-01 00:00:00",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "2026:07-01 00:00:00",
+    },
+    {
+      name: "zone name after an invalid signed year",
+      requestedAt: new Date("2026-06-30T20:00:00Z"),
+      retainedUntil: "-000000 GMT 2026-07-01 00:00:00",
+      expectedRequestedAt: "2026-06-30T20:00:00.000Z",
+      expectedRetainedUntil: "-000000 GMT 2026-07-01 00:00:00",
+      invalidTimestamp: "-000000 GMT 2026-07-01 00:00:00",
+    },
+    {
+      name: "zone name separated from a month by a Unicode line separator",
+      requestedAt: "01 Jul\u2028GMT 2026 00:00:00",
+      retainedUntil: new Date("2026-06-30T20:00:00Z"),
+      expectedRequestedAt: "01 Jul\u2028GMT 2026 00:00:00",
+      expectedRetainedUntil: "2026-06-30T20:00:00.000Z",
+      invalidTimestamp: "01 Jul\u2028GMT 2026 00:00:00",
+    },
+    {
+      name: "invalid signed year in a date-only retainedUntil",
+      requestedAt: new Date("2026-07-02T00:00:00.000Z"),
+      retainedUntil: "-000000-07-01",
+      expectedRequestedAt: "2026-07-02T00:00:00.000Z",
+      expectedRetainedUntil: "-000000-07-01",
+      invalidTimestamp: "-000000-07-01",
+    },
     {
       name: "invalid requestedAt Date",
       requestedAt: new Date("not-a-date"),

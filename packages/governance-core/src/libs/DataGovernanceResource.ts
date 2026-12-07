@@ -27,6 +27,12 @@ export const DATA_CLASSIFICATION_TAGS = [
 const DATA_MAP_VERSION = "croco.data-map.v1";
 const DEFAULT_DATA_MAP_PATH = ".croco/build/data-map.json";
 const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
+const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
+const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
+  /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+const NAMED_RETENTION_ZONE_PATTERN = /^(?:GMT|UTC|UT|Z|[CEMP][DS]T)$/i;
+const LEGACY_MONTH_PREFIX_PATTERN = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+const DECIMAL_TOKEN_PATTERN = /^\d+$/;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1779,9 +1785,14 @@ function asArray(value: unknown): readonly unknown[] {
 
 function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retainedUntil"): Date {
   const value = check[fieldName];
-  const date = value instanceof Date ? value : new Date(value);
+  const date =
+    value instanceof Date
+      ? value
+      : typeof value === "string"
+        ? parseRetentionTimestamp(value)
+        : new Date(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date || Number.isNaN(date.getTime())) {
     throw new RetentionPolicyViolationProblem({
       audit: check.audit,
       policyId: check.policyId,
@@ -1795,6 +1806,102 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
   }
 
   return date;
+}
+
+function parseRetentionTimestamp(value: string): Date | undefined {
+  const terminator = value.indexOf("\0");
+  const timestamp = terminator < 0 ? value : value.slice(0, terminator);
+  if (RETENTION_DATE_PATTERN.test(timestamp)) return new Date(`${timestamp}T00:00:00Z`);
+  if (ZONED_ISO_RETENTION_TIMESTAMP_PATTERN.test(timestamp)) return new Date(timestamp);
+
+  const legacyText = removeTimestampComments(timestamp).replace(/[\p{Zs}\uFEFF]/gu, " ");
+  return hasLegacyRetentionOffset(legacyText) ? new Date(timestamp) : undefined;
+}
+
+function hasLegacyRetentionOffset(value: string): boolean {
+  // V8 consumes an invalid negative zero year without recording a calendar field.
+  const discardedYear = /^-000000(?!\d)/.exec(value)?.[0];
+  const prefixLength = discardedYear?.length ?? isoCalendarPrefixLength(value);
+  const tokens = value.slice(prefixLength).match(/\d+|[A-\uFFFF]+|[\s\S]/g) ?? [];
+  let hasNumber = discardedYear === undefined && prefixLength > 0;
+  if (hasNumber && tokens[0]?.toLowerCase() === "t") return false;
+
+  // Track token roles until the first offset. Date validates the original input and computes the instant.
+  let clockFields = 0;
+  let needsOffsetMinutes = false;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index] ?? "";
+    const next = tokens[index + 1];
+    if (hasNumber && NAMED_RETENTION_ZONE_PATTERN.test(token)) return true;
+    if (clockFields > 0 && (token === "+" || token === "-")) {
+      if (next !== ":") return DECIMAL_TOKEN_PATTERN.test(next ?? "");
+      needsOffsetMinutes = true;
+      continue;
+    }
+
+    if (!DECIMAL_TOKEN_PATTERN.test(token)) {
+      if (next === "-" && LEGACY_MONTH_PREFIX_PATTERN.test(token)) index++;
+      continue;
+    }
+
+    hasNumber = true;
+    if (next === ":") {
+      const separator = tokens[index + 2];
+      clockFields += separator === ":" ? 2 : 1;
+      index += separator === ":" || separator === "." ? 2 : 1;
+      continue;
+    }
+
+    const hasFraction = next === ".";
+    if (hasFraction) index++;
+    const number = Number(token);
+    const isClockField =
+      clockFields > 0 && clockFields < 4 && number <= (clockFields === 3 ? 999 : 59);
+    if (hasFraction && isClockField) {
+      clockFields = 4;
+      index++;
+      continue;
+    }
+    if (needsOffsetMinutes && number <= 59) return true;
+    if (isClockField) {
+      clockFields = 4;
+    } else if (tokens[index + 1] === "-") {
+      index++;
+    }
+  }
+  return false;
+}
+
+function isoCalendarPrefixLength(value: string): number {
+  const year = /^(?:\d{4}|[+-]\d{6})(?!\d)/.exec(value)?.[0];
+  if (!year) return 0;
+
+  let length = year.length;
+  for (const max of [12, 31]) {
+    if (value[length] !== "-") break;
+    length++;
+    const field = /^\d{2}(?!\d)/.exec(value.slice(length))?.[0];
+    if (!field || Number(field) < 1 || Number(field) > max) break;
+    length += field.length;
+  }
+  return length;
+}
+
+function removeTimestampComments(value: string): string {
+  let depth = 0;
+  let text = "";
+  for (const character of value) {
+    if (character === "(") {
+      if (depth === 0) text += " ";
+      depth++;
+    } else if (character === ")" && depth > 0) {
+      depth--;
+    } else if (depth === 0) {
+      text += character;
+    }
+  }
+  // Date ignores a trailing comment through the end of input.
+  return text;
 }
 
 function stringifyTimestamp(value: Date | string): string {

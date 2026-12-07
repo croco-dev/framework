@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "governance-core",
+      "classification": "pure-contract",
+      "reason": "Use explicit UTC semantics for retention timestamps so the same input produces the same decision across host time zones.",
+      "files": {
+        "packages/governance-core/src/libs/DataGovernanceResource.ts": "e6022597a1a763d045e3219a9395bf76b841f2f5c88fcf843d48d76499ce5b9c"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The retention check compares timestamps in memory. Its parsing and comparison use no host capability, storage provider or lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/governance-core/src/libs/DataGovernanceResource.ts",
+            "packages/governance-core/src/tests/DataGovernanceResource.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The retention check compares timestamps in memory. Its parsing and comparison use no host capability, storage provider or lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/governance-core/src/libs/DataGovernanceResource.ts",
+            "packages/governance-core/src/tests/DataGovernanceResource.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The retention check compares timestamps in memory. Its parsing and comparison use no host capability, storage provider or lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/governance-core/src/libs/DataGovernanceResource.ts",
+            "packages/governance-core/src/tests/DataGovernanceResource.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
