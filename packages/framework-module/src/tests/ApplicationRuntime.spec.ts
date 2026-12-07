@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Container as FrameworkContainer,
   GENERATED_DI_GRAPH_VERSION,
   Inject,
   Inject as CrocoInject,
   RuntimeContainer as Container,
+  ShutdownManager,
   Token,
   defineGeneratedDiGraph,
 } from "@croco/framework-context";
@@ -1173,6 +1174,59 @@ describe("ApplicationRuntime", () => {
 
     await runtime.dispose();
   });
+
+  it.each(["succeeds", "fails"])(
+    "removes only its own signal listeners when module disposal %s",
+    async (outcome) => {
+      const signals = ["SIGTERM", "SIGINT"] as const;
+      const first = createApplicationRuntime({
+        modules: [
+          {
+            name: "listening-app",
+            shutdown: () => {
+              if (outcome === "fails") throw new Error("shutdown failed");
+            },
+          },
+        ],
+      });
+      const second = createApplicationRuntime();
+      const disposeFirstManager = first.run(ShutdownManager.captureCurrentScopeDisposer);
+      const disposeSecondManager = second.run(ShutdownManager.captureCurrentScopeDisposer);
+
+      try {
+        await first.initialize();
+        const secondManager = second.run(() => ShutdownManager.getInstance());
+        const secondHook = vi.fn();
+        secondManager.register({ onShutdown: secondHook });
+        secondManager.listen();
+        const remainingListeners = signals.map((signal) => process.listeners(signal));
+        first.run(() => ShutdownManager.getInstance().listen());
+        expect(signals.map((signal) => process.listeners(signal))).toEqual(
+          remainingListeners.map((listeners) => [...listeners, expect.any(Function)]),
+        );
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const disposal = second.run(() => first.dispose());
+          if (outcome === "fails") {
+            await expect(disposal).rejects.toBeInstanceOf(ModuleLifecycleProblem);
+          } else {
+            await expect(disposal).resolves.toBeUndefined();
+          }
+          expect(signals.map((signal) => process.listeners(signal))).toEqual(remainingListeners);
+        }
+
+        expect(second.run(() => ShutdownManager.getInstance())).toBe(secondManager);
+        expect(secondHook).not.toHaveBeenCalled();
+        process.emit("SIGTERM");
+        expect(secondHook).toHaveBeenCalledTimes(1);
+        await secondManager.shutdown();
+      } finally {
+        disposeFirstManager?.();
+        disposeSecondManager?.();
+        await Promise.allSettled([first.dispose(), second.dispose()]);
+      }
+    },
+  );
 
   it("replays the same shutdown failure for repeated disposal", async () => {
     const runtime = createApplicationRuntime({

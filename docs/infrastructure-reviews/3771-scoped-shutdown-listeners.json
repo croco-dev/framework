@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "framework-module",
+      "classification": "runtime-adapter",
+      "reason": "ApplicationRuntime disposal releases the scoped ShutdownManager and its registered process listeners through the existing scope cleanup API.",
+      "files": {
+        "packages/framework-module/src/ApplicationRuntime.ts": "cb06c5fe739465a16904c59d888dbc6a582a817dcdfcd85688eeef185d5d344d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "A local Node test exercises signal listener removal when an application is disposed. Kubernetes Pod shutdown was not exercised.",
+          "providers": ["@croco/framework-context", "@croco/preset-node"],
+          "constraints": [
+            "The application must reach disposal. This change does not alter Pod termination or the host's shutdown deadline."
+          ],
+          "references": [
+            "packages/framework-context/src/libs/ShutdownManager.ts",
+            "packages/framework-module/src/tests/ApplicationRuntime.spec.ts",
+            "packages/preset-node/src/entry.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The Lambda invocation handler does not install these application-scoped process signal listeners. The change does not affect invocation cleanup or storage.",
+          "providers": ["@croco/preset-lambda"],
+          "constraints": [],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/framework-module/src/ApplicationRuntime.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Workers host uses fetch and scheduled event entrypoints. Node process signal handling is outside that runtime contract.",
+          "providers": ["@croco/preset-cloudflare"],
+          "constraints": [
+            "A Node Container can have process signal listeners. Its host lifecycle was not exercised."
+          ],
+          "references": [
+            "packages/preset-cloudflare/src/application.ts",
+            "packages/preset-cloudflare/src/fetch.ts",
+            "packages/framework-context/src/libs/ShutdownManager.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
