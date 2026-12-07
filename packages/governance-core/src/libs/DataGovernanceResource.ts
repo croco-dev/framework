@@ -31,12 +31,12 @@ const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_ISO_RETENTION_TIMESTAMP_PATTERN =
   /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
 const LEGACY_RETENTION_DATE_PATTERN =
-  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]*(?:[a-z]{3,9}|\d{1,6})){0,2}\/?$/i;
-const NAMED_RETENTION_ZONE_PATTERN =
-  /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])(?:\s*[+-]\d{1,4}(?::\d{1,2})?(?![\d:]))?/gi;
+  /^(?:[a-z]{3,9}[.:]?\s+)?[+-]?(?:[a-z]{3,9}|\d{1,6})(?:[-./\s]*(?:[a-z]{3,9}|\d{1,6})){0,2}[-./\s]*$/i;
+const NAMED_RETENTION_ZONE_PATTERN = /(?<![^\s!-\x40])(?:GMT|UTC|UT|Z|[CEMP][DS]T)(?![^\s!-\x40])/i;
 const LEGACY_RETENTION_CLOCK_PATTERN =
-  /(?<![^\s/])(?:[01]?\d|2[0-4])::?\s*0*[0-5]?\d(?!\d)(?::\s*0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
-const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN = /(?:\+|(?<![^\s,])-)\d{1,4}(?::\d{1,2})?(?![\d:])/g;
+  /(?<!\d)(?:[01]?\d|2[0-4])::?\s*0*[0-5]?\d(?!\d)(?::\s*0*[0-5]?\d(?!\d))?(?:\.\d+)?(?:\s*[AP]M\b)?/i;
+const LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN =
+  /(?:\+|(?<![^\s,])-)\d{1,4}(?::\s*\d{1,2})?(?![\d:])/g;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1820,21 +1820,22 @@ function parseRetentionTimestamp(value: string): Date | undefined {
   const legacyText = removeTimestampComments(value)?.replace(/[,\p{Zs}\uFEFF]/gu, " ");
   if (!legacyText || /[^\p{ASCII}]/u.test(legacyText)) return undefined;
 
+  // V8 recognizes a legacy zone word only after reading a number.
+  const firstNumber = legacyText.search(/\d/);
+  if (firstNumber >= 0 && NAMED_RETENTION_ZONE_PATTERN.test(legacyText.slice(firstNumber + 1))) {
+    return new Date(value);
+  }
+
   const clock = LEGACY_RETENTION_CLOCK_PATTERN.exec(legacyText);
-  const before = clock ? legacyText.slice(0, clock.index) : legacyText;
-  const after = clock ? legacyText.slice(clock.index + clock[0].length) : "";
-  const firstNumber = before.search(/\d/);
-  const hasZoneBeforeClock =
-    firstNumber >= 0 &&
-    [...before.matchAll(NAMED_RETENTION_ZONE_PATTERN)].some((zone) => zone.index > firstNumber);
-  const calendarBefore = before.replace(NAMED_RETENTION_ZONE_PATTERN, " ");
-  const calendarAfter = after
-    .replace(NAMED_RETENTION_ZONE_PATTERN, " ")
-    .replace(LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN, " ");
-  if (!hasZoneBeforeClock && after === calendarAfter) return undefined;
+  if (!clock) return undefined;
+
+  const before = legacyText.slice(0, clock.index);
+  const after = legacyText.slice(clock.index + clock[0].length);
+  const calendarAfter = after.replace(LEGACY_NUMERIC_RETENTION_OFFSET_PATTERN, " ");
+  if (after === calendarAfter) return undefined;
 
   // Check the whole calendar layout before delegating offset precedence to Date.
-  const calendar = `${calendarBefore} ${calendarAfter}`.trim();
+  const calendar = `${before} ${calendarAfter}`.trim();
   return LEGACY_RETENTION_DATE_PATTERN.test(calendar) ? new Date(value) : undefined;
 }
 

@@ -1585,6 +1585,7 @@ describe("DataGovernanceResource", () => {
       "Wed Jul 01 09:00:00 +09:00 2026",
       "Wed Jul 01 09:00:00 GMT+0900 2026",
       "2026-07-01 GMT+0900 09:00:00",
+      "2026-07-01 GMT+09:00 09:00:00",
       "Wed Jul 01 09:00:00 2026+0900",
       "2026-07-01 09:00:00 GMT+9:0",
       "Wed, 01 Jul 2026 09:00:00 +0900 (KST) (local (standard) time)",
@@ -1598,6 +1599,7 @@ describe("DataGovernanceResource", () => {
       "01Jul2026 09:00:00 +0900",
       "2026-07 09:00:00 +09:00",
       "2026-07-01/09:00:00 +0900",
+      "2026-07-01.09:00:00 +0900",
       "1 Jul 2026 GMT",
     ]
       .map((timestamp) => [timestamp, "2026-07-01T00:00:00.000Z"])
@@ -1605,6 +1607,8 @@ describe("DataGovernanceResource", () => {
         ["Wed, 01 Jul 2026 09:00:00 EST", "2026-07-01T14:00:00.000Z"],
         ["2026-07-01 09:00:00 +0900 +0100", "2026-07-01T08:00:00.000Z"],
         ["2026-07-01 09: 00:00 -0900", "2026-07-01T18:00:00.000Z"],
+        ["2026-07-01 09:00:00 GMT+09: 30", "2026-06-30T23:30:00.000Z"],
+        ["2026-07-01 09:00:00 +09: 30", "2026-06-30T23:30:00.000Z"],
       ]),
   )("compares an explicitly zoned request at its UTC instant (%s)", (requestedAt, expectedUtc) => {
     const cutoff = new Date(expectedUtc);

@@ -6,7 +6,7 @@
       "classification": "pure-contract",
       "reason": "Use explicit UTC semantics for retention timestamps so the same input produces the same decision across host time zones.",
       "files": {
-        "packages/governance-core/src/libs/DataGovernanceResource.ts": "1c49cb370673f9f361dc1dc56ab22cb76f8041d4f44dc0ff5dc5226ba82d571a"
+        "packages/governance-core/src/libs/DataGovernanceResource.ts": "db0f266ae742455d1bb73d4a6e9a8ef1ad581d900cd51884a6b9ccb381fc5071"
       },
       "catalogRuntimes": [],
       "profiles": {
