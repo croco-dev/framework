@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "lifecycle-core",
+      "classification": "pure-contract",
+      "reason": "Verified proof can settle an unresolved action intent while its Journey remains exited. The existing store atomically commits the intent and its audit record without a schema or host change.",
+      "files": {
+        "packages/lifecycle-core/src/libs/journey/JourneyEngine.ts": "cc3e2dba0b9aafb26174bd7dbddef1bf3fff6d019e0c105f951e665c001fbe66"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The reconciliation uses the existing JourneyStore revision fence without a Kubernetes Node Host capability.",
+          "providers": [],
+          "constraints": [
+            "The configured JourneyStore must continue to atomically compare and set the whole episode."
+          ],
+          "references": [
+            "packages/lifecycle-core/src/tests/JourneyEngine.spec.ts",
+            "packages/lifecycle-drizzle/src/tests/PostgresJourneyStore.postgres.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Reconciliation uses persisted episode and proof records across calls without relying on the Lambda invocation lifecycle.",
+          "providers": [],
+          "constraints": [
+            "The configured JourneyStore must continue to atomically compare and set the whole episode."
+          ],
+          "references": [
+            "packages/lifecycle-core/src/tests/JourneyEngine.spec.ts",
+            "packages/lifecycle-drizzle/src/tests/PostgresJourneyStore.postgres.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The domain transition introduces no Workers binding, isolate assumption, or Node Container capability.",
+          "providers": [],
+          "constraints": [
+            "The configured JourneyStore must continue to atomically compare and set the whole episode."
+          ],
+          "references": [
+            "packages/lifecycle-core/src/tests/JourneyEngine.spec.ts",
+            "packages/lifecycle-drizzle/src/tests/PostgresJourneyStore.postgres.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
