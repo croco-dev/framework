@@ -46,9 +46,9 @@ const MAX_REQUEST_TIMEOUT_MS = 2_147_483_647;
 export class GraphQLServer {
   private yogaHandler: YogaHandler | null = null;
   private server: Server | null = null;
+  private initializationPromise: Promise<void> | null = null;
   private startPromise: Promise<void> | null = null;
   private stopPromise: Promise<void> | null = null;
-  private initialized = false;
   private maxBodySizeBytes = DEFAULT_MAX_BODY_SIZE_BYTES;
   private readonly requestTimeoutMs: number | undefined;
 
@@ -65,9 +65,17 @@ export class GraphQLServer {
     this.requestTimeoutMs = requestTimeoutMs;
   }
 
-  async initialize(): Promise<void> {
-    if (this.initialized) return;
+  initialize(): Promise<void> {
+    this.initializationPromise ??= Promise.resolve()
+      .then(() => this.initializeYoga())
+      .catch((error: unknown) => {
+        this.initializationPromise = null;
+        throw error;
+      });
+    return this.initializationPromise;
+  }
 
+  private async initializeYoga(): Promise<void> {
     const maxBodySizeBytes =
       this.options.maxBodySizeBytes === undefined
         ? DEFAULT_MAX_BODY_SIZE_BYTES
@@ -104,8 +112,6 @@ export class GraphQLServer {
       cors,
       plugins,
     });
-
-    this.initialized = true;
   }
 
   getHandler(): YogaHandler {
@@ -124,8 +130,14 @@ export class GraphQLServer {
     if (this.startPromise) return this.startPromise;
     if (this.server) return Promise.resolve();
 
+    const initializationAtStart = this.initializationPromise;
     this.startPromise = Promise.resolve()
-      .then(() => this.startListener(port))
+      .then(async () => {
+        if (initializationAtStart && initializationAtStart !== this.initializationPromise) {
+          await initializationAtStart;
+        }
+        await this.startListener(port);
+      })
       .finally(() => {
         this.startPromise = null;
       });
