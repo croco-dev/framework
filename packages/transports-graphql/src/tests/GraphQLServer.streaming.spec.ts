@@ -12,6 +12,13 @@ import {
 } from "@croco/framework-context";
 import type * as GraphQL from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  defineLiveTopic,
+  LiveSubscriptionAbortedProblem,
+  LiveSubscriptionConflictProblem,
+} from "@croco/events-core";
+import { InMemoryLiveSubscriptions } from "@croco/events-inmemory";
+import { ProblemFactory } from "@croco/problems-core";
 import { GraphQLServer } from "../libs/GraphQLServer";
 
 // Use the native GraphQL module instance shared by Yoga.
@@ -941,4 +948,220 @@ describe("GraphQL standalone subscription scope", () => {
       client.abort();
     },
   );
+});
+
+describe("GraphQL live updates", () => {
+  it("streams authorized task updates, resumes in order and ends delivery on revocation", async () => {
+    const taskTopic = defineLiveTopic<{ state: string }>("task-state.v1");
+    const owner = { tenantId: "studio-a", recipientId: "owner", resourceId: "task-97" };
+    const otherTenant = { ...owner, tenantId: "studio-b" };
+    const otherRecipient = { ...owner, recipientId: "reviewer" };
+    const otherTask = { ...owner, resourceId: "task-98" };
+    const provider = new InMemoryLiveSubscriptions({
+      maxSubscribers: 4,
+      maxSubscribersPerRecipient: 2,
+      maxPendingPerSubscriber: 4,
+      maxHistory: 8,
+      maxPayloadBytes: 128,
+    });
+    const authorization = new AbortController();
+    let admitted = gate();
+    const taskOwners = new Map([
+      [owner.resourceId, owner],
+      [otherTask.resourceId, { ...otherRecipient, resourceId: otherTask.resourceId }],
+      ["task-99", { ...otherTenant, resourceId: "task-99" }],
+    ]);
+    const schema = new GraphQLSchema({
+      query: new GraphQLObjectType({
+        name: "Query",
+        fields: { health: { type: GraphQLString, resolve: () => "ready" } },
+      }),
+      subscription: new GraphQLObjectType({
+        name: "Subscription",
+        fields: {
+          taskState: {
+            type: new GraphQLObjectType({
+              name: "TaskState",
+              fields: {
+                cursor: { type: GraphQLString },
+                state: { type: GraphQLString },
+                problem: { type: GraphQLString },
+              },
+            }),
+            args: { taskId: { type: GraphQLString }, after: { type: GraphQLString } },
+            subscribe(_source, args, { request }: { request: Request }) {
+              if (
+                request.headers.get("authorization") !== "Bearer fixture-session" ||
+                authorization.signal.aborted
+              ) {
+                throw ProblemFactory.unauthorized(
+                  "graphql-live-fixture/unauthorized",
+                  "An active session is required.",
+                );
+              }
+              const address =
+                typeof args.taskId === "string" ? taskOwners.get(args.taskId) : undefined;
+              if (
+                !address ||
+                address.tenantId !== owner.tenantId ||
+                address.recipientId !== owner.recipientId
+              ) {
+                throw ProblemFactory.forbidden(
+                  "graphql-live-fixture/forbidden",
+                  "The session cannot follow this task.",
+                );
+              }
+
+              const after = typeof args.after === "string" ? args.after : undefined;
+              const signal = AbortSignal.any([request.signal, authorization.signal]);
+              return (async function* () {
+                try {
+                  const updates = provider.subscribe(taskTopic, address, { after, signal });
+                  admitted.resolve();
+                  for await (const update of updates) {
+                    yield { taskState: { cursor: update.cursor, state: update.payload.state } };
+                  }
+                } catch (error) {
+                  if (error instanceof LiveSubscriptionAbortedProblem) return;
+                  if (!(error instanceof LiveSubscriptionConflictProblem)) throw error;
+                  yield { taskState: { problem: error.reason } };
+                }
+              })();
+            },
+          },
+        },
+      }),
+    });
+    const server = new GraphQLServer({ schema });
+    const firstClient = new AbortController();
+    const nextClient = new AbortController();
+    const freshClient = new AbortController();
+
+    function open(
+      client: AbortController,
+      token: string,
+      taskId: string,
+      after?: string,
+      accept = "text/event-stream",
+    ) {
+      return fetch(endpoint(server), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept,
+          authorization: token,
+        },
+        signal: client.signal,
+        body: JSON.stringify({
+          query:
+            "subscription ($taskId: String!, $after: String) { taskState(taskId: $taskId, after: $after) { state cursor problem } }",
+          variables: { taskId, after },
+        }),
+      });
+    }
+
+    await server.start(0);
+    try {
+      const unverified = await within(open(firstClient, "Bearer unknown", "task-97"));
+      expect(await within(unverified.text())).toContain("graphql-live-fixture/unauthorized");
+      for (const taskId of ["task-98", "task-99"]) {
+        const unauthorized = await within(open(firstClient, "Bearer fixture-session", taskId));
+        expect(await within(unauthorized.text())).toContain("graphql-live-fixture/forbidden");
+      }
+
+      for (let index = 0; index < 4; index++) {
+        const rejected = await within(
+          open(firstClient, "Bearer fixture-session", "task-97", undefined, "application/json"),
+        );
+        expect(rejected.status).toBe(406);
+        await rejected.text();
+      }
+      const connected = open(firstClient, "Bearer fixture-session", "task-97");
+      await within(admitted.promise);
+      provider.publish(taskTopic, otherTenant, {
+        eventId: "1",
+        payload: { state: "foreign-tenant" },
+      });
+      provider.publish(taskTopic, otherRecipient, {
+        eventId: "1",
+        payload: { state: "foreign-recipient" },
+      });
+      provider.publish(taskTopic, otherTask, { eventId: "1", payload: { state: "foreign-task" } });
+      const first = provider.publish(taskTopic, owner, {
+        eventId: "1",
+        payload: { state: "running" },
+      });
+      provider.publish(taskTopic, owner, { eventId: "1", payload: { state: "running" } });
+      const response = await within(connected);
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+      const firstReader = response.body?.getReader();
+      if (!firstReader) throw new Error("Missing live subscription body");
+      const initial = await within(readUntil(firstReader, first.cursor));
+      expect(initial).toContain('"state":"running"');
+      expect(initial).not.toContain("foreign-");
+      const afterDuplicate = provider.publish(taskTopic, owner, {
+        eventId: "after-duplicate",
+        payload: { state: "queued" },
+      });
+      const following = await within(readUntil(firstReader, afterDuplicate.cursor));
+      expect((initial + following).match(/"state":"running"/g)).toHaveLength(1);
+      await firstReader.cancel();
+
+      const queued = provider.publish(taskTopic, owner, {
+        eventId: "2",
+        payload: { state: "retrying" },
+      });
+      const replay = await within(
+        open(nextClient, "Bearer fixture-session", "task-97", afterDuplicate.cursor),
+      );
+      const nextReader = replay.body?.getReader();
+      if (!nextReader) throw new Error("Missing resumed subscription body");
+      const resumed = await within(readUntil(nextReader, queued.cursor));
+      expect(resumed).toContain('"state":"retrying"');
+      expect(resumed).not.toContain(afterDuplicate.cursor);
+
+      for (let index = 0; index < 6; index++) {
+        provider.publish(taskTopic, owner, {
+          eventId: `burst-${index}`,
+          payload: { state: `burst-${index}` },
+        });
+      }
+      expect(await within(readUntil(nextReader, '"problem":"slow-consumer"'))).toContain(
+        "slow-consumer",
+      );
+
+      const missed = await within(
+        open(nextClient, "Bearer fixture-session", "task-97", queued.cursor),
+      );
+      expect(await within(missed.text())).toContain('"problem":"resume-unavailable"');
+
+      admitted = gate();
+      const freshResponse = open(freshClient, "Bearer fixture-session", "task-97");
+      await within(admitted.promise);
+      const fresh = provider.publish(taskTopic, owner, {
+        eventId: "after-resync",
+        payload: { state: "fresh" },
+      });
+      const freshReader = (await within(freshResponse)).body?.getReader();
+      if (!freshReader) throw new Error("Missing fresh subscription body");
+      expect(await within(readUntil(freshReader, fresh.cursor))).toContain('"state":"fresh"');
+
+      authorization.abort();
+      provider.publish(taskTopic, owner, { eventId: "3", payload: { state: "after-revocation" } });
+      const completed = await within(readUntil(freshReader, "event: complete"));
+      expect(completed).not.toContain("after-revocation");
+      expect((await within(freshReader.read())).done).toBe(true);
+
+      const afterRevoke = await within(
+        open(nextClient, "Bearer fixture-session", "task-97", queued.cursor),
+      );
+      expect(await within(afterRevoke.text())).toContain("graphql-live-fixture/unauthorized");
+    } finally {
+      firstClient.abort();
+      nextClient.abort();
+      freshClient.abort();
+      authorization.abort();
+      await server.stop();
+    }
+  });
 });

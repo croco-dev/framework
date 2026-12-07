@@ -67,6 +67,8 @@
   },
   "devDependencies": {
     "@croco/esbuild-plugin": "workspace:*",
+    "@croco/events-core": "workspace:*",
+    "@croco/events-inmemory": "workspace:*",
     "@croco/framework-module": "workspace:*",
     "esbuild": "^0.20.2"
   }

@@ -16661,6 +16661,30 @@
               "declarationKind": "class"
             },
             {
+              "name": "LiveSubscriptionAbortedProblem",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription",
+              "declarationKind": "class"
+            },
+            {
+              "name": "LiveSubscriptionConflictProblem",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription",
+              "declarationKind": "class"
+            },
+            {
+              "name": "LiveSubscriptionInputProblem",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription",
+              "declarationKind": "class"
+            },
+            {
+              "name": "LiveSubscriptionLimitProblem",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription",
+              "declarationKind": "class"
+            },
+            {
               "name": "MAX_EVENT_BUS_DRAIN_TIMEOUT_MS",
               "exportKind": "named",
               "source": "./libs/EventBusLifecycle",
@@ -16688,6 +16712,12 @@
               "name": "createEventBusShutdownHook",
               "exportKind": "named",
               "source": "./libs/EventBusLifecycle",
+              "declarationKind": "function"
+            },
+            {
+              "name": "defineLiveTopic",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription",
               "declarationKind": "function"
             },
             {
@@ -16817,6 +16847,51 @@
               "source": "./libs/HandlerResolver"
             },
             {
+              "name": "LiveAudience",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LivePayload",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LivePublication",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LivePublishResult",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LiveSubscriptionConflict",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LiveSubscriptionOptions",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LiveSubscriptionProvider",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LiveTopic",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
+              "name": "LiveUpdate",
+              "exportKind": "named",
+              "source": "./libs/LiveSubscription"
+            },
+            {
               "name": "PublishAfterCommitOptions",
               "exportKind": "named",
               "source": "./libs/EventPublisher"
@@ -16908,6 +16983,12 @@
               "name": "InMemoryEventBus",
               "exportKind": "named",
               "source": "./libs/InmemoryEventBus",
+              "declarationKind": "class"
+            },
+            {
+              "name": "InMemoryLiveSubscriptions",
+              "exportKind": "named",
+              "source": "./libs/InMemoryLiveSubscriptions",
               "declarationKind": "class"
             },
             {
@@ -17011,6 +17092,11 @@
               "name": "InMemoryEventBusOptions",
               "exportKind": "named",
               "source": "./libs/InmemoryEventBus"
+            },
+            {
+              "name": "InMemoryLiveSubscriptionsOptions",
+              "exportKind": "named",
+              "source": "./libs/InMemoryLiveSubscriptions"
             }
           ]
         }

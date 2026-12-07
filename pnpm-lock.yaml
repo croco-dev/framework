@@ -6730,6 +6730,12 @@ importers:
       '@croco/esbuild-plugin':
         specifier: workspace:*
         version: link:../esbuild-plugin
+      '@croco/events-core':
+        specifier: workspace:*
+        version: link:../events-core
+      '@croco/events-inmemory':
+        specifier: workspace:*
+        version: link:../events-inmemory
       '@croco/framework-module':
         specifier: workspace:*
         version: link:../framework-module

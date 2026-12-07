@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "events-core",
+      "classification": "pure-contract",
+      "reason": "Topic declarations, delivery addresses, provider interfaces and subscription Problems use no host, storage or transport implementation.",
+      "files": {
+        "packages/events-core/src/index.ts": "89b9b5650ca669b76392d9c64457cfc481aef338d74d3aa47f73df75e9e2b60e",
+        "packages/events-core/src/libs/LiveSubscription.ts": "d5f3d5b837e5fea5fc6497fcf9ea0773614e045e51a83a3a595db283e7ade506"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Topic declarations, delivery addresses, provider interfaces and subscription Problems use no host, storage or transport implementation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/events-core/src/index.ts",
+            "packages/events-core/src/libs/LiveSubscription.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Topic declarations, delivery addresses, provider interfaces and subscription Problems use no host, storage or transport implementation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/events-core/src/index.ts",
+            "packages/events-core/src/libs/LiveSubscription.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Topic declarations, delivery addresses, provider interfaces and subscription Problems use no host, storage or transport implementation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/events-core/src/index.ts",
+            "packages/events-core/src/libs/LiveSubscription.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "events-inmemory",
+      "classification": "runtime-adapter",
+      "reason": "The application-owned provider queues and resumes typed updates within one Node process. Existing GraphQL SSE streams those updates after the application's request authorization.",
+      "files": {
+        "docs/package-catalog.json": "5cdcd81d72a38c8196fb641a0380558da27c253262305089c941c86ac0644fd1",
+        "packages/events-inmemory/src/index.ts": "0178fe5ca1ba2ca5888b1a6eb21d63c080feeafc15a59d2dc11e5cb243c3294c",
+        "packages/events-inmemory/src/libs/InMemoryLiveSubscriptions.ts": "6033e3ec1ccaa3d01580f64152aae5a9df9952fca7b2e0518acc272092e2932c"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "A real Node listener streams task state for the authenticated recipient, resumes from a retained cursor, and closes on revocation.",
+          "providers": ["@croco/events-inmemory", "@croco/transports-graphql"],
+          "constraints": [
+            "Delivery and bounded replay are confined to one provider instance in one Node process.",
+            "This is local Node HTTP runtime evidence. Live Kubernetes, a shared multi-replica broker and provider certification remain unverified."
+          ],
+          "references": [
+            "packages/events-inmemory/src/libs/InMemoryLiveSubscriptions.ts",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/transports-graphql/src/tests/GraphQLServer.streaming.spec.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-graphql/src/tests/GraphQLServer.streaming.spec.ts",
+            "testName": "GraphQL live updates streams authorized task updates, resumes in order and ends delivery on revocation",
+            "sha256": "474a7a672938b1de3e8f5cab87e3ae6d3ee2e5411a37b9bb58764a61da86e350"
+          }
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "The current Lambda HTTP invocation path has no long-lived subscription listener or shared in-process history for invocations.",
+          "providers": ["@croco/preset-lambda"],
+          "constraints": [
+            "The subscription requires a persistent Node listener and process-local state."
+          ],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Fetch GraphQL transport rejects subscription schemas. Worker isolates do not provide this Node listener and history path.",
+          "providers": ["@croco/preset-cloudflare", "@croco/transports-graphql/fetch"],
+          "constraints": [
+            "The Node provider is process-local. No Durable Object delivery implementation or Node Container is selected."
+          ],
+          "references": [
+            "packages/preset-cloudflare/src/fetch.ts",
+            "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The generated registry includes subscription Problem categories and recovery information. It uses no host capabilities or lifecycle integration.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "2f02e51305b313f036e5fcf2e1ccb7fc54c71de15986414a8a3cb82f1b4a7a41"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated registry includes subscription Problem categories and recovery information. It uses no host capabilities or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated registry includes subscription Problem categories and recovery information. It uses no host capabilities or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated registry includes subscription Problem categories and recovery information. It uses no host capabilities or lifecycle integration.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/problems-core/src/generated/problem-code-registry.ts"]
+        }
+      }
+    }
+  ]
+}
