@@ -1828,17 +1828,15 @@ function hasLegacyRetentionOffset(value: string): boolean {
 
   // Track token roles until the first offset. Date validates the original input and computes the instant.
   let clockFields = 0;
+  let needsOffsetMinutes = false;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] ?? "";
     const next = tokens[index + 1];
     if (hasNumber && NAMED_RETENTION_ZONE_PATTERN.test(token)) return true;
     if (clockFields > 0 && (token === "+" || token === "-")) {
       if (next !== ":") return DECIMAL_TOKEN_PATTERN.test(next ?? "");
-
-      let minuteIndex = index + 2;
-      while (tokens[minuteIndex]?.trim() === "") minuteIndex++;
-      const minutes = tokens[minuteIndex];
-      return DECIMAL_TOKEN_PATTERN.test(minutes ?? "") && Number(minutes) <= 59;
+      needsOffsetMinutes = true;
+      continue;
     }
 
     if (!DECIMAL_TOKEN_PATTERN.test(token)) {
@@ -1856,9 +1854,17 @@ function hasLegacyRetentionOffset(value: string): boolean {
 
     const hasFraction = next === ".";
     if (hasFraction) index++;
-    if (clockFields > 0 && clockFields < 4 && Number(token) <= (clockFields === 3 ? 999 : 59)) {
+    const number = Number(token);
+    const isClockField =
+      clockFields > 0 && clockFields < 4 && number <= (clockFields === 3 ? 999 : 59);
+    if (hasFraction && isClockField) {
       clockFields = 4;
-      if (hasFraction) index++;
+      index++;
+      continue;
+    }
+    if (needsOffsetMinutes && number <= 59) return true;
+    if (isClockField) {
+      clockFields = 4;
     } else if (tokens[index + 1] === "-") {
       index++;
     }
