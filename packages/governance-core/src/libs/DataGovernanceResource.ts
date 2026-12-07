@@ -29,7 +29,7 @@ const DEFAULT_DATA_MAP_PATH = ".croco/build/data-map.json";
 const CLASSIFICATION_TAG_SET = new Set<string>(DATA_CLASSIFICATION_TAGS);
 const RETENTION_DATE_PATTERN = /^(?:\d{4}|[+-]\d{6})(?:-\d{2}(?:-\d{2})?)?$/;
 const ZONED_RETENTION_TIMESTAMP_PATTERN =
-  /^[^()\r\n]*:\d{1,2}(?:\.\d+)?[ \t]*(?:Z|(?:GMT|UTC)(?:[+-]\d{1,4}(?::\d{2})?)?|[+-]\d{1,4}(?::\d{2})?)(?:[ \t]+\([^()\r\n]*\))?$/i;
+  /^[^()]*:\d{1,2}(?:\.\d+)?\s*(?:[AP]M\s*)?(?:Z|GMT|UTC|(?:(?:GMT|UTC)\s*)?[+-]\d{1,4}(?::\d{2})?)(?:\s*\([^()]*\))?$/i;
 
 export const DATA_GOVERNANCE_DIAGNOSTIC_CODES = {
   arrayShapeInvalid: "governance-core/array-shape-invalid",
@@ -1787,7 +1787,7 @@ function toDate(check: RetentionPolicyCheck, fieldName: "requestedAt" | "retaine
     date = value instanceof Date ? value : new Date(value);
   } else if (RETENTION_DATE_PATTERN.test(value)) {
     date = new Date(`${value}T00:00:00Z`);
-  } else if (ZONED_RETENTION_TIMESTAMP_PATTERN.test(value)) {
+  } else if (!value.includes("\0") && ZONED_RETENTION_TIMESTAMP_PATTERN.test(value.trim())) {
     date = new Date(value);
   }
 
