@@ -94,12 +94,17 @@ function validateEnvironments(config: ReturnType<typeof parse>, manifest: Cloudf
   }
 }
 
+function validCloudflareResourceName(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value);
+}
+
 function validateTaskQueue(config: ReturnType<typeof parse>): void {
   const profile = generatedSaasProviderProfileManifest.cloudflareTaskQueue;
   const environments = config.env as
     | Record<
         string,
         {
+          name?: unknown;
           vars?: Record<string, unknown>;
           queues?: {
             producers?: { binding?: unknown; queue?: unknown }[];
@@ -121,8 +126,8 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
   const producer = queues?.producers?.[0];
   const consumer = queues?.consumers?.[0];
   if (
-    typeof name !== "string" ||
-    !name.trim() ||
+    !validCloudflareResourceName(environment.name) ||
+    !validCloudflareResourceName(name) ||
     typeof vars?.[profile.tenantVariable] !== "string" ||
     queues?.producers?.length !== 1 ||
     producer?.binding !== profile.binding ||
@@ -130,8 +135,7 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
     queues.consumers?.length !== 1 ||
     consumer?.queue !== name ||
     (consumer.type !== undefined && consumer.type !== "worker") ||
-    typeof consumer.dead_letter_queue !== "string" ||
-    !consumer.dead_letter_queue.trim() ||
+    !validCloudflareResourceName(consumer.dead_letter_queue) ||
     consumer.dead_letter_queue === name ||
     typeof consumer.max_retries !== "number" ||
     !Number.isInteger(consumer.max_retries) ||

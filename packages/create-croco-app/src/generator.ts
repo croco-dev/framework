@@ -1,5 +1,6 @@
 import { execSync, spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   DEFAULT_TENANT_MODEL,
   createTenantModelManifest,
@@ -112,6 +113,16 @@ export async function generate(
   }
 }
 
+function cloudflareResourceStem(projectName: string): string {
+  // Leave room for "-api-worker" in a 63-character resource name.
+  const maxLength = 52;
+  const normalized = projectName.replace(/_/g, "-").replace(/^-+|-+$/g, "");
+  if (normalized === projectName && normalized.length <= maxLength) return normalized;
+  const hash = createHash("sha256").update(projectName).digest("hex").slice(0, 8);
+  const stem = normalized.slice(0, maxLength - hash.length - 1).replace(/-+$/u, "") || "croco";
+  return stem + "-" + hash;
+}
+
 async function generateProject(
   targetDir: string,
   options: GeneratorOptions,
@@ -131,6 +142,7 @@ async function generateProject(
     mergeInto(join(TEMPLATES_DIR, "saas"), targetDir, {
       ...vars,
       saasCloudflare: options.saasProviderProfile === "saas-cloudflare",
+      cloudflareResourceStem: cloudflareResourceStem(options.projectName),
     });
     if (
       options.preset === "saas" &&

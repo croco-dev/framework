@@ -366,6 +366,22 @@ describe("TaskRunner", () => {
     expect(mockExecutionManager.start).toHaveBeenCalledOnce();
   });
 
+  it("records a rejected completion observer without changing the tracked result", async () => {
+    const runner = new TaskRunner(mockExecutionManager, registry);
+    const failure = new Error("Completion observer failed");
+    const recordErrorSpy = vi.spyOn(telemetry, "recordError").mockImplementation(() => {});
+    const onCompleted = vi.fn().mockRejectedValue(failure);
+
+    await expect(
+      runner.executeTracked("test-task", { data: "test" }, { onCompleted }),
+    ).resolves.toEqual({
+      executionId: "exec-123",
+      result: "processed: test",
+    });
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith("processed");
+    expect(recordErrorSpy).toHaveBeenCalledWith(failure);
+  });
+
   it("should report the tracked execution id before a handler throws its original error", async () => {
     const failure = new Error("Tracked task failed");
     const onExecutionCreated = vi.fn();

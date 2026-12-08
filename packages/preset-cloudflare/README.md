@@ -209,16 +209,25 @@ idempotency keys atomically and fences attempts across isolates. The TaskRunner 
 execution identity by application, queue, tenant, task and idempotency key. With no caller
 key, a dispatch ID deduplicates redelivery of an accepted message in its own namespace.
 
-Each message gets its own task context. The consumer acknowledges a stored success,
-including a replay. Batch diagnostics correlate each valid dispatch ID with the stored
-execution ID when available, and label the delivery processed, replayed or failed.
-Scope cleanup failures have a separate flag. Stored successes remain eligible for acknowledgement. Poison
-messages are counted without exposing their contents. Malformed, unknown, foreign-tenant
-and failed messages request native retry independently, allowing successful siblings to stay acknowledged. Configure a
-dead-letter queue and a bounded retry count in Wrangler. The DLQ retains original
-messages, so restrict access and set retention for their payloads. A redrive of a terminal
-or indeterminate execution does not restart it. Inspect the stored outcome and use the
-application's existing TaskRunner recovery workflow before retrying settled work.
+Each message gets its own task context. Messages with distinct execution keys run
+concurrently within a batch, while duplicate keys are handled in order within that
+delivery. Set the Wrangler batch size to bound concurrency per invocation. The consumer
+acknowledges a stored success, including a replay. Per-message diagnostics correlate each
+valid dispatch ID with the stored execution ID when available, and label the delivery
+processed, replayed or failed. Scope cleanup failures have a separate flag. Stored
+successes remain eligible for acknowledgement. Poison messages are counted without
+exposing their contents. Malformed, unknown, foreign-tenant and failed messages request
+native retry independently. Configure a dead-letter queue and a bounded retry count in
+Wrangler. The DLQ retains original messages, so restrict access and set retention for
+their payloads.
+
+Set finite task timeouts below the Workers Queue wall-clock limit and reconcile
+expired attempts with `ExecutionManager.reconcileTimedOut()`. If the platform interrupts
+a task without a timeout, its record can remain running after redelivery ends. After
+confirming the invocation has stopped, an operator can mark that record indeterminate
+with `ExecutionManager.timeout(executionId)`. Inspect external effects before calling
+`TaskRunner.recoverTimeout(executionId, reason)` for an indeterminate execution. Queue
+redelivery cannot restart terminal or indeterminate work.
 
 This alpha path requires Workers with `nodejs_compat`. The workerd test runs native
 publication, queue callbacks, partial retries and DLQ delivery with a fixture execution

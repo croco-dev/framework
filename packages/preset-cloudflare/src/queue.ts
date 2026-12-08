@@ -7,6 +7,7 @@ import type { TaskRegistry } from "@croco/tasks-core";
 import { CLOUDFLARE_ENV_TOKEN } from "./application";
 import type { CloudflareFetchEnv } from "./fetch";
 import { nonEmpty, readEnvelope } from "./queue/envelope";
+import type { QueueTaskEnvelope } from "./queue/envelope";
 
 export {
   CloudflareQueueTaskDispatcher,
@@ -70,6 +71,55 @@ export function createCloudflareQueueHandler(
     serviceResolver: (target) => runtime.get(target),
   });
 
+  async function settleMessage(
+    message: CloudflareTaskQueueBatch["messages"][number],
+    envelope: QueueTaskEnvelope,
+    idempotencyKey: string,
+  ): Promise<void> {
+    let executionId: string | undefined;
+    let outcome: "processed" | "replayed" | "failed" = "failed";
+    let cleanupFailed = false;
+    try {
+      const scope = Context.createRequestScope({ requestId: message.id, tenantId });
+      try {
+        await scope.run(() =>
+          runner.executeTracked(
+            envelope.taskId,
+            envelope.payload,
+            {
+              idempotencyKey,
+              metadata: { provider: "cloudflare-queues", dispatchId: envelope.dispatchId },
+              onCompleted: (disposition) => {
+                outcome = disposition;
+              },
+            },
+            (id) => {
+              executionId = id;
+            },
+          ),
+        );
+      } finally {
+        // Dispose without a primary error so Context cannot log unredacted failure details.
+        try {
+          scope.dispose();
+        } catch {
+          cleanupFailed = true;
+        }
+      }
+    } catch {
+      outcome = "failed";
+    }
+
+    if (outcome === "failed") message.retry();
+    else message.ack();
+    console.info("Cloudflare task queue delivery settled", {
+      dispatchId: envelope.dispatchId,
+      executionId,
+      outcome,
+      ...(cleanupFailed ? { cleanupFailed: true } : {}),
+    });
+  }
+
   const consume = runtime.bindHostCallback(
     async (batch: CloudflareTaskQueueBatch, invocationEnv: CloudflareFetchEnv) => {
       if (invocationEnv !== env || batch.queue !== queueName) {
@@ -79,74 +129,37 @@ export function createCloudflareQueueHandler(
         );
       }
 
+      const latestByKey = new Map<string, Promise<void>>();
+      const settlements: Promise<void>[] = [];
       let invalid = 0;
-      const deliveries: {
-        dispatchId: string;
-        executionId?: string;
-        outcome: "processed" | "replayed" | "failed";
-        cleanupFailed?: true;
-      }[] = [];
       for (const message of batch.messages) {
         const envelope = readEnvelope(message.body, tenantId);
         if (!envelope || !registry.has(envelope.taskId)) {
           invalid++;
-          message.retry();
+          settlements.push(Promise.resolve().then(() => message.retry()));
           continue;
         }
+        const key = JSON.stringify([
+          "cloudflare-queues:v1",
+          applicationId,
+          queueName,
+          tenantId,
+          envelope.taskId,
+          envelope.idempotencyKey === undefined ? "dispatch" : "caller",
+          envelope.idempotencyKey ?? envelope.dispatchId,
+        ]);
+        // Parallelize independent work while keeping duplicate deliveries in arrival order.
+        const previous = latestByKey.get(key);
+        const settle = () => settleMessage(message, envelope, key);
+        const current = previous ? previous.then(settle, settle) : settle();
+        latestByKey.set(key, current);
+        settlements.push(current);
+      }
+      if (invalid) console.warn("Cloudflare task queue poison messages", { invalid });
 
-        let executionId: string | undefined;
-        let outcome: "processed" | "replayed" | "failed" = "failed";
-        let cleanupFailed = false;
-        try {
-          const scope = Context.createRequestScope({ requestId: message.id, tenantId });
-          try {
-            await scope.run(() =>
-              runner.executeTracked(
-                envelope.taskId,
-                envelope.payload,
-                {
-                  idempotencyKey: JSON.stringify([
-                    "cloudflare-queues:v1",
-                    applicationId,
-                    queueName,
-                    tenantId,
-                    envelope.taskId,
-                    envelope.idempotencyKey === undefined ? "dispatch" : "caller",
-                    envelope.idempotencyKey ?? envelope.dispatchId,
-                  ]),
-                  metadata: { provider: "cloudflare-queues", dispatchId: envelope.dispatchId },
-                  onCompleted: (disposition) => {
-                    outcome = disposition;
-                  },
-                },
-                (id) => {
-                  executionId = id;
-                },
-              ),
-            );
-          } finally {
-            // Dispose without a primary error so Context cannot log unredacted failure details.
-            try {
-              scope.dispose();
-            } catch {
-              cleanupFailed = true;
-            }
-          }
-        } catch {
-          outcome = "failed";
-        }
-        deliveries.push({
-          dispatchId: envelope.dispatchId,
-          executionId,
-          outcome,
-          ...(cleanupFailed ? { cleanupFailed: true } : {}),
-        });
-        if (outcome === "failed") message.retry();
-        else message.ack();
-      }
-      if (deliveries.length || invalid) {
-        console.info("Cloudflare task queue batch settled", { deliveries, invalid });
-      }
+      const results = await Promise.allSettled(settlements);
+      const nativeFailure = results.find((result) => result.status === "rejected");
+      if (nativeFailure) throw nativeFailure.reason;
     },
   );
 

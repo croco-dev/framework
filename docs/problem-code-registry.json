@@ -776,7 +776,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 141,
+          "line": 145,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -806,7 +806,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue.ts",
-          "line": 63,
+          "line": 64,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -836,7 +836,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts",
-          "line": 54,
+          "line": 52,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -866,7 +866,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue.ts",
-          "line": 76,
+          "line": 126,
           "column": 15,
           "kind": "problem-factory"
         }
@@ -1586,8 +1586,8 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts",
-          "line": 48,
-          "column": 11,
+          "line": 20,
+          "column": 13,
           "kind": "problem-factory"
         }
       ]

@@ -20,17 +20,18 @@ import { Miniflare } from "miniflare";
 import type { Request as MiniflareRequest } from "miniflare";
 import { parse } from "smol-toml";
 import { expect, it } from "vitest";
+import { unstable_readConfig } from "wrangler";
 import { generate } from "../generator.js";
 import { normalizeNonInteractiveOptions } from "../options.js";
 
 const require = createRequire(import.meta.url);
 
-async function scaffold(root: string) {
+async function scaffold(root: string, projectName = "app") {
   const target = join(root, "app");
   await generate(
     target,
     normalizeNonInteractiveOptions({
-      projectName: "app",
+      projectName,
       scope: "@fixture",
       preset: "saas",
       saasProviderProfile: "saas-cloudflare",
@@ -360,7 +361,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
   const root = mkdtempSync(join(tmpdir(), "croco-worker-queues-"));
   let mf: Miniflare | undefined;
   try {
-    const { api, repositoryPackages } = await scaffold(root);
+    const { api, repositoryPackages } = await scaffold(root, "my_app_" + "x".repeat(56));
     writeFileSync(
       join(api, "src/worker/QueuedReport.ts"),
       `
@@ -395,10 +396,10 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       import { ExecutionManagerImpl } from '@croco/execution-core';
       import { MemoryExecutionStore } from ${JSON.stringify(store)};
       export const workerApplicationId = 'fixture-app';
-      let attempted = false;
+      let remainingFailures = 2;
       export const createWorkerExecutionManager = () => {
-        if (!attempted) {
-          attempted = true;
+        if (remainingFailures > 0) {
+          remainingFailures--;
           throw new Error('private-store-bootstrap-cause');
         }
         return new ExecutionManagerImpl(new MemoryExecutionStore());
@@ -407,6 +408,16 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     );
     const configPath = join(api, "wrangler.toml");
     const initialConfig = readFileSync(configPath, "utf8");
+    const effective = unstable_readConfig(
+      { config: configPath, env: "task_queue" },
+      { hideWarnings: true },
+    );
+    const [effectiveProducer] = effective.queues.producers ?? [];
+    const [effectiveConsumer] = effective.queues.consumers ?? [];
+    const resourceName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+    expect(effective.name).toMatch(resourceName);
+    expect(effectiveProducer?.queue).toMatch(resourceName);
+    expect(effectiveConsumer?.dead_letter_queue).toMatch(resourceName);
     const run = (...args: string[]) =>
       spawnSync(
         process.execPath,
@@ -416,8 +427,8 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     writeFileSync(
       configPath,
       initialConfig.replace(
-        'dead_letter_queue = "app-tasks-dlq"',
-        'dead_letter_queue = "app-tasks"',
+        'dead_letter_queue = "' + effectiveConsumer?.dead_letter_queue + '"',
+        'dead_letter_queue = "' + effectiveProducer?.queue + '"',
       ),
     );
     const drift = run("--write");
@@ -515,6 +526,12 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
         return new Response(null, { status: 204 });
       },
     });
+    const worker = (await mf.getWorker()) as unknown as {
+      scheduled(options: { cron: string; scheduledTime: Date }): Promise<{ outcome: string }>;
+    };
+    await expect(
+      worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(1_800_000_000_000) }),
+    ).resolves.toMatchObject({ outcome: "exception", noRetry: false });
     const transport = await mf.getQueueProducer<string>(producer.binding);
     const packet = (taskId: string, payload: unknown) => ({
       body: JSON.stringify({

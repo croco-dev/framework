@@ -25,12 +25,13 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       const deliveries = {};
       const batches = [];
       let cleanupFailures = 0;
+      let releaseSibling;
+      const siblingCompleted = new Promise((resolve) => { releaseSibling = resolve; });
+      let siblingProceeded = false;
       const outcomes = {};
       const log = console.info.bind(console);
       console.info = (message, data) => {
-        if (message === 'Cloudflare task queue batch settled') {
-          for (const state of data.deliveries) outcomes[state.dispatchId] = state;
-        }
+        if (message === 'Cloudflare task queue delivery settled') outcomes[data.dispatchId] = data;
         log(message, data);
       };
       class Handler {
@@ -43,7 +44,12 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
             this.failCleanup = true;
             throw ProblemFactory.badRequest('FIXTURE_TASK_FAILED', 'private-task-failure');
           }
+          if (payload.value === 'mixed') releaseSibling(true);
           if (payload.retryOnce && task.attempt === 1) {
+            siblingProceeded = await Promise.race([
+              siblingCompleted,
+              new Promise((resolve) => setTimeout(() => resolve(false), 2000)),
+            ]);
             throw ProblemFactory.internalServerError('FIXTURE_TASK_RETRY', 'private-retry-cause');
           }
           return 'done';
@@ -82,10 +88,16 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           const executions = (await store.list()).map(({ id, status, attempts, metadata }) => ({
             id, status, attempts, dispatchId: metadata.dispatchId,
           }));
-          return Response.json({ observations, batches, deliveries, executions, outcomes, cleanupFailures });
+          return Response.json({ observations, batches, deliveries, executions, outcomes, cleanupFailures, siblingProceeded });
         },
         async queue(batch,env,ctx) {
-          const dispatches = batch.messages.map((message) => JSON.parse(message.body).dispatchId);
+          const dispatches = batch.messages.map((message) => {
+            try {
+              return JSON.parse(message.body).dispatchId;
+            } catch {
+              return 'malformed';
+            }
+          });
           batches.push(dispatches);
           for (const id of dispatches) deliveries[id] = (deliveries[id] ?? 0) + 1;
           await (await app(env)).handle(batch,env,ctx);
@@ -138,7 +150,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         queueProducers: { TASKS: "tasks" },
         queueConsumers: {
           tasks: {
-            maxBatchSize: 4,
+            maxBatchSize: 5,
             maxBatchTimeout: 1,
             maxRetries: 1,
             deadLetterQueue: "tasks-dlq",
@@ -179,6 +191,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         batches: string[][];
         deliveries: Record<string, number>;
         cleanupFailures: number;
+        siblingProceeded: boolean;
         executions: { id: string; status: string; attempts: number; dispatchId: string }[];
         outcomes: Record<string, { dispatchId: string; executionId: string; outcome: string }>;
       };
@@ -197,18 +210,20 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     const retry = crypto.randomUUID();
     const failure = crypto.randomUUID();
     const poison = crypto.randomUUID();
+    const malformed = "{private-malformed-payload";
     const mixed = [
-      { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed", failCleanup: true } },
       { dispatchId: retry, tenantId: "tenant-a", payload: { retryOnce: true } },
+      { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed", failCleanup: true } },
       { dispatchId: failure, tenantId: "tenant-a", payload: { fail: true } },
       { dispatchId: poison, tenantId: "unexpected-tenant", payload: "private-poison-payload" },
     ];
-    await producer.sendBatch(
-      mixed.map((item) => ({
+    await producer.sendBatch([
+      ...mixed.map((item) => ({
         body: JSON.stringify({ version: 1, taskId: "run", ...item }),
-        contentType: "text",
+        contentType: "text" as const,
       })),
-    );
+      { body: malformed, contentType: "text" },
+    ]);
     const deadLetters = await mf.getWorker("dead-letters");
     await expect
       .poll(
@@ -217,25 +232,30 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
             await deadLetters.fetch("https://fixture.test/")
           ).json()) as string[];
           return delivered
-            .map((body) => (JSON.parse(body) as { dispatchId: string }).dispatchId)
+            .map((body) =>
+              body === malformed
+                ? "malformed"
+                : (JSON.parse(body) as { dispatchId: string }).dispatchId,
+            )
             .sort();
         },
         { timeout: 15_000 },
       )
-      .toEqual([failure, poison].sort());
+      .toEqual([failure, poison, "malformed"].sort());
 
     await expect
       .poll(async () => (await state()).outcomes[retry]?.outcome, { timeout: 5_000 })
       .toBe("processed");
     const result = await state();
     expect(result.batches).toContainEqual(
-      expect.arrayContaining([success, retry, failure, poison]),
+      expect.arrayContaining([success, retry, failure, poison, "malformed"]),
     );
     expect(result.deliveries).toMatchObject({
       [success]: 1,
       [retry]: 2,
       [failure]: 2,
       [poison]: 2,
+      malformed: 2,
     });
     expect(result.executions).toEqual(
       expect.arrayContaining([
@@ -246,6 +266,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     expect(result.executions).toHaveLength(5);
     expect(result.observations).toHaveLength(6);
     expect(result.cleanupFailures).toBe(2);
+    expect(result.siblingProceeded).toBe(true);
     expect(result.outcomes[success]).toMatchObject({ outcome: "processed", cleanupFailed: true });
     expect(result.observations).toContainEqual({
       payload: { retryOnce: true },
@@ -261,9 +282,10 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     expect(result.outcomes[initial.messageId].executionId).not.toBe(correlated[0].executionId);
     expect(result.outcomes[failure].outcome).toBe("failed");
     expect(result.outcomes).not.toHaveProperty(poison);
-    expect(runtimeLogs).toContain("Cloudflare task queue batch settled");
+    expect(runtimeLogs).toContain("Cloudflare task queue delivery settled");
     for (const sensitive of [
       "private-poison-payload",
+      "private-malformed-payload",
       "private-task-failure",
       "private-cleanup-cause",
       "private-retry-cause",

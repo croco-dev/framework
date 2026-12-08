@@ -1,4 +1,4 @@
-name = "{{projectName}}-api-worker"
+name = "{{cloudflareResourceStem}}-api-worker"
 main = "src/worker.ts"
 compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
@@ -12,17 +12,20 @@ crons = []
 port = 8788
 
 # Opt in with --env task_queue after selecting a durable execution store and a tenant.
+[env.task_queue]
+name = "{{cloudflareResourceStem}}-tasks"
+
 [env.task_queue.vars]
-CROCO_TASK_QUEUE_NAME = "{{projectName}}-tasks"
+CROCO_TASK_QUEUE_NAME = "{{cloudflareResourceStem}}-tasks"
 CROCO_TASK_QUEUE_TENANT = ""
 
 [[env.task_queue.queues.producers]]
 binding = "CROCO_TASK_QUEUE"
-queue = "{{projectName}}-tasks"
+queue = "{{cloudflareResourceStem}}-tasks"
 
 [[env.task_queue.queues.consumers]]
-queue = "{{projectName}}-tasks"
-dead_letter_queue = "{{projectName}}-tasks-dlq"
+queue = "{{cloudflareResourceStem}}-tasks"
+dead_letter_queue = "{{cloudflareResourceStem}}-tasks-dlq"
 max_batch_size = 10
 max_batch_timeout = 5
 max_retries = 3

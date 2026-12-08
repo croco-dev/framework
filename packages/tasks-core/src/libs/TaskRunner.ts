@@ -316,10 +316,14 @@ export class TaskRunner {
     const result = replayed
       ? execution.result
       : await this.runExecution(task.target, task.methodName, execution, taskOptions);
-    try {
-      options.onCompleted?.(replayed ? "replayed" : "processed");
-    } catch (error) {
-      recordDiagnosticError(error);
+    if (options.onCompleted) {
+      try {
+        void Promise.resolve(options.onCompleted(replayed ? "replayed" : "processed")).catch(
+          recordDiagnosticError,
+        );
+      } catch (error) {
+        recordDiagnosticError(error);
+      }
     }
     return { executionId: execution.id, result };
   }
