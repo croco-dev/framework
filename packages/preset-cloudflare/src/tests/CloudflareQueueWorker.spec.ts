@@ -23,16 +23,38 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       const store = new MemoryExecutionStore();
       const observations = [];
       const deliveries = {};
+      const batches = [];
+      let cleanupFailures = 0;
+      const outcomes = {};
+      const log = console.info.bind(console);
+      console.info = (message, data) => {
+        if (message === 'Cloudflare task queue batch settled') {
+          for (const state of data.deliveries) outcomes[state.dispatchId] = state;
+        }
+        log(message, data);
+      };
       class Handler {
         constructor(env) { this.env = env; }
         async run(payload, task) {
           observations.push({ payload, requestId: Context.getRequestId(), tenantId: Context.getTenantId(),
             binding: this.env.MARKER, attempt: task.attempt });
-          if (payload.fail) throw ProblemFactory.badRequest('FIXTURE_TASK_FAILED', 'private-task-failure');
+          if (payload.fail) {
+            this.failCleanup = true;
+            throw ProblemFactory.badRequest('FIXTURE_TASK_FAILED', 'private-task-failure');
+          }
+          if (payload.retryOnce && task.attempt === 1) {
+            throw ProblemFactory.internalServerError('FIXTURE_TASK_RETRY', 'private-retry-cause');
+          }
           return 'done';
         }
+        [Symbol.dispose]() {
+          if (this.failCleanup) {
+            cleanupFailures++;
+            throw new Error('private-cleanup-cause');
+          }
+        }
       }
-      Task({ name: 'run' })(Handler.prototype, 'run', Object.getOwnPropertyDescriptor(Handler.prototype, 'run'));
+      Task({ name: 'run', maxAttempts: 2 })(Handler.prototype, 'run', Object.getOwnPropertyDescriptor(Handler.prototype, 'run'));
       const graph = defineGeneratedDiGraph({ version:'croco.generated-di-graph.v1', graphId:'queue', compilerVersion:'fixture', inputHash:'fixture',
         providers:[{ token:Handler, tokenId:'handler', debugName:'Handler',scope:'request',dependencies:[{token:CLOUDFLARE_ENV_TOKEN,tokenId:'env',parameterIndex:0}],
           factory:(resolver)=>new Handler(resolver.get(CLOUDFLARE_ENV_TOKEN)),sourceLocation:{file:'worker.ts',line:1,column:1}}],roots:[Handler] });
@@ -45,7 +67,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           await runtime.initialize();
           return {
             dispatcher: runtime.get(TASK_DISPATCHER_TOKEN),
-            handle: createCloudflareQueueHandler({ ...queue, runtime, queueName:'tasks', applicationId:'fixture',
+            handle: createCloudflareQueueHandler({ tenantId:queue.tenantId, runtime, queueName:'tasks', applicationId:'fixture',
               registry:TaskRegistry.fromMetadata(), executionManager:new ExecutionManagerImpl(store) }),
           };
         })();
@@ -56,10 +78,15 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
             const { payload, idempotencyKey } = await request.json();
             return Response.json(await (await app(env)).dispatcher.execute('run', payload, { idempotencyKey }));
           }
-          return Response.json({ observations, deliveries });
+          const executions = (await store.list()).map(({ id, status, attempts, metadata }) => ({
+            id, status, attempts, dispatchId: metadata.dispatchId,
+          }));
+          return Response.json({ observations, batches, deliveries, executions, outcomes, cleanupFailures });
         },
         async queue(batch,env,ctx) {
-          for (const message of batch.messages) deliveries[message.id] = (deliveries[message.id] ?? 0) + 1;
+          const dispatches = batch.messages.map((message) => JSON.parse(message.body).dispatchId);
+          batches.push(dispatches);
+          for (const id of dispatches) deliveries[id] = (deliveries[id] ?? 0) + 1;
           await (await app(env)).handle(batch,env,ctx);
         },
       };
@@ -133,7 +160,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     ],
   });
   try {
-    const dispatch = async (payload: unknown, idempotencyKey: string) => {
+    const dispatch = async (payload: unknown, idempotencyKey?: string) => {
       const response = await mf.dispatchFetch("https://fixture.test/", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -142,62 +169,105 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       expect(response.status).toBe(200);
       return (await response.json()) as { messageId: string };
     };
-    const [first, duplicate] = await Promise.all([
-      dispatch({ value: "success" }, "same-work"),
-      dispatch({ value: "success" }, "same-work"),
-      dispatch({ fail: true }, "failed-work"),
-    ]);
-    expect(first.messageId).not.toBe(duplicate.messageId);
-    const producer = await mf.getQueueProducer<string>("TASKS", "main");
-    await producer.send(
-      JSON.stringify({
-        version: 1,
-        tenantId: "unexpected-tenant",
-        taskId: "run",
-        dispatchId: "poison",
-        payload: "private-poison-payload",
-      }),
-      { contentType: "text" },
-    );
-    const dlq = await mf.getWorker("dead-letters");
+    const initial = await dispatch({ value: "success" });
+    const followUp = await dispatch({ value: "success" }, initial.messageId);
+    const duplicate = await dispatch({ value: "success" }, initial.messageId);
+    const state = async () =>
+      (await (await mf.dispatchFetch("https://fixture.test/")).json()) as {
+        observations: unknown[];
+        batches: string[][];
+        deliveries: Record<string, number>;
+        cleanupFailures: number;
+        executions: { id: string; status: string; attempts: number; dispatchId: string }[];
+        outcomes: Record<string, { dispatchId: string; executionId: string; outcome: string }>;
+      };
     await expect
-      .poll(async () => (await dlq.fetch("https://fixture.test/")).json(), {
-        timeout: 15_000,
-      })
-      .toEqual(
-        expect.arrayContaining([
-          expect.stringContaining('"dispatchId":"poison"'),
-          expect.stringContaining('"idempotencyKey":"failed-work"'),
-        ]),
-      );
-    const state = await mf.dispatchFetch("https://fixture.test/");
-    const body = (await state.json()) as {
-      observations: unknown[];
-      deliveries: Record<string, number>;
-    };
-    expect(body.observations).toEqual(
+      .poll(
+        async () => {
+          const { outcomes } = await state();
+          return Object.keys(outcomes).sort();
+        },
+        { timeout: 5_000 },
+      )
+      .toEqual([initial.messageId, followUp.messageId, duplicate.messageId].sort());
+
+    const producer = await mf.getQueueProducer<string>("TASKS", "main");
+    const success = crypto.randomUUID();
+    const retry = crypto.randomUUID();
+    const failure = crypto.randomUUID();
+    const poison = crypto.randomUUID();
+    const mixed = [
+      { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed" } },
+      { dispatchId: retry, tenantId: "tenant-a", payload: { retryOnce: true } },
+      { dispatchId: failure, tenantId: "tenant-a", payload: { fail: true } },
+      { dispatchId: poison, tenantId: "unexpected-tenant", payload: "private-poison-payload" },
+    ];
+    await producer.sendBatch(
+      mixed.map((item) => ({
+        body: JSON.stringify({ version: 1, taskId: "run", ...item }),
+        contentType: "text",
+      })),
+    );
+    const deadLetters = await mf.getWorker("dead-letters");
+    await expect
+      .poll(
+        async () => {
+          const delivered = (await (
+            await deadLetters.fetch("https://fixture.test/")
+          ).json()) as string[];
+          return delivered
+            .map((body) => (JSON.parse(body) as { dispatchId: string }).dispatchId)
+            .sort();
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual([failure, poison].sort());
+
+    await expect
+      .poll(async () => (await state()).outcomes[retry]?.outcome, { timeout: 5_000 })
+      .toBe("processed");
+    const result = await state();
+    expect(result.batches).toContainEqual(
+      expect.arrayContaining([success, retry, failure, poison]),
+    );
+    expect(result.deliveries).toMatchObject({
+      [success]: 1,
+      [retry]: 2,
+      [failure]: 2,
+      [poison]: 2,
+    });
+    expect(result.executions).toEqual(
       expect.arrayContaining([
-        {
-          payload: { value: "success" },
-          requestId: expect.any(String),
-          tenantId: "tenant-a",
-          binding: "queue-fixture-binding",
-          attempt: 1,
-        },
-        {
-          payload: { fail: true },
-          requestId: expect.any(String),
-          tenantId: "tenant-a",
-          binding: "queue-fixture-binding",
-          attempt: 1,
-        },
+        expect.objectContaining({ dispatchId: retry, status: "completed", attempts: 2 }),
+        expect.objectContaining({ dispatchId: failure, status: "failed", attempts: 1 }),
       ]),
     );
-    expect(body.observations).toHaveLength(2);
-    expect(Object.values(body.deliveries).sort()).toEqual([1, 1, 2, 2]);
-    expect(runtimeLogs).toContain("Cloudflare task queue messages requested retry");
-    expect(runtimeLogs).not.toContain("private-poison-payload");
-    expect(runtimeLogs).not.toContain("private-task-failure");
+    expect(result.executions).toHaveLength(5);
+    expect(result.observations).toHaveLength(6);
+    expect(result.cleanupFailures).toBe(1);
+    expect(result.observations).toContainEqual({
+      payload: { retryOnce: true },
+      requestId: expect.any(String),
+      tenantId: "tenant-a",
+      binding: "queue-fixture-binding",
+      attempt: 2,
+    });
+
+    const correlated = [result.outcomes[followUp.messageId], result.outcomes[duplicate.messageId]];
+    expect(correlated.map(({ outcome }) => outcome).sort()).toEqual(["processed", "replayed"]);
+    expect(correlated[0].executionId).toBe(correlated[1].executionId);
+    expect(result.outcomes[initial.messageId].executionId).not.toBe(correlated[0].executionId);
+    expect(result.outcomes[failure].outcome).toBe("failed");
+    expect(result.outcomes).not.toHaveProperty(poison);
+    expect(runtimeLogs).toContain("Cloudflare task queue batch settled");
+    for (const sensitive of [
+      "private-poison-payload",
+      "private-task-failure",
+      "private-cleanup-cause",
+      "private-retry-cause",
+    ]) {
+      expect(runtimeLogs).not.toContain(sensitive);
+    }
   } finally {
     await mf.dispose();
   }

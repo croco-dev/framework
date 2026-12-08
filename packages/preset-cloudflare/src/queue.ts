@@ -4,6 +4,7 @@ import type { ExecutionManager } from "@croco/execution-core";
 import { ProblemFactory } from "@croco/problems-core";
 import { TaskRunner } from "@croco/tasks-core";
 import type { TaskRegistry } from "@croco/tasks-core";
+import { CLOUDFLARE_ENV_TOKEN } from "./application";
 import type { CloudflareFetchEnv } from "./fetch";
 import { nonEmpty, readEnvelope } from "./queue/envelope";
 
@@ -35,8 +36,8 @@ export type CloudflareTaskQueueHandler = (
 ) => Promise<void>;
 
 export type CloudflareTaskQueueHandlerOptions = {
+  /** Application containing cloudflareWorkersHost for this queue consumer. */
   readonly runtime: ApplicationRuntime;
-  readonly env: CloudflareFetchEnv;
   /** Exact native consumer queue name, configured by the owning deployment. */
   readonly queueName: string;
   /** Trusted tenant for this consumer. Message contents cannot select a tenant. */
@@ -52,7 +53,7 @@ export type CloudflareTaskQueueHandlerOptions = {
 export function createCloudflareQueueHandler(
   options: CloudflareTaskQueueHandlerOptions,
 ): CloudflareTaskQueueHandler {
-  const { runtime, env, applicationId, queueName, tenantId, executionManager, registry } = options;
+  const { runtime, applicationId, queueName, tenantId, executionManager, registry } = options;
   if (
     !nonEmpty(queueName) ||
     !nonEmpty(tenantId) ||
@@ -64,6 +65,7 @@ export function createCloudflareQueueHandler(
       "Configure a queue name, tenant, application ID and application-owned ExecutionManager.",
     );
   }
+  const env = runtime.get(CLOUDFLARE_ENV_TOKEN);
   const runner = new TaskRunner(executionManager, registry, undefined, {
     serviceResolver: (target) => runtime.get(target),
   });
@@ -78,7 +80,11 @@ export function createCloudflareQueueHandler(
       }
 
       let invalid = 0;
-      let failed = 0;
+      const deliveries: {
+        dispatchId: string;
+        executionId?: string;
+        outcome: "processed" | "replayed" | "failed";
+      }[] = [];
       for (const message of batch.messages) {
         const envelope = readEnvelope(message.body, tenantId);
         if (!envelope || !registry.has(envelope.taskId)) {
@@ -86,29 +92,49 @@ export function createCloudflareQueueHandler(
           message.retry();
           continue;
         }
+
+        let executionId: string | undefined;
+        let outcome: "processed" | "replayed" | "failed" = "failed";
         try {
-          await Context.run({ requestId: message.id, tenantId }, () =>
-            runner.executeTracked(envelope.taskId, envelope.payload, {
-              idempotencyKey: JSON.stringify([
-                "cloudflare-queues:v1",
-                applicationId,
-                queueName,
-                tenantId,
+          const scope = Context.createRequestScope({ requestId: message.id, tenantId });
+          try {
+            await scope.run(() =>
+              runner.executeTracked(
                 envelope.taskId,
-                envelope.idempotencyKey ?? envelope.dispatchId,
-              ]),
-              metadata: { provider: "cloudflare-queues", dispatchId: envelope.dispatchId },
-            }),
-          );
+                envelope.payload,
+                {
+                  idempotencyKey: JSON.stringify([
+                    "cloudflare-queues:v1",
+                    applicationId,
+                    queueName,
+                    tenantId,
+                    envelope.taskId,
+                    envelope.idempotencyKey === undefined ? "dispatch" : "caller",
+                    envelope.idempotencyKey ?? envelope.dispatchId,
+                  ]),
+                  metadata: { provider: "cloudflare-queues", dispatchId: envelope.dispatchId },
+                  onCompleted: (disposition) => {
+                    outcome = disposition;
+                  },
+                },
+                (id) => {
+                  executionId = id;
+                },
+              ),
+            );
+          } finally {
+            // Dispose without a primary error so Context cannot log unredacted failure details.
+            scope.dispose();
+          }
         } catch {
-          failed++;
-          message.retry();
-          continue;
+          outcome = "failed";
         }
-        message.ack();
+        deliveries.push({ dispatchId: envelope.dispatchId, executionId, outcome });
+        if (outcome === "failed") message.retry();
+        else message.ack();
       }
-      if (invalid || failed) {
-        console.warn("Cloudflare task queue messages requested retry", { invalid, failed });
+      if (deliveries.length || invalid) {
+        console.info("Cloudflare task queue batch settled", { deliveries, invalid });
       }
     },
   );

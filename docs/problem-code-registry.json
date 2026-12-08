@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1216,
+  "problemCount": 1218,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -386,7 +386,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 11,
+          "line": 12,
           "column": 9,
           "kind": "problem-factory"
         }
@@ -566,7 +566,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 16,
+          "line": 17,
           "column": 9,
           "kind": "problem-factory"
         }
@@ -753,6 +753,36 @@
       ]
     },
     {
+      "code": "CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID",
+      "category": "BadRequest",
+      "status": 400,
+      "title": "Bad Request",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-config-invalid",
+      "recovery": {
+        "cause": "The caller sent malformed input or unsupported request options.",
+        "userAction": "Correct the request input and retry after validation passes.",
+        "operatorAction": "Inspect validation details and request logs; do not retry unchanged input.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.info",
+          "severity": "info",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
+          "line": 135,
+          "column": 11,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
       "code": "CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID",
       "category": "InternalServerError",
       "status": 500,
@@ -776,7 +806,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue.ts",
-          "line": 62,
+          "line": 63,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -806,7 +836,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts",
-          "line": 46,
+          "line": 54,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -836,7 +866,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue.ts",
-          "line": 74,
+          "line": 76,
           "column": 15,
           "kind": "problem-factory"
         }
@@ -1529,6 +1559,36 @@
           "line": 8,
           "column": 1,
           "kind": "problem-class"
+        }
+      ]
+    },
+    {
+      "code": "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#croco-saas-profile-bootstrap-failed",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts",
+          "line": 48,
+          "column": 11,
+          "kind": "problem-factory"
         }
       ]
     },

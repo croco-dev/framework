@@ -191,7 +191,8 @@ native Queue producer binding and a trusted tenant. Queue publishers are trusted
 consumer. Authenticate and authorize a request before it can dispatch a task.
 
 The dispatcher sends a versioned JSON envelope as a native text message. It rejects
-non-empty task headers, delays outside 0–86,400 seconds and envelopes over 128 KiB.
+non-empty task headers, delays outside 0–86,400 seconds and envelopes over 127,900
+UTF-8 bytes, reserving space for [Cloudflare's message metadata](https://developers.cloudflare.com/queues/platform/limits/).
 `execute()` returns the dispatch ID after the Queue confirms acceptance. The ID identifies
 the dispatch and provides no execution outcome. Unconfirmed acceptance disables automatic
 retry. Reconcile delivery before publishing again. If the original dispatch carried an
@@ -201,14 +202,17 @@ independent effect deduplication mechanism before republishing.
 
 Bind `createCloudflareQueueHandler` to the Worker's native `queue(batch, env, ctx)`
 export with the owning runtime, exact queue name, stable application ID, tenant, explicit
-TaskRegistry and a Worker-compatible durable ExecutionManager. Use a store that admits
+TaskRegistry and a Worker-compatible durable ExecutionManager. The handler checks the native
+callback environment against the one owned by the runtime's cloudflareWorkersHost plugin. Use a store that admits
 idempotency keys atomically and fences attempts across isolates. The TaskRunner scopes
 execution identity by application, queue, tenant, task and idempotency key. With no caller
-key, a dispatch ID deduplicates redelivery of an accepted message.
+key, a dispatch ID deduplicates redelivery of an accepted message in its own namespace.
 
 Each message gets its own task context. The consumer acknowledges a stored success,
-including a replay. Malformed, unknown, foreign-tenant and failed messages request native
-retry independently, allowing successful siblings to stay acknowledged. Configure a
+including a replay. Batch diagnostics correlate each valid dispatch ID with the stored
+execution ID when available, and label the delivery processed, replayed or failed. Poison
+messages are counted without exposing their contents. Malformed, unknown, foreign-tenant
+and failed messages request native retry independently, allowing successful siblings to stay acknowledged. Configure a
 dead-letter queue and a bounded retry count in Wrangler. The DLQ retains original
 messages, so restrict access and set retention for their payloads. A redrive of a terminal
 or indeterminate execution does not restart it. Inspect the stored outcome and use the

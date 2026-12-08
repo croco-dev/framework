@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Readable } from "node:stream";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import type { Request as MiniflareRequest } from "miniflare";
@@ -366,6 +367,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       import { Component, Context, Inject } from '@croco/framework-context';
       import { CLOUDFLARE_ENV_TOKEN } from '@croco/preset-cloudflare/application';
       import { Task } from '@croco/tasks-core';
+      import { Cron } from '@croco/triggers-core';
       @Component({ scope: 'request' })
       export class QueuedReport {
         constructor(@Inject(CLOUDFLARE_ENV_TOKEN) private readonly env: Record<string, unknown>) {}
@@ -374,6 +376,11 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
           await fetch('https://queue-observer.test/report', {
             method:'POST', body: JSON.stringify({ payload, binding: this.env.CROCO_TASK_QUEUE_NAME, tenant: Context.getTenantId() }),
           });
+        }
+        @Cron('*/5 * * * *', { name: 'cron-only' })
+        @Task({ name: 'cron-only', timeout: 1000 })
+        async runScheduled() {
+          await fetch('https://queue-observer.test/unexpected-cron', { method: 'POST', body: '{"cronOnly":true}' });
         }
       }
     `,
@@ -388,16 +395,38 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       import { ExecutionManagerImpl } from '@croco/execution-core';
       import { MemoryExecutionStore } from ${JSON.stringify(store)};
       export const workerApplicationId = 'fixture-app';
-      export const createWorkerExecutionManager = () => new ExecutionManagerImpl(new MemoryExecutionStore());
+      let attempted = false;
+      export const createWorkerExecutionManager = () => {
+        if (!attempted) {
+          attempted = true;
+          throw new Error('private-store-bootstrap-cause');
+        }
+        return new ExecutionManagerImpl(new MemoryExecutionStore());
+      };
     `,
     );
-    const generated = spawnSync(
-      process.execPath,
-      ["--import", require.resolve("tsx"), "scripts/worker-crons.ts"],
-      { cwd: api, encoding: "utf8", timeout: 30_000 },
+    const configPath = join(api, "wrangler.toml");
+    const initialConfig = readFileSync(configPath, "utf8");
+    const run = (...args: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--import", require.resolve("tsx"), "scripts/worker-crons.ts", ...args],
+        { cwd: api, encoding: "utf8", timeout: 30_000 },
+      );
+    writeFileSync(
+      configPath,
+      initialConfig.replace(
+        'dead_letter_queue = "app-tasks-dlq"',
+        'dead_letter_queue = "app-tasks"',
+      ),
     );
+    const drift = run("--write");
+    expect(drift.status, drift.stderr).toBe(1);
+    expect(drift.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+    writeFileSync(configPath, initialConfig);
+    const generated = run("--write");
     expect(generated.status, generated.stderr).toBe(0);
-    const config = parse(readFileSync(join(api, "wrangler.toml"), "utf8")) as {
+    const config = parse(readFileSync(configPath, "utf8")) as {
       main: string;
       compatibility_date: string;
       compatibility_flags: string[];
@@ -446,7 +475,16 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     const output = bundle.outputFiles.at(0);
     if (!output) throw new Error("Missing generated Worker bundle");
     const observations: unknown[] = [];
+    let runtimeLogs = "";
     mf = new Miniflare({
+      handleRuntimeStdio(stdout: Readable, stderr: Readable) {
+        stdout.on("data", (data: Buffer) => {
+          runtimeLogs += data.toString();
+        });
+        stderr.on("data", (data: Buffer) => {
+          runtimeLogs += data.toString();
+        });
+      },
       modules: true,
       script: output.text,
       compatibilityDate: config.compatibility_date,
@@ -467,22 +505,28 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       },
     });
     const transport = await mf.getQueueProducer<string>(producer.binding);
-    await transport.send(
-      JSON.stringify({
+    const packet = (taskId: string, payload: unknown) => ({
+      body: JSON.stringify({
         version: 1,
         tenantId: "tenant-a",
-        taskId: "queued-report",
-        dispatchId: "fixture-dispatch",
-        payload: { day: "2030-01-01" },
+        taskId,
+        dispatchId: crypto.randomUUID(),
+        payload,
       }),
-      { contentType: "text" },
-    );
+      contentType: "text" as const,
+    });
+    await transport.sendBatch([
+      packet("queued-report", { day: "2030-01-01" }),
+      packet("cron-only", { day: "should-never-execute" }),
+    ]);
     await expect
-      .poll(() => observations, { timeout: 15_000 })
+      .poll(() => observations, { timeout: 20_000 })
       .toEqual([{ payload: { day: "2030-01-01" }, binding: producer.queue, tenant: "tenant-a" }]);
+    await expect.poll(() => runtimeLogs, { timeout: 5_000 }).toMatch(/invalid:\s*1/);
+    expect(runtimeLogs).not.toContain("private-store-bootstrap-cause");
     expect((await mf.dispatchFetch("https://fixture.test/ops/health")).status).toBe(200);
   } finally {
     await mf?.dispose();
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 90_000);

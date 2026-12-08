@@ -299,10 +299,6 @@ export class TaskRunner {
       recordDiagnosticError(error);
     }
 
-    if (execution.status === "completed") {
-      return { executionId: execution.id, result: execution.result };
-    }
-
     if (
       execution.status === "failed" ||
       execution.status === "cancelled" ||
@@ -316,7 +312,15 @@ export class TaskRunner {
       );
     }
 
-    const result = await this.runExecution(task.target, task.methodName, execution, taskOptions);
+    const replayed = execution.status === "completed";
+    const result = replayed
+      ? execution.result
+      : await this.runExecution(task.target, task.methodName, execution, taskOptions);
+    try {
+      options.onCompleted?.(replayed ? "replayed" : "processed");
+    } catch (error) {
+      recordDiagnosticError(error);
+    }
     return { executionId: execution.id, result };
   }
 

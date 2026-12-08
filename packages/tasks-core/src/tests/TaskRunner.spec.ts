@@ -347,6 +347,25 @@ describe("TaskRunner", () => {
     });
   });
 
+  it("reports fresh and replayed completion without changing the tracked result", async () => {
+    const runner = new TaskRunner(mockExecutionManager, registry);
+    const onCompleted = vi.fn();
+    const opts = { onCompleted };
+    const payload = { data: "test" };
+    const result = { executionId: "exec-123", result: "processed: test" };
+    await expect(runner.executeTracked("test-task", payload, opts)).resolves.toEqual(result);
+
+    mockExecutionManager.create = vi.fn().mockResolvedValue(
+      execution({
+        status: "completed",
+        result: "processed: test",
+      }),
+    );
+    await expect(runner.executeTracked("test-task", payload, opts)).resolves.toEqual(result);
+    expect(onCompleted.mock.calls).toEqual([["processed"], ["replayed"]]);
+    expect(mockExecutionManager.start).toHaveBeenCalledOnce();
+  });
+
   it("should report the tracked execution id before a handler throws its original error", async () => {
     const failure = new Error("Tracked task failed");
     const onExecutionCreated = vi.fn();

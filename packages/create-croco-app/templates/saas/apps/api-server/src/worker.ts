@@ -15,7 +15,10 @@ const applications = new WeakMap<
 function getApplication(env: CloudflareFetchEnv) {
   let ready = applications.get(env);
   if (ready === undefined) {
-    ready = createWorkerApplication(env);
+    ready = createWorkerApplication(env).catch((failure: unknown) => {
+      applications.delete(env);
+      throw failure;
+    });
     applications.set(env, ready);
   }
   return ready;
@@ -41,7 +44,12 @@ const scheduled = async (
 };
 
 const queue: CloudflareTaskQueueHandler = async (batch, env, context) => {
-  const app = await getApplication(env);
+  const app = await getApplication(env).catch(() => {
+    throw ProblemFactory.internalServerError(
+      "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED",
+      "Unable to initialize the Worker application for task delivery.",
+    );
+  });
   if (!app.queue) {
     throw ProblemFactory.internalServerError(
       "CLOUDFLARE_TASK_QUEUE_DISABLED",

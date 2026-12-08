@@ -8,9 +8,9 @@
       "files": {
         "docs/package-catalog.json": "5064fe1538a5f10a81e3acf70b35939be7f8a09833191f5fbcb482f969dd9a77",
         "packages/preset-cloudflare/package.json": "5bf9adb96ea7acbd96ad89155e7cd7f40a6811643131fb70512c4869375daaf9",
-        "packages/preset-cloudflare/src/queue.ts": "7aff6585eefd9d9a8c321ee9b58ed6dda87877fd5ed5e52333971a423c2b2db9",
+        "packages/preset-cloudflare/src/queue.ts": "9af12ba38dda315f6613cc15c55f1d2695904b51dac300af46356b755cf1b989",
         "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "0b272c4ebeb2055006a459b3c318de44523d799a2efe633e8423e179f18acebd",
-        "packages/preset-cloudflare/src/queue/envelope.ts": "a7e8531ef9eb51bcb4080cc7cd266dbbee61723a3a7574d5fa1daacaca5e3b65",
+        "packages/preset-cloudflare/src/queue/envelope.ts": "828afe3b049f0df4d6ccbd38013b773cde1fb25ec2ad44a3107989e05c843e78",
         "packages/preset-cloudflare/tsup.config.ts": "b22a3041808ca1c28627dc534c24ba61a443ac16e10e47b1cec740cf2977b507"
       },
       "catalogRuntimes": ["cloudflare-workers"],
@@ -60,7 +60,7 @@
             "runtime": "cloudflare-workers",
             "path": "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
             "testName": "acks completed native Queue deliveries and redrives only failed messages in workerd",
-            "sha256": "54cadbceaebe76be62824d99a12e087375a26e81cc32139d4e575cae649ee822"
+            "sha256": "7f877e2559c924a2593d585da2b4834930cc7e10cd3446246b319b87365c7743"
           }
         }
       }
@@ -70,9 +70,10 @@
       "classification": "deployment-profile",
       "reason": "The generated Cloudflare profile declares an opt-in Wrangler queue environment and wires a native task consumer.",
       "files": {
-        "packages/create-croco-app/src/saas-provider-profiles.ts": "6484e9897695e3c6882376e90d2deb9fa7fdaac0320b544147af7a8e8561f48b",
-        "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "7f7ff9b92a30d19708911ff8680d3d256a34173857b25e9617b2339cbaea30fe",
-        "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "3e58ca5fcfc0c97468ce0295639092e69dafa64f23cb0bee19e5c77a51f44543",
+        "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
+        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "867c9d74a3fbc20f73252680d41ebfc3605821d877e8e1f446b5678dd47283bc",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "72b61a64820c0a04e2bc6581de4e0de375ad1bc6e29a073290d7502ae694add0",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "c00d23ee6c1bc4310714b518c5364d6a7ea7f92e94cbbc934b15b1c28feccd60",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerScheduling.ts.hbs": "ae67b191803335bbdc38c2188533ecfe077a3c063188a041fcb65e082951274b",
         "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs": "53f53f32fd54c9715c7ed5f1131b46151cdc20e07e9d3842e8866854fb5a5dde"
       },
@@ -124,7 +125,7 @@
       "classification": "pure-contract",
       "reason": "Generated Problem metadata covers the queue admission, publication and consumer failure codes.",
       "files": {
-        "packages/problems-core/src/generated/problem-code-registry.ts": "f361fbe955f9c52265eb264e76db2c02153e53d99615dd374560bf7153d7b04c"
+        "packages/problems-core/src/generated/problem-code-registry.ts": "2d7e81057b96fdd843794f63864cd15f1fb3c6de3108966f969bd184585d0b03"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -156,6 +157,54 @@
           "references": [
             "packages/problems-core/src/generated/problem-code-registry.ts",
             "docs/problem-code-registry.json"
+          ]
+        }
+      }
+    },
+    {
+      "package": "tasks-core",
+      "classification": "pure-contract",
+      "reason": "The optional completion observer distinguishes a processed execution from a stored replay without altering its execution or persisted contract.",
+      "files": {
+        "packages/tasks-core/src/libs/TaskRunner.ts": "a145b473c68ae8f6ace63c4dc581b398bffebb0e7218590633651c44348fc586",
+        "packages/tasks-core/src/libs/types.ts": "a1b19a865e99f5d29aae5d2c396f68423cb5a67182878e826da2608925b0f67d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
           ]
         }
       }

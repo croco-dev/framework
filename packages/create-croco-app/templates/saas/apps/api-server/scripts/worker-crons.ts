@@ -5,6 +5,7 @@ import { parse } from "smol-toml";
 import { ProblemFactory } from "@croco/problems-core";
 import { unstable_dev } from "wrangler";
 import { workerDiOptions } from "../worker.di.config";
+import { generatedSaasProviderProfileManifest } from "../src/generatedSaasProviderProfile";
 
 /** Keep the owned-config diagnostic at one canonical factory. */
 function invalidConfig(detail: string): never {
@@ -93,11 +94,57 @@ function validateEnvironments(config: ReturnType<typeof parse>, manifest: Cloudf
   }
 }
 
+function validateTaskQueue(config: ReturnType<typeof parse>): void {
+  const profile = generatedSaasProviderProfileManifest.cloudflareTaskQueue;
+  const environments = config.env as
+    | Record<
+        string,
+        {
+          vars?: Record<string, unknown>;
+          queues?: {
+            producers?: { binding?: unknown; queue?: unknown }[];
+            consumers?: { queue?: unknown; dead_letter_queue?: unknown; max_retries?: unknown }[];
+          };
+        }
+      >
+    | undefined;
+  const environment = environments?.[profile.environment];
+  if (!environment) return;
+
+  const { vars, queues } = environment;
+  const name = vars?.[profile.queueNameVariable];
+  const producer = queues?.producers?.[0];
+  const consumer = queues?.consumers?.[0];
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    typeof vars?.[profile.tenantVariable] !== "string" ||
+    queues?.producers?.length !== 1 ||
+    producer?.binding !== profile.binding ||
+    producer.queue !== name ||
+    queues.consumers?.length !== 1 ||
+    consumer?.queue !== name ||
+    typeof consumer.dead_letter_queue !== "string" ||
+    !consumer.dead_letter_queue.trim() ||
+    consumer.dead_letter_queue === name ||
+    typeof consumer.max_retries !== "number" ||
+    !Number.isInteger(consumer.max_retries) ||
+    consumer.max_retries < 0 ||
+    consumer.max_retries > 100
+  ) {
+    throw ProblemFactory.badRequest(
+      "CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID",
+      "Match the Worker task queue profile's binding and queue name, and configure a distinct dead-letter queue and bounded retries.",
+    );
+  }
+}
+
 /** Write reviewed declarations or check both their manifest and effective Wrangler schedules. */
 async function main() {
   const configFile = "wrangler.toml";
   const config = readFileSync(configFile, "utf8");
   const parsed = parse(config);
+  validateTaskQueue(parsed);
   writeDiGraph(compileDiGraph({ baseDir: process.cwd(), ...workerDiOptions }));
   const manifest = await collectManifest(parsed);
   validateEnvironments(parsed, manifest);

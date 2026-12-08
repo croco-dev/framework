@@ -1998,6 +1998,23 @@ describe("E2E: generate()", () => {
             "zeroCredentialState": "unavailable",
           },
         ],
+        "cloudflareTaskQueue": {
+          "binding": "CROCO_TASK_QUEUE",
+          "environment": "task_queue",
+          "plugin": {
+            "capabilities": [
+              "tasks.dispatcher",
+            ],
+            "maturity": "alpha",
+            "moduleNames": [
+              "@croco/preset-cloudflare/queue-dispatcher",
+            ],
+            "name": "cloudflare-queue-tasks",
+            "packageName": "@croco/preset-cloudflare",
+          },
+          "queueNameVariable": "CROCO_TASK_QUEUE_NAME",
+          "tenantVariable": "CROCO_TASK_QUEUE_TENANT",
+        },
         "compatibility": {
           "generatedArtifacts": {
             "envExample": ".env.example",

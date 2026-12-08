@@ -7,7 +7,9 @@ export type QueueTaskEnvelope = {
   readonly payload: unknown;
 };
 
-export const MAX_QUEUE_BODY_BYTES = 128 * 1024;
+// Cloudflare's 128,000-byte limit includes approximately 100 bytes of native metadata.
+const MAX_QUEUE_BODY_BYTES = 127_900;
+const dispatchIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const encoder = new TextEncoder();
 
 export function nonEmpty(value: unknown): value is string {
@@ -30,7 +32,8 @@ export function readEnvelope(body: unknown, tenantId: string): QueueTaskEnvelope
     value.version !== 1 ||
     value.tenantId !== tenantId ||
     !nonEmpty(value.taskId) ||
-    !nonEmpty(value.dispatchId) ||
+    typeof value.dispatchId !== "string" ||
+    !dispatchIdPattern.test(value.dispatchId) ||
     !Object.hasOwn(value, "payload") ||
     (value.idempotencyKey !== undefined && !nonEmpty(value.idempotencyKey)) ||
     Object.keys(value).some(

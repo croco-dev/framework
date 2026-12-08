@@ -45,13 +45,15 @@ not certify a live Cloudflare deployment or a persistence provider.
 ## Run tasks through Cloudflare Queues
 
 The generated `task_queue` Wrangler environment declares the `CROCO_TASK_QUEUE`
-producer, consumer, bounded retries and a dead-letter queue. Set
+producer, consumer, bounded retries and a dead-letter queue. The generated provider profile
+declares the binding contract that Worker code generation checks against Wrangler. Set
 `CROCO_TASK_QUEUE_TENANT` to the deployment's trusted tenant. Keep
 `CROCO_TASK_QUEUE_NAME` and both queue declarations in sync when renaming the queue.
 
 1. Select a durable Worker-compatible `ExecutionManager` in `workerScheduling.ts`.
 2. Add `@Component()` services with `@Task({ name: "your-task" })` methods in `src/worker`.
-   The generated Worker graph supplies the application's queue task registry.
+   The generated Worker graph supplies the application's queue task registry. Use a separate
+   method for queue work when a Cron method already carries a task policy decorator.
 3. From `apps/api-server`, run `pnpm di:generate` and then
    `pnpm exec wrangler dev --env task_queue`. Trusted application code can resolve
    `TASK_DISPATCHER_TOKEN` from the runtime and call `execute` with the task name,

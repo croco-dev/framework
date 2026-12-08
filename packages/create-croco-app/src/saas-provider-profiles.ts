@@ -112,6 +112,20 @@ export type SaasProviderProfileDefinition = {
   deployNotes: readonly string[];
 };
 
+const CLOUDFLARE_TASK_QUEUE_PROFILE = {
+  environment: "task_queue",
+  binding: "CROCO_TASK_QUEUE",
+  queueNameVariable: "CROCO_TASK_QUEUE_NAME",
+  tenantVariable: "CROCO_TASK_QUEUE_TENANT",
+  plugin: {
+    name: "cloudflare-queue-tasks",
+    packageName: "@croco/preset-cloudflare",
+    maturity: "alpha",
+    capabilities: ["tasks.dispatcher"],
+    moduleNames: ["@croco/preset-cloudflare/queue-dispatcher"],
+  },
+} as const;
+
 export type SaasProviderProfileManifest = {
   schemaVersion: SaasProviderProfileManifestSchemaVersion;
   schema: {
@@ -131,6 +145,7 @@ export type SaasProviderProfileManifest = {
     optional: readonly SaasProviderEnvVar[];
   };
   capabilities: readonly SaasProviderCapability[];
+  cloudflareTaskQueue?: typeof CLOUDFLARE_TASK_QUEUE_PROFILE;
   composition: {
     executable: boolean;
     scope: "saas" | "bootstrap-only" | "unavailable";
@@ -481,7 +496,11 @@ export const SAAS_PROVIDER_PROFILES = {
           "Opt-in native Cloudflare Queues",
           "unavailable",
           "@croco/preset-cloudflare",
-          ["CROCO_TASK_QUEUE", "CROCO_TASK_QUEUE_NAME", "CROCO_TASK_QUEUE_TENANT"],
+          [
+            CLOUDFLARE_TASK_QUEUE_PROFILE.binding,
+            CLOUDFLARE_TASK_QUEUE_PROFILE.queueNameVariable,
+            CLOUDFLARE_TASK_QUEUE_PROFILE.tenantVariable,
+          ],
         ),
         notes:
           "The generated task_queue environment declares a producer, consumer and dead-letter queue.",
@@ -663,6 +682,9 @@ export function createSaasProviderProfileManifest(
     capabilities: REQUIRED_SAAS_PROVIDER_CAPABILITIES.map(
       (capabilityName) => profile.capabilities[capabilityName],
     ),
+    ...(profile.name === "saas-cloudflare"
+      ? { cloudflareTaskQueue: CLOUDFLARE_TASK_QUEUE_PROFILE }
+      : {}),
     composition: {
       executable: profile.plugins.length > 0,
       scope:

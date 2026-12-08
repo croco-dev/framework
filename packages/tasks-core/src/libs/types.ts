@@ -82,6 +82,8 @@ export type TaskExecutionOptions = {
    * Optional execution metadata for inspection and operations views.
    */
   metadata?: Record<string, unknown>;
+  /** Observe whether this call completed the task or returned its stored completion. */
+  onCompleted?: (outcome: "processed" | "replayed") => void;
 };
 
 /**

@@ -47,6 +47,29 @@ describe("CloudflareQueueTaskDispatcher", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it("reserves the documented Cloudflare message budget before sending", async () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    const dispatcher = new CloudflareQueueTaskDispatcher({
+      env: { TASKS: { send } },
+      binding: "TASKS",
+      tenantId: "tenant",
+    });
+    const emptyEnvelope = JSON.stringify({
+      version: 1,
+      tenantId: "tenant",
+      taskId: "reports",
+      dispatchId: "11111111-1111-4111-8111-111111111111",
+      payload: "",
+    });
+    const payload = "a".repeat(128_000 - 100 - Buffer.byteLength(emptyEnvelope));
+    await expect(dispatcher.execute("reports", payload)).resolves.toHaveProperty("messageId");
+    expect(Buffer.byteLength(send.mock.lastCall?.[0] as string)).toBe(127_900);
+    await expect(dispatcher.execute("reports", payload + "a")).rejects.toMatchObject({
+      code: "CLOUDFLARE_TASK_DISPATCH_INVALID",
+    });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { payload: undefined, options: {} },
     { payload: "한".repeat(45_000), options: {} },
