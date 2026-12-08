@@ -91,7 +91,7 @@ export class CloudflareQueueTaskDispatcher implements TaskDispatcher {
       throw ProblemFactory.internalServerError(
         "CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED",
         "Queue acceptance could not be confirmed. Inspect delivery before retrying.",
-        { extensions: { outcome: "unknown", retryable: false } },
+        { extensions: { dispatchId, outcome: "unknown", retryable: false } },
       );
     }
     return { messageId: dispatchId };

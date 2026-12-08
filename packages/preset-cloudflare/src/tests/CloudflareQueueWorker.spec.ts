@@ -11,7 +11,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       resolveDir: import.meta.dirname,
       sourcefile: "queue-worker-fixture.ts",
       contents: `
-      import { Context, defineGeneratedDiGraph } from '@croco/framework-context';
+      import { Container, Context, defineGeneratedDiGraph } from '@croco/framework-context';
       import { createApplicationRuntime, defineCrocoApplication } from '@croco/framework-module';
       import { ExecutionManagerImpl } from '@croco/execution-core';
       import { ProblemFactory } from '@croco/problems-core';
@@ -37,7 +37,8 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         constructor(env) { this.env = env; }
         async run(payload, task) {
           observations.push({ payload, requestId: Context.getRequestId(), tenantId: Context.getTenantId(),
-            binding: this.env.MARKER, attempt: task.attempt });
+            binding: Container.get(CLOUDFLARE_ENV_TOKEN).MARKER, attempt: task.attempt });
+          this.failCleanup = payload.failCleanup;
           if (payload.fail) {
             this.failCleanup = true;
             throw ProblemFactory.badRequest('FIXTURE_TASK_FAILED', 'private-task-failure');
@@ -197,7 +198,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     const failure = crypto.randomUUID();
     const poison = crypto.randomUUID();
     const mixed = [
-      { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed" } },
+      { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed", failCleanup: true } },
       { dispatchId: retry, tenantId: "tenant-a", payload: { retryOnce: true } },
       { dispatchId: failure, tenantId: "tenant-a", payload: { fail: true } },
       { dispatchId: poison, tenantId: "unexpected-tenant", payload: "private-poison-payload" },
@@ -244,7 +245,8 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     );
     expect(result.executions).toHaveLength(5);
     expect(result.observations).toHaveLength(6);
-    expect(result.cleanupFailures).toBe(1);
+    expect(result.cleanupFailures).toBe(2);
+    expect(result.outcomes[success]).toMatchObject({ outcome: "processed", cleanupFailed: true });
     expect(result.observations).toContainEqual({
       payload: { retryOnce: true },
       requestId: expect.any(String),

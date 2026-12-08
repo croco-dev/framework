@@ -103,7 +103,12 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
           vars?: Record<string, unknown>;
           queues?: {
             producers?: { binding?: unknown; queue?: unknown }[];
-            consumers?: { queue?: unknown; dead_letter_queue?: unknown; max_retries?: unknown }[];
+            consumers?: {
+              type?: unknown;
+              queue?: unknown;
+              dead_letter_queue?: unknown;
+              max_retries?: unknown;
+            }[];
           };
         }
       >
@@ -124,6 +129,7 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
     producer.queue !== name ||
     queues.consumers?.length !== 1 ||
     consumer?.queue !== name ||
+    (consumer.type !== undefined && consumer.type !== "worker") ||
     typeof consumer.dead_letter_queue !== "string" ||
     !consumer.dead_letter_queue.trim() ||
     consumer.dead_letter_queue === name ||

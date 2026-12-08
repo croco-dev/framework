@@ -377,7 +377,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
             method:'POST', body: JSON.stringify({ payload, binding: this.env.CROCO_TASK_QUEUE_NAME, tenant: Context.getTenantId() }),
           });
         }
-        @Cron('*/5 * * * *', { name: 'cron-only' })
+        @Cron('*/5 * * * *', { name: 'cron-only', enabled: false })
         @Task({ name: 'cron-only', timeout: 1000 })
         async runScheduled() {
           await fetch('https://queue-observer.test/unexpected-cron', { method: 'POST', body: '{"cronOnly":true}' });
@@ -423,8 +423,19 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     const drift = run("--write");
     expect(drift.status, drift.stderr).toBe(1);
     expect(drift.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+    writeFileSync(
+      configPath,
+      initialConfig.replace(
+        "[[env.task_queue.queues.consumers]]",
+        '[[env.task_queue.queues.consumers]]\ntype = "http_pull"',
+      ),
+    );
+    const pullConsumer = run("--write");
+    expect(pullConsumer.status, pullConsumer.stderr).toBe(1);
+    expect(pullConsumer.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
     writeFileSync(configPath, initialConfig);
-    const generated = run("--write");
+    const generated = run();
+
     expect(generated.status, generated.stderr).toBe(0);
     const config = parse(readFileSync(configPath, "utf8")) as {
       main: string;

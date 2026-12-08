@@ -11,9 +11,9 @@ import type { CloudflareFetchEnv, CloudflareHostAppFetch } from "@croco/preset-c
 import { ProblemFactory } from "@croco/problems-core";
 import { TASK_METADATA_KEY, TaskRegistry } from "@croco/tasks-core";
 import type { TaskMetadata } from "@croco/tasks-core";
+import { triggerRegistry } from "@croco/triggers-core";
 import { cloudflareQueueTasks, createCloudflareQueueHandler } from "@croco/preset-cloudflare/queue";
 import { createCloudflareScheduledHandler } from '@croco/preset-cloudflare/scheduled';
-import type { CloudflareCronManifest } from '@croco/preset-cloudflare/scheduled';
 import { CLOUDFLARE_TELEMETRY_TOKEN, cloudflareWorkersTelemetry } from '@croco/preset-cloudflare/telemetry';
 import { generatedDiGraph as workerGraph } from '../.croco/worker-di.generated';
 import { workerCronManifest } from '../.croco/worker-crons.generated';
@@ -135,16 +135,19 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
 }
 
 function createWorkerQueueRegistry() {
-  const cronBindings: CloudflareCronManifest["bindings"] = workerCronManifest.bindings;
-  return TaskRegistry.fromMetadata(workerGraph.providers.flatMap(({ token, tokenId }) =>
-    typeof token === "function"
-      ? MetadataStorage.getAllForTarget<TaskMetadata>(TASK_METADATA_KEY, token)
-        .filter(({ propertyKey }) => !cronBindings.some(
-          ({ providerTokenId, methodName }) => providerTokenId === tokenId && methodName === propertyKey,
-        ))
-        .map(({ value }) => value)
-      : [],
-  ));
+  return TaskRegistry.fromMetadata(workerGraph.providers.flatMap(({ token }) => {
+    if (typeof token !== "function") return [];
+    const cronMethods = new Set(
+      [token, token.prototype as object].flatMap((target) =>
+        [...triggerRegistry.getTriggers(target).values()]
+          .filter(({ type }) => type === "cron")
+          .map(({ methodName }) => methodName),
+      ),
+    );
+    return MetadataStorage.getAllForTarget<TaskMetadata>(TASK_METADATA_KEY, token)
+      .map(({ value }) => value)
+      .filter(({ methodName }) => !cronMethods.has(methodName));
+  }));
 }
 
 function readQueueSettings(env: CloudflareFetchEnv) {

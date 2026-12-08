@@ -1700,7 +1700,7 @@ Sources:
 
 Sources:
 
-- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:135:11` (problem-factory)
+- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:141:11` (problem-factory)
 
 <a id="cloudflare-task-queue-consumer-invalid"></a>
 

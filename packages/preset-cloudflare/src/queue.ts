@@ -84,6 +84,7 @@ export function createCloudflareQueueHandler(
         dispatchId: string;
         executionId?: string;
         outcome: "processed" | "replayed" | "failed";
+        cleanupFailed?: true;
       }[] = [];
       for (const message of batch.messages) {
         const envelope = readEnvelope(message.body, tenantId);
@@ -95,6 +96,7 @@ export function createCloudflareQueueHandler(
 
         let executionId: string | undefined;
         let outcome: "processed" | "replayed" | "failed" = "failed";
+        let cleanupFailed = false;
         try {
           const scope = Context.createRequestScope({ requestId: message.id, tenantId });
           try {
@@ -124,12 +126,21 @@ export function createCloudflareQueueHandler(
             );
           } finally {
             // Dispose without a primary error so Context cannot log unredacted failure details.
-            scope.dispose();
+            try {
+              scope.dispose();
+            } catch {
+              cleanupFailed = true;
+            }
           }
         } catch {
           outcome = "failed";
         }
-        deliveries.push({ dispatchId: envelope.dispatchId, executionId, outcome });
+        deliveries.push({
+          dispatchId: envelope.dispatchId,
+          executionId,
+          outcome,
+          ...(cleanupFailed ? { cleanupFailed: true } : {}),
+        });
         if (outcome === "failed") message.retry();
         else message.ack();
       }

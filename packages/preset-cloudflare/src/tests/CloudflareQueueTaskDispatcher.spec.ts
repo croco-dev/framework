@@ -23,13 +23,15 @@ describe("CloudflareQueueTaskDispatcher", () => {
       binding: "TASKS",
       tenantId: "trusted-tenant",
     });
-    await expect(
-      dispatcher.execute("reports", null, { idempotencyKey: "logical-run" }),
-    ).rejects.toMatchObject({
+    const unconfirmed = dispatcher.execute("reports", null, { idempotencyKey: "logical-run" });
+    await expect(unconfirmed).rejects.toMatchObject({
       code: "CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED",
       detail: "Queue acceptance could not be confirmed. Inspect delivery before retrying.",
-      extensions: { outcome: "unknown", retryable: false },
+      extensions: { dispatchId: expect.any(String), outcome: "unknown", retryable: false },
     });
+    const [unconfirmedBody] = send.mock.lastCall ?? [];
+    const { dispatchId } = JSON.parse(unconfirmedBody as string) as { dispatchId: string };
+    await expect(unconfirmed).rejects.toMatchObject({ extensions: { dispatchId } });
     const { messageId } = await dispatcher.execute("reports", null, {
       idempotencyKey: "logical-run",
       delay: 4,

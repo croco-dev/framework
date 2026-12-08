@@ -194,8 +194,9 @@ The dispatcher sends a versioned JSON envelope as a native text message. It reje
 non-empty task headers, delays outside 0–86,400 seconds and envelopes over 127,900
 UTF-8 bytes, reserving space for [Cloudflare's message metadata](https://developers.cloudflare.com/queues/platform/limits/).
 `execute()` returns the dispatch ID after the Queue confirms acceptance. The ID identifies
-the dispatch and provides no execution outcome. Unconfirmed acceptance disables automatic
-retry. Reconcile delivery before publishing again. If the original dispatch carried an
+the dispatch and provides no execution outcome. An unconfirmed-acceptance Problem
+includes the dispatch ID for diagnostic correlation and disables automatic retry.
+Reconcile delivery before publishing again. If the original dispatch carried an
 application-supplied idempotency key, reuse the same key and payload within the same
 application, queue, tenant and task. Without that key, establish non-acceptance or use an
 independent effect deduplication mechanism before republishing.
@@ -210,7 +211,8 @@ key, a dispatch ID deduplicates redelivery of an accepted message in its own nam
 
 Each message gets its own task context. The consumer acknowledges a stored success,
 including a replay. Batch diagnostics correlate each valid dispatch ID with the stored
-execution ID when available, and label the delivery processed, replayed or failed. Poison
+execution ID when available, and label the delivery processed, replayed or failed.
+Scope cleanup failures have a separate flag. Stored successes remain eligible for acknowledgement. Poison
 messages are counted without exposing their contents. Malformed, unknown, foreign-tenant
 and failed messages request native retry independently, allowing successful siblings to stay acknowledged. Configure a
 dead-letter queue and a bounded retry count in Wrangler. The DLQ retains original
