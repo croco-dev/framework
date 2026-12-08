@@ -72,3 +72,6 @@ export {
 } from "./libs/problems/EventsInmemoryProblems";
 export type { EventBusNumericOption } from "./libs/problems/EventsInmemoryProblems";
 export type { DeadLetterPolicyOption } from "./libs/problems/EventsInmemoryProblems";
+
+export { InMemoryLiveSubscriptions } from "./libs/InMemoryLiveSubscriptions";
+export type { InMemoryLiveSubscriptionsOptions } from "./libs/InMemoryLiveSubscriptions";

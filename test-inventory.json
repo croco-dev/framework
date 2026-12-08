@@ -2832,6 +2832,12 @@
       "owner": "@croco/events-inmemory"
     },
     {
+      "path": "packages/events-inmemory/src/tests/InMemoryLiveSubscriptions.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/events-inmemory"
+    },
+    {
       "path": "packages/events-tx/src/tests/DrizzleTransactionalEventStore.spec.ts",
       "lane": "fast",
       "qualifiers": ["coverage"],

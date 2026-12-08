@@ -722,7 +722,7 @@
     "events-inmemory": {
       "role": "Plugins",
       "subtype": "provider",
-      "runtimes": [],
+      "runtimes": ["node"],
       "domain": "Events Inmemory"
     },
     "events-tx": {

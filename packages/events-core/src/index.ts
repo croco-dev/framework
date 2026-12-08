@@ -126,3 +126,22 @@ export {
   UnknownEventTypeProblem,
 } from "./libs/problems/EventsProblems";
 export type { EventSubscription } from "./libs/types/EventSubscription";
+
+export {
+  defineLiveTopic,
+  LiveSubscriptionAbortedProblem,
+  LiveSubscriptionConflictProblem,
+  LiveSubscriptionInputProblem,
+  LiveSubscriptionLimitProblem,
+} from "./libs/LiveSubscription";
+export type {
+  LiveAudience,
+  LivePayload,
+  LivePublication,
+  LivePublishResult,
+  LiveSubscriptionConflict,
+  LiveSubscriptionOptions,
+  LiveSubscriptionProvider,
+  LiveTopic,
+  LiveUpdate,
+} from "./libs/LiveSubscription";

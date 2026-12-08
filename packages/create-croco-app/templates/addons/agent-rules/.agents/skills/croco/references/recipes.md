@@ -162,3 +162,16 @@ For report release, `authenticate(metricAction)` must return SEO permissions and
 in-process outcome after consumer-side awaits. Perform no additional asynchronous work before
 masking/projecting the response. Host repositories own atomic authority during asynchronous writes;
 the release receipt does not create a storage transaction or authorize copied/serialized outcomes.
+
+## Live task updates
+
+Use `defineLiveTopic` from `@croco/events-core` for typed JSON updates. On the Node GraphQL
+path, instantiate `InMemoryLiveSubscriptions` from `@croco/events-inmemory` in application
+composition. Authenticate and authorize the subscribed resource, resolve the tenant and
+recipient on the server, and combine connection cancellation with the authorization lifetime.
+Open the provider subscription when the transport first consumes it. Set a per-recipient limit
+for shared processes. Publish from committed product state. A stale cursor requires reading the current state and
+starting a new subscription. The provider has bounded process-local history and no cross-replica
+delivery. The current Lambda HTTP and Cloudflare Workers GraphQL profiles do not provide this
+subscription path. See the
+[Node subscription example and limits](https://github.com/croco-dev/framework/blob/trunk/packages/events-inmemory/README.md#브라우저에-작업-상태-전달하기).

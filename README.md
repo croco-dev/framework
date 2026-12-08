@@ -469,7 +469,7 @@ Current 1.0 spine status: 18 spine packages; 10 production-ready, 8 beta, 0 alph
 | `@croco/etl-core`                      | Contracts      | domain        | ETL                     | unclaimed                                 |
 | `@croco/etl-events-tx`                 | Plugins        | integration   | ETL                     | node                                      |
 | `@croco/events-core`                   | Contracts      | domain        | Events                  | unclaimed                                 |
-| `@croco/events-inmemory`               | Plugins        | provider      | Events Inmemory         | unclaimed                                 |
+| `@croco/events-inmemory`               | Plugins        | provider      | Events Inmemory         | node                                      |
 | `@croco/events-tx`                     | Plugins        | integration   | Events Tx               | unclaimed                                 |
 | `@croco/execution-core`                | Contracts      | domain        | Execution               | unclaimed                                 |
 | `@croco/execution-drizzle`             | Plugins        | provider      | Execution               | node, lambda                              |

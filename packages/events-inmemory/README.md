@@ -157,3 +157,43 @@ DLQ를 사용하는 버스는 구독에 비어 있지 않은 `handlerId`를 명�
 - OpenTelemetry 활성 시 발행 Span과 핸들러 Span을 자동 기록
 - Runtime Inspector의 재시도·enqueue·재생 진단에는 event/handler ID, 횟수, 오류 이름만 기록하고 payload와 오류
   메시지는 기록하지 않음
+
+## 브라우저에 작업 상태 전달하기
+
+`@croco/events-core`의 `defineLiveTopic`으로 JSON payload 타입을 선언하고, 앱 인스턴스마다
+`InMemoryLiveSubscriptions`를 한 번 생성합니다. 앱의 작업 저장소에 변경이 확정되면 토픽과
+`{ tenantId, recipientId, resourceId }` 주소로 상태를 발행합니다. 같은 토픽을 읽는 GraphQL
+구독 resolver는 요청을 인증하고 작업에 대한 접근 권한을 검사한 뒤, 서버가 확인한 주소로
+`subscribe()`를 호출합니다. 요청 취소·세션 만료·권한 철회를 전달하는 `AbortSignal`을 연결합니다.
+GraphQL resolver는 요청을 먼저 검증하고, 전송 계층이 실제로 업데이트를 읽기 시작할 때 구독을 엽니다.
+재연결할 때도 같은 권한 검사를 거칩니다.
+
+실제 Node GraphQL 서버에서 인증, 수신자 격리, SSE 전송, 재연결, 권한 철회를 확인하는 예제는
+[GraphQL live updates fixture](../transports-graphql/src/tests/GraphQLServer.streaming.spec.ts)에 있습니다.
+
+- `after` 없이 연결하면 이후 발행부터 받습니다. 마지막으로 처리한 업데이트의 `cursor`를 보내면
+  같은 토픽과 주소에서 남아 있는 후속 업데이트를 발행 순서대로 받습니다. 이력이 밀려났거나 서버가
+  재시작했거나 재생 분량이 대기열 한도를 넘으면 `resume-unavailable`을 반환합니다.
+  앱의 작업 조회 API에서 현재 상태를 읽고 새 구독을 시작합니다.
+- 같은 토픽과 주소에서 보관 중인 `eventId`의 JSON 바이트가 같으면 최초 cursor를 반환합니다.
+  JSON 바이트가 다르면 `event-conflict`를 반환합니다. 이력이 밀려난 뒤에는 동일 ID도 새 발행이
+  될 수 있으므로 소비자는 필요에 따라 event ID를 기준으로 중복을 처리합니다.
+- 스트림마다 대기열 한도를 적용합니다. 느린 구독자의 대기열이 차면 해당 스트림을
+  `slow-consumer`로 종료합니다. 권한 신호가 종료되면 대기 중인 업데이트를 폐기합니다.
+  이미 소비자나 전송 계층으로 전달한 데이터는 회수할 수 없습니다.
+- `maxSubscribers`는 프로세스 내 동시 구독 수(1~10,000)이며,
+  `maxSubscribersPerRecipient`는 토픽과 리소스를 합산한 테넌트 내 수신자별 동시 구독 수입니다.
+  수신자별 한도는 1 이상, 전체 한도 이하입니다. 공유 프로세스에서는 전체 한도보다 낮게 설정합니다.
+- `maxPendingPerSubscriber`는 구독별 대기 메시지 수(1~256), `maxHistory`는 앱 전체 재생 메시지 수
+  (1~10,000), `maxPayloadBytes`는 메시지당 UTF-8 JSON 크기(1~65,536바이트)입니다.
+  숫자는 유한해야 하며, 배열의 빈 항목이나 커스텀 직렬화 함수가 들어 있는 payload는 거절합니다.
+  앱은 프로세스 메모리 예산에 맞춰 한도를 함께 설정합니다.
+
+| 프로필               | 지원 범위                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| Kubernetes Node Host | 단일 Node 프로세스에서 GraphQL SSE를 실행할 수 있습니다. 로컬에서 실제 HTTP 연결을 검증합니다. |
+| AWS Lambda           | 현재 Lambda HTTP 프로필에서 이 구독 경로는 미지원입니다.                                       |
+| Cloudflare Workers   | 현재 Fetch 전용 GraphQL 전송은 subscription 스키마를 거절합니다.                               |
+
+재생 이력과 중복 확인은 해당 프로세스의 메모리에 한정됩니다. 작업의 영속 상태와 사건 기록은 각각
+앱 저장소와 기존 도메인 이벤트 경로가 담당합니다.
