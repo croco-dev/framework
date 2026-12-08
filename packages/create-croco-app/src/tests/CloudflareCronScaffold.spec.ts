@@ -365,13 +365,22 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     writeFileSync(
       join(api, "src/worker/QueuedReport.ts"),
       `
-      import { Component, Context, Inject } from '@croco/framework-context';
+      import { Component, Context, Inject, InjectOptional } from '@croco/framework-context';
       import { CLOUDFLARE_ENV_TOKEN } from '@croco/preset-cloudflare/application';
-      import { Task } from '@croco/tasks-core';
+      import { Task, TASK_DISPATCHER_TOKEN } from '@croco/tasks-core';
+      import type { TaskDispatcher } from '@croco/tasks-core';
       import { Cron } from '@croco/triggers-core';
       @Component({ scope: 'request' })
       export class QueuedReport {
-        constructor(@Inject(CLOUDFLARE_ENV_TOKEN) private readonly env: Record<string, unknown>) {}
+        constructor(
+          @Inject(CLOUDFLARE_ENV_TOKEN) private readonly env: Record<string, unknown>,
+          @InjectOptional(TASK_DISPATCHER_TOKEN) private readonly dispatcher: TaskDispatcher | undefined,
+        ) {}
+        @Task({ name: 'forward-report' })
+        forward(payload: unknown) {
+          if (!this.dispatcher) throw new Error('Generated Queue dispatcher is missing');
+          return this.dispatcher.execute('queued-report', payload);
+        }
         @Task({ name: 'queued-report' })
         async run(payload: unknown) {
           await fetch('https://queue-observer.test/report', {
@@ -416,6 +425,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     const [effectiveConsumer] = effective.queues.consumers ?? [];
     const resourceName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
     expect(effective.name).toMatch(resourceName);
+    expect(effective.name).toBe(unstable_readConfig({ config: configPath }).name);
     expect(effectiveProducer?.queue).toMatch(resourceName);
     expect(effectiveConsumer?.dead_letter_queue).toMatch(resourceName);
     const run = (...args: string[]) =>
@@ -444,6 +454,13 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     const pullConsumer = run("--write");
     expect(pullConsumer.status, pullConsumer.stderr).toBe(1);
     expect(pullConsumer.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+    const environmentSection = initialConfig.indexOf("[env.task_queue]");
+    expect(environmentSection).toBeGreaterThan(0);
+    writeFileSync(configPath, initialConfig.slice(0, environmentSection));
+    const missingEnvironment = run();
+    expect(missingEnvironment.status, missingEnvironment.stderr).toBe(1);
+    expect(missingEnvironment.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+
     writeFileSync(configPath, initialConfig);
     const generated = run();
 
@@ -544,7 +561,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       contentType: "text" as const,
     });
     await transport.sendBatch([
-      packet("queued-report", { day: "2030-01-01" }),
+      packet("forward-report", { day: "2030-01-01" }),
       packet("cron-only", { day: "should-never-execute" }),
     ]);
     await expect

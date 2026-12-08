@@ -1,6 +1,7 @@
+import { context as telemetryContext, trace } from "@opentelemetry/api";
 import { Context } from "@croco/framework-context";
 import type { ApplicationRuntime } from "@croco/framework-module";
-import type { ExecutionManager } from "@croco/execution-core";
+import type { CreateExecutionParams, ExecutionManager } from "@croco/execution-core";
 import { ProblemFactory } from "@croco/problems-core";
 import { TaskRunner } from "@croco/tasks-core";
 import type { TaskRegistry } from "@croco/tasks-core";
@@ -50,6 +51,13 @@ export type CloudflareTaskQueueHandlerOptions = {
   readonly executionManager: ExecutionManager;
 };
 
+function queueOwnerMismatch() {
+  return ProblemFactory.internalServerError(
+    "CLOUDFLARE_TASK_QUEUE_OWNER_MISMATCH",
+    "The delivery or execution does not belong to this Worker task queue.",
+  );
+}
+
 /** Ack stored successes. Retry failed and poison messages for native redrive to the configured DLQ. */
 export function createCloudflareQueueHandler(
   options: CloudflareTaskQueueHandlerOptions,
@@ -67,7 +75,28 @@ export function createCloudflareQueueHandler(
     );
   }
   const env = runtime.get(CLOUDFLARE_ENV_TOKEN);
-  const runner = new TaskRunner(executionManager, registry, undefined, {
+  const owner = { provider: "cloudflare-queues", applicationId, queueName, tenantId };
+  const ownedExecutionManager = new Proxy(executionManager, {
+    get(target, property) {
+      if (property === "create") {
+        return async ({ legacyIdempotencyKeys: _legacyKeys, ...params }: CreateExecutionParams) => {
+          // Queue executions have no legacy key. Only the scoped identity can admit a replay.
+          const execution = await target.create(params);
+          if (
+            execution.idempotencyKey !== params.idempotencyKey ||
+            execution.type !== params.type ||
+            Object.entries(owner).some(([key, value]) => execution.metadata?.[key] !== value)
+          ) {
+            throw queueOwnerMismatch();
+          }
+          return execution;
+        };
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const runner = new TaskRunner(ownedExecutionManager, registry, undefined, {
     serviceResolver: (target) => runtime.get(target),
   });
 
@@ -82,20 +111,24 @@ export function createCloudflareQueueHandler(
     try {
       const scope = Context.createRequestScope({ requestId: message.id, tenantId });
       try {
+        // Common task diagnostics can include private causes. Keep them off a parent delivery span.
+        const taskContext = trace.deleteSpan(telemetryContext.active());
         await scope.run(() =>
-          runner.executeTracked(
-            envelope.taskId,
-            envelope.payload,
-            {
-              idempotencyKey,
-              metadata: { provider: "cloudflare-queues", dispatchId: envelope.dispatchId },
-              onCompleted: (disposition) => {
-                outcome = disposition;
+          telemetryContext.with(taskContext, () =>
+            runner.executeTracked(
+              envelope.taskId,
+              envelope.payload,
+              {
+                idempotencyKey,
+                metadata: { ...owner, dispatchId: envelope.dispatchId },
+                onCompleted: (disposition) => {
+                  outcome = disposition;
+                },
               },
-            },
-            (id) => {
-              executionId = id;
-            },
+              (id) => {
+                executionId = id;
+              },
+            ),
           ),
         );
       } finally {
@@ -123,10 +156,7 @@ export function createCloudflareQueueHandler(
   const consume = runtime.bindHostCallback(
     async (batch: CloudflareTaskQueueBatch, invocationEnv: CloudflareFetchEnv) => {
       if (invocationEnv !== env || batch.queue !== queueName) {
-        throw ProblemFactory.internalServerError(
-          "CLOUDFLARE_TASK_QUEUE_OWNER_MISMATCH",
-          "The queue delivery does not belong to this Worker application.",
-        );
+        throw queueOwnerMismatch();
       }
 
       const latestByKey = new Map<string, Promise<void>>();

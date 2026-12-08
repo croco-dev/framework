@@ -4,7 +4,7 @@ import type {
   CloudflareScheduledContext,
 } from "@croco/preset-cloudflare/scheduled";
 import type { CloudflareTaskQueueHandler } from "@croco/preset-cloudflare/queue";
-import { ProblemFactory } from "@croco/problems-core";
+import { Problem, ProblemFactory } from "@croco/problems-core";
 import { createWorkerApplication, workerProblemResponse } from "./workerBootstrap";
 
 const applications = new WeakMap<
@@ -12,11 +12,26 @@ const applications = new WeakMap<
   Promise<Awaited<ReturnType<typeof createWorkerApplication>>>
 >();
 
+const BOOTSTRAP_CONFIGURATION_CODES = new Set([
+  "CLOUDFLARE_CRON_APPLICATION_INVALID",
+  "CLOUDFLARE_CRON_EXECUTION_UNAVAILABLE",
+  "CLOUDFLARE_CRON_MANIFEST_DRIFT",
+  "CLOUDFLARE_CRON_TIMEOUT_INVALID",
+  "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID",
+  "CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID",
+  "CROCO_SAAS_PROFILE_BINDING_INVALID",
+  "CROCO_SAAS_PROFILE_GRAPH_DRIFT",
+  "CROCO_SAAS_PROFILE_PLUGIN_FACTORY_UNSUPPORTED",
+]);
+
 function getApplication(env: CloudflareFetchEnv) {
   let ready = applications.get(env);
   if (ready === undefined) {
-    ready = createWorkerApplication(env).catch(() => {
+    ready = createWorkerApplication(env).catch((failure: unknown) => {
       applications.delete(env);
+      if (failure instanceof Problem && BOOTSTRAP_CONFIGURATION_CODES.has(failure.code)) {
+        console.error("Worker application configuration failed", { code: failure.code });
+      }
       throw ProblemFactory.internalServerError(
         "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED",
         "Unable to initialize the Worker application.",

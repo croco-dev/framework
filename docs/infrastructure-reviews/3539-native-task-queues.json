@@ -8,7 +8,7 @@
       "files": {
         "docs/package-catalog.json": "5064fe1538a5f10a81e3acf70b35939be7f8a09833191f5fbcb482f969dd9a77",
         "packages/preset-cloudflare/package.json": "5bf9adb96ea7acbd96ad89155e7cd7f40a6811643131fb70512c4869375daaf9",
-        "packages/preset-cloudflare/src/queue.ts": "082a0a32c6fb1e33128d0049d29ba2214e12f6526f3c0520ebd794050e94efbf",
+        "packages/preset-cloudflare/src/queue.ts": "0ec0d55c9bec1f2a666f1ce0cd718f74eb0ff4d869de2b584b2caf687fe10a2e",
         "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "c18ea4b8724417e4e03c8a2870501afa1e0290b8aafd6bd189be02ef2a836cdd",
         "packages/preset-cloudflare/src/queue/envelope.ts": "828afe3b049f0df4d6ccbd38013b773cde1fb25ec2ad44a3107989e05c843e78",
         "packages/preset-cloudflare/tsup.config.ts": "b22a3041808ca1c28627dc534c24ba61a443ac16e10e47b1cec740cf2977b507"
@@ -60,7 +60,7 @@
             "runtime": "cloudflare-workers",
             "path": "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
             "testName": "acks completed native Queue deliveries and redrives only failed messages in workerd",
-            "sha256": "802550b2e7db3af276dec4c758c66870d1e80366447909446ef22543e859b1a0"
+            "sha256": "6190a3bb4b2e3fde2f2373a353c0b5b1906925bc08fe04087fa6ce12f3152bfb"
           }
         }
       }
@@ -72,11 +72,11 @@
       "files": {
         "packages/create-croco-app/src/generator.ts": "4113b3150e0ec06f31e308216d96669ea588d90c95f4fe78ab0c60dc7aa4a401",
         "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
-        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "1460b4257a7516b5dcd1c270b85135b404b25aaddcd7a23d665fb11c0eaeddf1",
-        "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "099a3634b4e5faba6cbb7ad5e208f7a805c8d240ff8d73d4c8a2bc25e849810e",
+        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "a7683c25a0048f82ef2e1039e57449015f9282cbda9f3de0429e5f7bdb52f520",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "88b74d4595ff6c4a0deeabf565c9ddcd70f5b14f05d479096a7581f6b37665d9",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "fbd7a73c6152f27261d142b7879c11ac7178daffdc484da70958e239120b96f5",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerScheduling.ts.hbs": "ae67b191803335bbdc38c2188533ecfe077a3c063188a041fcb65e082951274b",
-        "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs": "f3c5625a5dcc48f53d1a2268ad468577dffc1a2443be534d6c8508fd5d550b02"
+        "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs": "c8427cf78206b2332e8afc64e88f04777f2c8bcc469371546b85d784b8ea7050"
       },
       "catalogRuntimes": [],
       "profiles": {

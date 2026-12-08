@@ -95,7 +95,7 @@ function validateEnvironments(config: ReturnType<typeof parse>, manifest: Cloudf
 }
 
 function validCloudflareResourceName(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value);
+  return typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
 }
 
 function validateTaskQueue(config: ReturnType<typeof parse>): void {
@@ -119,14 +119,14 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
       >
     | undefined;
   const environment = environments?.[profile.environment];
-  if (!environment) return;
-
-  const { vars, queues } = environment;
+  const vars = environment?.vars;
+  const queues = environment?.queues;
   const name = vars?.[profile.queueNameVariable];
   const producer = queues?.producers?.[0];
   const consumer = queues?.consumers?.[0];
   if (
-    !validCloudflareResourceName(environment.name) ||
+    !validCloudflareResourceName(environment?.name) ||
+    environment.name !== config.name ||
     !validCloudflareResourceName(name) ||
     typeof vars?.[profile.tenantVariable] !== "string" ||
     queues?.producers?.length !== 1 ||
@@ -144,7 +144,7 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
   ) {
     throw ProblemFactory.badRequest(
       "CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID",
-      "Match the Worker task queue profile's binding and queue name, and configure a distinct dead-letter queue and bounded retries.",
+      "Keep the task_queue environment on the same Worker and configure the profile's Queue binding, consumer, dead-letter queue and bounded retries.",
     );
   }
 }

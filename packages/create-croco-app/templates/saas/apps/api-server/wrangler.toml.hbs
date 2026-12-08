@@ -12,8 +12,9 @@ crons = []
 port = 8788
 
 # Opt in with --env task_queue after selecting a durable execution store and a tenant.
+# Both configurations deploy the same Worker so Cron has a single owner.
 [env.task_queue]
-name = "{{cloudflareResourceStem}}-tasks"
+name = "{{cloudflareResourceStem}}-api-worker"
 
 [env.task_queue.vars]
 CROCO_TASK_QUEUE_NAME = "{{cloudflareResourceStem}}-tasks"

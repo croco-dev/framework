@@ -19,8 +19,25 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       import { cloudflareWorkersHost, CLOUDFLARE_ENV_TOKEN } from '../application';
       import { cloudflareQueueTasks, createCloudflareQueueHandler } from '../queue';
       import { MemoryExecutionStore } from './fixtures/MemoryExecutionStore';
+      import { context as telemetryContext, trace } from '@opentelemetry/api';
+      import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 
-      const store = new MemoryExecutionStore();
+      class FixtureStore extends MemoryExecutionStore {
+        create(params) {
+          if (params.payload?.unowned) {
+            return super.create({ ...params, metadata: { ...params.metadata, tenantId: 'other-tenant' } });
+          }
+          return super.create(params);
+        }
+      }
+
+      const store = new FixtureStore();
+      telemetryContext.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+      const deliverySpan = trace.wrapSpanContext({
+        traceId: '0af7651916cd43dd8448eb211c80319c', spanId: 'b7ad6b7169203331', traceFlags: 1,
+      });
+      let exceptionsOnDeliverySpan = 0;
+      deliverySpan.recordException = () => { exceptionsOnDeliverySpan++; };
       const observations = [];
       const deliveries = {};
       const batches = [];
@@ -61,10 +78,17 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           }
         }
       }
+      class BrokenHandler {
+        constructor() { throw new Error('private-constructor-cause'); }
+        run() {}
+      }
+      Task({ name: 'broken' })(BrokenHandler.prototype, 'run', Object.getOwnPropertyDescriptor(BrokenHandler.prototype, 'run'));
       Task({ name: 'run', maxAttempts: 2 })(Handler.prototype, 'run', Object.getOwnPropertyDescriptor(Handler.prototype, 'run'));
       const graph = defineGeneratedDiGraph({ version:'croco.generated-di-graph.v1', graphId:'queue', compilerVersion:'fixture', inputHash:'fixture',
         providers:[{ token:Handler, tokenId:'handler', debugName:'Handler',scope:'request',dependencies:[{token:CLOUDFLARE_ENV_TOKEN,tokenId:'env',parameterIndex:0}],
-          factory:(resolver)=>new Handler(resolver.get(CLOUDFLARE_ENV_TOKEN)),sourceLocation:{file:'worker.ts',line:1,column:1}}],roots:[Handler] });
+          factory:(resolver)=>new Handler(resolver.get(CLOUDFLARE_ENV_TOKEN)),sourceLocation:{file:'worker.ts',line:1,column:1}},
+          {token:BrokenHandler, tokenId:'broken', debugName:'BrokenHandler',scope:'request',dependencies:[],
+            factory:()=>new BrokenHandler(),sourceLocation:{file:'worker.ts',line:1,column:1}}],roots:[Handler,BrokenHandler] });
       let ready;
       function app(env) {
         return ready ??= (async () => {
@@ -88,7 +112,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           const executions = (await store.list()).map(({ id, status, attempts, metadata }) => ({
             id, status, attempts, dispatchId: metadata.dispatchId,
           }));
-          return Response.json({ observations, batches, deliveries, executions, outcomes, cleanupFailures, siblingProceeded });
+          return Response.json({ observations, batches, deliveries, executions, outcomes, cleanupFailures, siblingProceeded, exceptionsOnDeliverySpan });
         },
         async queue(batch,env,ctx) {
           const dispatches = batch.messages.map((message) => {
@@ -100,7 +124,8 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           });
           batches.push(dispatches);
           for (const id of dispatches) deliveries[id] = (deliveries[id] ?? 0) + 1;
-          await (await app(env)).handle(batch,env,ctx);
+          const { handle } = await app(env);
+          await telemetryContext.with(trace.setSpan(telemetryContext.active(), deliverySpan), () => handle(batch,env,ctx));
         },
       };
     `,
@@ -112,20 +137,26 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     external: ["node:*"],
     mainFields: ["module", "main"],
     conditions: ["worker", "browser"],
-    alias: Object.fromEntries(
-      [
-        "framework-context",
-        "framework-module",
-        "problems-core",
-        "execution-core",
-        "tasks-core",
-        "telemetry-api",
-        "events-core",
-      ].map((name) => [
-        "@croco/" + name,
-        resolve(import.meta.dirname, "../../../" + name + "/src/index.ts"),
-      ]),
-    ),
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
+    },
+    alias: {
+      async_hooks: "node:async_hooks",
+      ...Object.fromEntries(
+        [
+          "framework-context",
+          "framework-module",
+          "problems-core",
+          "execution-core",
+          "tasks-core",
+          "telemetry-api",
+          "events-core",
+        ].map((name) => [
+          "@croco/" + name,
+          resolve(import.meta.dirname, "../../../" + name + "/src/index.ts"),
+        ]),
+      ),
+    },
   });
   const output = bundle.outputFiles.at(0);
   if (!output) throw new Error("Missing Worker fixture bundle");
@@ -150,7 +181,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         queueProducers: { TASKS: "tasks" },
         queueConsumers: {
           tasks: {
-            maxBatchSize: 5,
+            maxBatchSize: 7,
             maxBatchTimeout: 1,
             maxRetries: 1,
             deadLetterQueue: "tasks-dlq",
@@ -183,8 +214,21 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       return (await response.json()) as { messageId: string };
     };
     const initial = await dispatch({ value: "success" });
-    const followUp = await dispatch({ value: "success" }, initial.messageId);
-    const duplicate = await dispatch({ value: "success" }, initial.messageId);
+    const producer = await mf.getQueueProducer<string>("TASKS", "main");
+    const keyed: string[] = [crypto.randomUUID(), crypto.randomUUID()];
+    await producer.sendBatch(
+      keyed.map((dispatchId) => ({
+        contentType: "text",
+        body: JSON.stringify({
+          version: 1,
+          tenantId: "tenant-a",
+          taskId: "run",
+          dispatchId,
+          idempotencyKey: initial.messageId,
+          payload: { value: "success" },
+        }),
+      })),
+    );
     const state = async () =>
       (await (await mf.dispatchFetch("https://fixture.test/")).json()) as {
         observations: unknown[];
@@ -192,6 +236,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         deliveries: Record<string, number>;
         cleanupFailures: number;
         siblingProceeded: boolean;
+        exceptionsOnDeliverySpan: number;
         executions: { id: string; status: string; attempts: number; dispatchId: string }[];
         outcomes: Record<string, { dispatchId: string; executionId: string; outcome: string }>;
       };
@@ -203,19 +248,21 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         },
         { timeout: 5_000 },
       )
-      .toEqual([initial.messageId, followUp.messageId, duplicate.messageId].sort());
+      .toEqual([initial.messageId, ...keyed].sort());
 
-    const producer = await mf.getQueueProducer<string>("TASKS", "main");
     const success = crypto.randomUUID();
     const retry = crypto.randomUUID();
     const failure = crypto.randomUUID();
     const poison = crypto.randomUUID();
+    const unowned = crypto.randomUUID();
+    const broken = crypto.randomUUID();
     const malformed = "{private-malformed-payload";
     const mixed = [
       { dispatchId: retry, tenantId: "tenant-a", payload: { retryOnce: true } },
       { dispatchId: success, tenantId: "tenant-a", payload: { value: "mixed", failCleanup: true } },
       { dispatchId: failure, tenantId: "tenant-a", payload: { fail: true } },
       { dispatchId: poison, tenantId: "unexpected-tenant", payload: "private-poison-payload" },
+      { dispatchId: unowned, tenantId: "tenant-a", payload: { unowned: true } },
     ];
     await producer.sendBatch([
       ...mixed.map((item) => ({
@@ -223,6 +270,16 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         contentType: "text" as const,
       })),
       { body: malformed, contentType: "text" },
+      {
+        body: JSON.stringify({
+          version: 1,
+          taskId: "broken",
+          tenantId: "tenant-a",
+          dispatchId: broken,
+          payload: null,
+        }),
+        contentType: "text",
+      },
     ]);
     const deadLetters = await mf.getWorker("dead-letters");
     await expect
@@ -241,20 +298,22 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         },
         { timeout: 15_000 },
       )
-      .toEqual([failure, poison, "malformed"].sort());
+      .toEqual([failure, poison, unowned, broken, "malformed"].sort());
 
     await expect
       .poll(async () => (await state()).outcomes[retry]?.outcome, { timeout: 5_000 })
       .toBe("processed");
     const result = await state();
     expect(result.batches).toContainEqual(
-      expect.arrayContaining([success, retry, failure, poison, "malformed"]),
+      expect.arrayContaining([success, retry, failure, poison, unowned, broken, "malformed"]),
     );
     expect(result.deliveries).toMatchObject({
       [success]: 1,
       [retry]: 2,
       [failure]: 2,
       [poison]: 2,
+      [unowned]: 2,
+      [broken]: 2,
       malformed: 2,
     });
     expect(result.executions).toEqual(
@@ -263,7 +322,13 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
         expect.objectContaining({ dispatchId: failure, status: "failed", attempts: 1 }),
       ]),
     );
-    expect(result.executions).toHaveLength(5);
+    expect(result.executions).toHaveLength(7);
+    expect(result.executions).toContainEqual(
+      expect.objectContaining({ dispatchId: unowned, status: "pending", attempts: 0 }),
+    );
+    expect(result.outcomes[unowned]).toMatchObject({ outcome: "failed" });
+    expect(result.outcomes[unowned]).not.toHaveProperty("executionId");
+    expect(result.exceptionsOnDeliverySpan).toBe(0);
     expect(result.observations).toHaveLength(6);
     expect(result.cleanupFailures).toBe(2);
     expect(result.siblingProceeded).toBe(true);
@@ -276,8 +341,12 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       attempt: 2,
     });
 
-    const correlated = [result.outcomes[followUp.messageId], result.outcomes[duplicate.messageId]];
-    expect(correlated.map(({ outcome }) => outcome).sort()).toEqual(["processed", "replayed"]);
+    const coDelivery = result.batches.find((batch) => keyed.every((id) => batch.includes(id)));
+    expect(coDelivery).toBeDefined();
+    const inDeliveryOrder = coDelivery?.filter((id) => keyed.includes(id)) ?? [];
+    const correlated = inDeliveryOrder.map((id) => result.outcomes[id]);
+    expect(correlated.map(({ outcome }) => outcome)).toEqual(["processed", "replayed"]);
+    expect(keyed.map((id) => result.deliveries[id])).toEqual([1, 1]);
     expect(correlated[0].executionId).toBe(correlated[1].executionId);
     expect(result.outcomes[initial.messageId].executionId).not.toBe(correlated[0].executionId);
     expect(result.outcomes[failure].outcome).toBe("failed");
@@ -286,6 +355,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
     for (const sensitive of [
       "private-poison-payload",
       "private-malformed-payload",
+      "private-constructor-cause",
       "private-task-failure",
       "private-cleanup-cause",
       "private-retry-cause",

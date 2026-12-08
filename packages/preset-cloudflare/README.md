@@ -208,6 +208,8 @@ callback environment against the one owned by the runtime's cloudflareWorkersHos
 idempotency keys atomically and fences attempts across isolates. The TaskRunner scopes
 execution identity by application, queue, tenant, task and idempotency key. With no caller
 key, a dispatch ID deduplicates redelivery of an accepted message in its own namespace.
+The consumer checks the admitted execution's persisted Queue ownership before replaying
+or starting it, even with an ExecutionManager shared by other transports.
 
 Each message gets its own task context. Messages with distinct execution keys run
 concurrently within a batch, while duplicate keys are handled in order within that
@@ -219,15 +221,19 @@ successes remain eligible for acknowledgement. Poison messages are counted witho
 exposing their contents. Malformed, unknown, foreign-tenant and failed messages request
 native retry independently. Configure a dead-letter queue and a bounded retry count in
 Wrangler. The DLQ retains original messages, so restrict access and set retention for
-their payloads.
+their payloads. The adapter keeps internal TaskRunner errors off any parent delivery span.
+Application instrumentation and the execution ledger have their own data access controls.
 
 Set finite task timeouts below the Workers Queue wall-clock limit and reconcile
 expired attempts with `ExecutionManager.reconcileTimedOut()`. If the platform interrupts
-a task without a timeout, its record can remain running after redelivery ends. After
-confirming the invocation has stopped, an operator can mark that record indeterminate
-with `ExecutionManager.timeout(executionId)`. Inspect external effects before calling
-`TaskRunner.recoverTimeout(executionId, reason)` for an indeterminate execution. Queue
-redelivery cannot restart terminal or indeterminate work.
+a task without a timeout, its record can remain running after redelivery ends. In an
+application-owned operator boundary, validate the record's provider, application, queue,
+tenant and task against your deployment before changing its state. After confirming the
+invocation has stopped, mark the record indeterminate with
+`ExecutionManager.timeout(executionId)`. Inspect external effects before calling
+`TaskRunner.recoverTimeout(executionId, reason)` for an indeterminate execution. Run
+recovery with the deployment's task registry, Worker service resolver and tenant request
+scope. Queue redelivery cannot restart terminal or indeterminate work.
 
 This alpha path requires Workers with `nodejs_compat`. The workerd test runs native
 publication, queue callbacks, partial retries and DLQ delivery with a fixture execution

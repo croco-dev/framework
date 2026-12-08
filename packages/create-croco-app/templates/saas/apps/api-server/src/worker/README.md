@@ -56,10 +56,13 @@ declares the binding contract that Worker code generation checks against Wrangle
    method for queue work when a Cron method already carries a task policy decorator.
 3. From `apps/api-server`, run `pnpm di:generate` and then
    `pnpm exec wrangler dev --env task_queue`. Trusted application code can resolve
-   `TASK_DISPATCHER_TOKEN` from the runtime and call `execute` with the task name,
-   payload and a stable idempotency key.
+   `TASK_DISPATCHER_TOKEN` with `@InjectOptional`. The same generated services can
+   load with the default configuration, where this capability is absent. Handle an
+   absent dispatcher explicitly. In the Queue environment, call `execute` with the task
+   name, payload and a stable idempotency key.
 
-Create the two Cloudflare queues before deploying that environment. Protect both the
+Create the two Cloudflare queues before deploying that environment. It updates the same
+Worker as the default configuration and keeps one owner for its Cron schedules. Protect both the
 producer binding and dead-letter messages as application resources. For the delivery
 contract and recovery behavior, see the
 [Workers host documentation](https://github.com/croco-dev/framework/tree/trunk/packages/preset-cloudflare#native-task-queues).
