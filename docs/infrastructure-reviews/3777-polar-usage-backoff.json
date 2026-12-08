@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "billing-polar",
+      "classification": "runtime-adapter",
+      "reason": "Start each journal claim at its own time and base retry eligibility on the failed Polar delivery's completion time.",
+      "files": {
+        "packages/billing-polar/src/libs/PolarUsageDeliveryWorker.ts": "7ee67a4e091a9480ae73d44289688d4b5c3840359233f08bb78aa037494fb811"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The catalog lists Node. Local tests exercise the worker through the existing billing gateway and journal ports.",
+          "providers": ["@croco/billing-polar", "@croco/metering-core"],
+          "constraints": [
+            "The durable journal and provider must stay reachable during delivery. Redis evaluates eligibility using server time. No Kubernetes deployment was exercised."
+          ],
+          "references": [
+            "packages/billing-polar/src/libs/PolarUsageDeliveryWorker.ts",
+            "packages/metering-core/src/libs/RedisBillableUsageJournal.ts",
+            "packages/billing-polar/src/tests/PolarUsageBillingGateway.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "The catalog lists Lambda. Local tests exercise the worker through the existing billing gateway and journal ports.",
+          "providers": ["@croco/billing-polar", "@croco/metering-core"],
+          "constraints": [
+            "Bound the batch by the invocation lifetime and each event delivery by its journal lease. No Lambda deployment was exercised."
+          ],
+          "references": [
+            "packages/billing-polar/src/libs/PolarUsageDeliveryWorker.ts",
+            "packages/metering-core/src/libs/RedisBillableUsageJournal.ts",
+            "packages/billing-polar/src/tests/PolarUsageBillingGateway.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "reason": "The billing-polar runtime catalog does not claim Workers support. This timing fix introduces no Workers execution path.",
+          "providers": ["@croco/billing-polar"],
+          "constraints": ["No Workers host support claim."],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/billing-polar/src/libs/PolarUsageDeliveryWorker.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

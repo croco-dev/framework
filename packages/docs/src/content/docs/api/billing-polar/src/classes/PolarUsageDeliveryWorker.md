@@ -38,11 +38,13 @@ deliberately outside MeteringService.record(), preserving local request latency 
 
 > **deliverNextBatch**(`now?`): `Promise`\<[`PolarUsageDeliveryRunResult`](/api/billing-polar/src/type-aliases/polarusagedeliveryrunresult/)\>
 
+Pass a fixed timestamp to override the system clock for this batch.
+
 #### Parameters
 
 ##### now?
 
-`Date` = `...`
+`Date`
 
 #### Returns
 
