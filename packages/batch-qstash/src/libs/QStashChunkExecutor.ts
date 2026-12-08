@@ -221,7 +221,7 @@ export class QStashChunkExecutor {
 
     const checkpointAfterChunk = step.reader.getCheckpoint();
     const hasMore = await this.hasMoreItems(step, readCount, checkpointAfterChunk);
-    const cumulativeProcessedCount = previousProcessedCount + items.length;
+    const cumulativeProcessedCount = previousProcessedCount + readCount;
 
     if (!hasMore) {
       await heartbeat.renew();
@@ -230,7 +230,7 @@ export class QStashChunkExecutor {
           processedCount: cumulativeProcessedCount,
         }),
       );
-      return { hasMore: false, processedCount: items.length };
+      return { hasMore: false, processedCount: readCount };
     }
 
     const nextToken = this.tokenGenerator();
@@ -255,7 +255,7 @@ export class QStashChunkExecutor {
     await heartbeat.runOwned(() =>
       this.continuationManager.confirmContinuationPublication(executionId, claim),
     );
-    return { hasMore: true, processedCount: items.length };
+    return { hasMore: true, processedCount: readCount };
   }
 
   private async hasMoreItems<I, O>(

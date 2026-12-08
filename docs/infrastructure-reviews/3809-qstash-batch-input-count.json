@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "batch-qstash",
+      "classification": "pure-contract",
+      "reason": "Use the batch-core input count for QStash chunk results and persisted totals. Retain the saved cursor and count, including checkpoints written by older workers.",
+      "files": {
+        "packages/batch-qstash/src/libs/QStashChunkExecutor.ts": "e5ba8053df0a89cb754d8ef441040104a953ef9b5590e54c7fcce9393263cb79"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The Node Host does not participate in input accounting. The existing QStash executor and continuation manager still own delivery and checkpointing.",
+          "providers": ["@croco/batch-qstash", "@croco/execution-core"],
+          "constraints": [
+            "The executor still requires an atomic continuation store and an idempotent writer. Host support and live provider verification are unchanged."
+          ],
+          "references": [
+            "packages/batch-qstash/src/libs/QStashChunkExecutor.ts",
+            "packages/batch-qstash/src/tests/QStashChunkExecutor.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The Lambda invocation boundary does not participate in input accounting. The existing continuation lease and QStash delivery path still apply.",
+          "providers": ["@croco/batch-qstash", "@croco/execution-core"],
+          "constraints": [
+            "The executor still requires an atomic continuation store and an idempotent writer. Host support and live provider verification are unchanged."
+          ],
+          "references": [
+            "packages/batch-qstash/src/libs/QStashChunkExecutor.ts",
+            "packages/batch-qstash/src/tests/QStashChunkExecutor.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Input accounting has no Workers or Node Container dependency. The existing batch-qstash catalog claim remains Node and Lambda.",
+          "providers": ["@croco/batch-qstash", "@croco/execution-core"],
+          "constraints": [
+            "The executor still requires an atomic continuation store and an idempotent writer. Host support and live provider verification are unchanged."
+          ],
+          "references": [
+            "packages/batch-qstash/src/libs/QStashChunkExecutor.ts",
+            "packages/batch-qstash/src/tests/QStashChunkExecutor.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

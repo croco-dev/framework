@@ -66,6 +66,16 @@ await executor.executeChunk(body.executionId, step, {
 });
 ```
 
+`executeChunk().processedCount` counts the input records processed by that delivery, including
+records the processor filters out. The execution checkpoint and final result accumulate those
+input counts. Only records the processor keeps reach the writer. A stale delivery or a retry
+that only republishes an already staged continuation processes zero records.
+
+Executions resumed after an upgrade keep their saved count and count inputs from their saved
+cursor onward. If an older worker filtered records before that cursor, the saved total can
+still undercount those earlier inputs. The cursor is reader-specific and cannot reconstruct
+the earlier input count.
+
 ## Public API
 
 | API                             | Description                                                                |
