@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import type { Request as MiniflareRequest } from "miniflare";
+import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
 import { parse } from "smol-toml";
 import { expect, it } from "vitest";
 import { unstable_readConfig } from "wrangler";
@@ -527,7 +527,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     if (!output) throw new Error("Missing generated Worker bundle");
     const observations: unknown[] = [];
     let runtimeLogs = "";
-    mf = new Miniflare({
+    const workerOptions = {
       handleRuntimeStdio(stdout: Readable, stderr: Readable) {
         stdout.on("data", (data: Buffer) => {
           runtimeLogs += data.toString();
@@ -541,6 +541,24 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       compatibilityDate: effective.compatibility_date,
       compatibilityFlags: effective.compatibility_flags,
       bindings: { ...vars, CROCO_TASK_QUEUE_TENANT: "tenant-a" },
+    } satisfies MiniflareOptions;
+    const missingBinding = new Miniflare({
+      ...workerOptions,
+      queueProducers: { OTHER_QUEUE: producer.queue },
+    });
+    try {
+      const unavailable = await missingBinding.dispatchFetch("https://fixture.test/ops/health");
+      expect(unavailable.status).toBe(500);
+      expect(await unavailable.json()).toMatchObject({
+        code: "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED",
+      });
+      await expect.poll(() => runtimeLogs).toContain("CLOUDFLARE_TASK_QUEUE_BINDING_INVALID");
+    } finally {
+      await missingBinding.dispose();
+    }
+
+    mf = new Miniflare({
+      ...workerOptions,
       queueProducers: { [producer.binding]: producer.queue },
       queueConsumers: {
         [consumer.queue]: {
