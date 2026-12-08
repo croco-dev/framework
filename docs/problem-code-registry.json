@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1209,
+  "problemCount": 1210,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -33323,7 +33323,7 @@
       "sources": [
         {
           "file": "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
-          "line": 52,
+          "line": 55,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -33353,7 +33353,7 @@
       "sources": [
         {
           "file": "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts",
-          "line": 58,
+          "line": 61,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -33626,6 +33626,36 @@
           "line": 53,
           "column": 1,
           "kind": "problem-class"
+        }
+      ]
+    },
+    {
+      "code": "transports-graphql/yoga-disposal-failed",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#transports-graphql-yoga-disposal-failed",
+      "recovery": {
+        "cause": "The GraphQL Yoga runtime failed while disposing plugin resources.",
+        "userAction": "Report the failed shutdown to the application operator.",
+        "operatorAction": "Inspect the shutdown cause, including any listener error. Reconcile resources left open by the failed cleanup before restarting.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/transports-graphql/src/libs/GraphQLServer.ts",
+          "line": 592,
+          "column": 13,
+          "kind": "problem-factory"
         }
       ]
     },

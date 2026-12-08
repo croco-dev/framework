@@ -152,6 +152,16 @@ its original owner remains responsible for disposal after response processing.
 The Node listener continues to own its scope through socket streaming. The fetch-only
 Workers entrypoint still rejects subscription schemas.
 
+Await `GraphQLServer.stop()` to close the Node listener and run the current Yoga instance's
+disposal hooks. This also applies when you call `initialize()` and serve requests through
+`getHandler()`. Finish or cancel standalone requests before stopping. Concurrent stop calls
+share one shutdown, and a disposal failure rejects with `transports-graphql/yoga-disposal-failed`.
+To serve requests again, call `start()` or `initialize()` to create a fresh Yoga instance and
+obtain a new handler with `getHandler()`. Each Yoga instance receives the same plugin objects
+passed to the server constructor. A reusable plugin can allocate resources in `onYogaInit` and
+release them in `onDispose`. For plugins that own single-use resources, construct a new
+`GraphQLServer` with fresh plugin objects.
+
 An abort before response return keeps its original rejection reason. Cancellation of a late
 response runs in the original request context without delaying that rejection; cleanup
 failures are reported separately.

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "transports-graphql",
+      "classification": "runtime-adapter",
+      "reason": "GraphQLServer owns disposal of its Yoga runtime and closes the Node listener before awaiting plugin cleanup. The standalone handler shares that lifecycle.",
+      "files": {
+        "packages/transports-graphql/src/libs/GraphQLFetchHandler.ts": "9b84e0653ea6601ce69cf540850a048de291e101e1326d32d236edc3e48c6341",
+        "packages/transports-graphql/src/libs/GraphQLServer.ts": "c64b963894173cb7058d62e294dd24a535454b229007824d4f0d0c3c0495d981"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The local Node host serves a GraphQL query, closes its HTTP listener, awaits asynchronous Yoga disposal once, and starts a fresh runtime.",
+          "providers": ["@croco/transports-graphql"],
+          "constraints": [
+            "The test exercises a local Node listener. Kubernetes cluster execution is unverified."
+          ],
+          "references": [
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/transports-graphql/src/tests/GraphQLServer.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-graphql/src/tests/GraphQLServer.spec.ts",
+            "testName": "GraphQLServer stop should close the Node listener and await Yoga disposal once per start",
+            "sha256": "43737376f0d4f087bcb677a82f4da38e461fbb1977fb333c5de48cfb95b63c86"
+          }
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "A Node-based GraphQLServer used as a standalone fetch handler can dispose its runtime when its owner shuts down.",
+          "providers": ["@croco/transports-graphql"],
+          "constraints": [
+            "Finish or cancel standalone requests before shutdown. A reusable Lambda handler should keep the runtime for warm invocations. Live Lambda shutdown is unverified."
+          ],
+          "references": [
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/transports-graphql/src/tests/GraphQLServer.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The Worker isolate uses the separate Fetch entrypoint. GraphQLServer.stop is a Node API.",
+          "providers": ["@croco/transports-graphql/fetch"],
+          "constraints": [
+            "The Worker entrypoint uses a prepared query or mutation schema with nodejs_compat."
+          ],
+          "references": [
+            "packages/presentation-preset/runtime-profiles.json",
+            "packages/transports-graphql/src/fetch.ts",
+            "examples/workers-protocols/src/worker.ts"
+          ],
+          "host": "workers"
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The generated registry records a stable GraphQL Yoga disposal Problem code and recovery metadata.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "e2a27e7edc0fe5cdd7e13b68183915f7fc4bbc57af1765cd3daff8b15a103178"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static data with no host lifecycle, capability, or storage dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static data with no host lifecycle, capability, or storage dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated Problem entry is static data with no host lifecycle, capability, or storage dependency.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        }
+      }
+    }
+  ]
+}

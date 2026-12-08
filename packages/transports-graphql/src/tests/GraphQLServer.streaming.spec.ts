@@ -172,7 +172,7 @@ describe("GraphQL Node response bytes", () => {
   ])("preserves an empty $method response with status $status", async ({ method, status }) => {
     const server = new GraphQLServer({ schema: subscriptionSchema(async function* () {}) });
     await server.initialize();
-    Reflect.set(server, "yogaHandler", async () => new Response(null, { status }));
+    Reflect.set(Reflect.get(server, "yoga"), "fetch", async () => new Response(null, { status }));
     await server.start(0);
     try {
       const response = await within(readWireResponse(endpoint(server), method));
@@ -418,7 +418,7 @@ describe("GraphQL Node subscription streaming", () => {
       const upstream = new Response(new ReadableStream({ cancel: () => cancelled.resolve() }), {
         headers,
       });
-      Reflect.set(server, "yogaHandler", async () => upstream);
+      Reflect.set(Reflect.get(server, "yoga"), "fetch", async () => upstream);
       const client = new AbortController();
       await server.start(0);
       try {
@@ -454,7 +454,7 @@ describe("GraphQL Node subscription streaming", () => {
       ),
       { headers: { "content-type": "text/event-stream" } },
     );
-    Reflect.set(server, "yogaHandler", async () => upstream);
+    Reflect.set(Reflect.get(server, "yoga"), "fetch", async () => upstream);
     await server.start(0);
     const node = Reflect.get(server, "server") as Server;
     let nodeResponse: ServerResponse | undefined;
@@ -507,7 +507,7 @@ describe("GraphQL Node subscription streaming", () => {
         }),
         { headers: { "content-type": "text/event-stream" } },
       );
-      Reflect.set(server, "yogaHandler", async () => upstream);
+      Reflect.set(Reflect.get(server, "yoga"), "fetch", async () => upstream);
       await server.start(0);
       const node = Reflect.get(server, "server") as Server;
       let nodeResponse: ServerResponse | undefined;
@@ -834,7 +834,7 @@ describe("GraphQL standalone subscription scope", () => {
       );
       const server = new GraphQLServer({ schema: subscriptionSchema(async function* () {}) });
       await server.initialize();
-      Reflect.set(server, "yogaHandler", async () => {
+      Reflect.set(Reflect.get(server, "yoga"), "fetch", async () => {
         originalRequestId = Context.getRequestId();
         Container.get(token);
         await ready.promise;
@@ -928,7 +928,7 @@ describe("GraphQL standalone subscription scope", () => {
         if (mode === "handler-rejection") throw failure;
         return mode === "no-body" ? new Response(null, { status: 204 }) : upstream;
       });
-      Reflect.set(server, "yogaHandler", invoked);
+      Reflect.set(Reflect.get(server, "yoga"), "fetch", invoked);
       const client = new AbortController();
       if (mode === "pre-abort") client.abort(failure);
       if (mode === "handler-rejection" || mode === "pre-abort") {
