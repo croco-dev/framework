@@ -386,7 +386,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 12,
+          "line": 13,
           "column": 9,
           "kind": "problem-factory"
         }
@@ -566,7 +566,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 17,
+          "line": 18,
           "column": 9,
           "kind": "problem-factory"
         }
@@ -776,7 +776,7 @@
       "sources": [
         {
           "file": "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
-          "line": 105,
+          "line": 106,
           "column": 9,
           "kind": "problem-factory"
         }

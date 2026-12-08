@@ -1466,7 +1466,7 @@ Sources:
 
 Sources:
 
-- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:12:9` (problem-factory)
+- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:13:9` (problem-factory)
 
 <a id="cloudflare-cron-env-mismatch"></a>
 
@@ -1574,7 +1574,7 @@ Sources:
 
 Sources:
 
-- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:17:9` (problem-factory)
+- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:18:9` (problem-factory)
 
 <a id="cloudflare-cron-target-invalid"></a>
 
@@ -1700,7 +1700,7 @@ Sources:
 
 Sources:
 
-- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:105:9` (problem-factory)
+- `packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts:106:9` (problem-factory)
 
 <a id="cloudflare-task-queue-consumer-invalid"></a>
 

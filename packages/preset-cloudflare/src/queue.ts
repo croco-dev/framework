@@ -76,12 +76,14 @@ export function createCloudflareQueueHandler(
   }
   const env = runtime.get(CLOUDFLARE_ENV_TOKEN);
   const owner = { provider: "cloudflare-queues", applicationId, queueName, tenantId };
-  const ownedExecutionManager = new Proxy(executionManager, {
-    get(target, property) {
+  // The facade can wrap methods even when the application supplied an immutable manager.
+  const facade = Object.create(executionManager) as ExecutionManager;
+  const ownedExecutionManager = new Proxy(facade, {
+    get(_target, property) {
       if (property === "create") {
         return async ({ legacyIdempotencyKeys: _legacyKeys, ...params }: CreateExecutionParams) => {
           // Queue executions have no legacy key. Only the scoped identity can admit a replay.
-          const execution = await target.create(params);
+          const execution = await executionManager.create(params);
           if (
             execution.idempotencyKey !== params.idempotencyKey ||
             execution.type !== params.type ||
@@ -92,8 +94,8 @@ export function createCloudflareQueueHandler(
           return execution;
         };
       }
-      const value: unknown = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      const value: unknown = Reflect.get(executionManager, property, executionManager);
+      return typeof value === "function" ? value.bind(executionManager) : value;
     },
   });
   const runner = new TaskRunner(ownedExecutionManager, registry, undefined, {

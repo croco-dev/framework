@@ -32,6 +32,9 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
       }
 
       const store = new FixtureStore();
+      const executionManager = new ExecutionManagerImpl(store);
+      Object.defineProperty(executionManager, 'create', { value: executionManager.create.bind(executionManager) });
+      Object.freeze(executionManager);
       telemetryContext.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
       const deliverySpan = trace.wrapSpanContext({
         traceId: '0af7651916cd43dd8448eb211c80319c', spanId: 'b7ad6b7169203331', traceFlags: 1,
@@ -99,7 +102,7 @@ it("acks completed native Queue deliveries and redrives only failed messages in 
           return {
             dispatcher: runtime.get(TASK_DISPATCHER_TOKEN),
             handle: createCloudflareQueueHandler({ tenantId:queue.tenantId, runtime, queueName:'tasks', applicationId:'fixture',
-              registry:TaskRegistry.fromMetadata(), executionManager:new ExecutionManagerImpl(store) }),
+              registry:TaskRegistry.fromMetadata(), executionManager }),
           };
         })();
       }

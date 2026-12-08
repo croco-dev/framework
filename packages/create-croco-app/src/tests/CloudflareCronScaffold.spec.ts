@@ -417,7 +417,7 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     );
     const configPath = join(api, "wrangler.toml");
     const initialConfig = readFileSync(configPath, "utf8");
-    const defaults = unstable_readConfig({ config: configPath });
+    const defaults = unstable_readConfig({ config: configPath, env: "" });
     const effective = unstable_readConfig(
       { config: configPath, env: "task_queue" },
       { hideWarnings: true },
@@ -449,7 +449,12 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       spawnSync(
         process.execPath,
         ["--import", require.resolve("tsx"), "scripts/worker-crons.ts", ...args],
-        { cwd: api, encoding: "utf8", timeout: 30_000 },
+        {
+          cwd: api,
+          env: { ...process.env, CLOUDFLARE_ENV: "task_queue" },
+          encoding: "utf8",
+          timeout: 30_000,
+        },
       );
     const expectConfigRejected = (substitute: string) => {
       expect(substitute).not.toBe(initialConfig);
@@ -470,9 +475,16 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
         '[[env.task_queue.queues.consumers]]\ntype = "http_pull"',
       ),
     );
+    expectConfigRejected(
+      initialConfig.replace('main = "src/worker.ts"', 'main = "src/workerTasks.ts"'),
+    );
     const environment = "[env.task_queue]";
     expectConfigRejected(initialConfig.slice(0, initialConfig.indexOf(environment)));
-    for (const override of ['main = "src/workerTasks.ts"', "compatibility_flags = []"]) {
+    for (const override of [
+      'main = "src/workerTasks.ts"',
+      "compatibility_flags = []",
+      'account_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"',
+    ]) {
       expectConfigRejected(initialConfig.replace(environment, environment + "\n" + override));
     }
     writeFileSync(configPath, initialConfig);

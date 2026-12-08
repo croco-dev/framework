@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { compileDiGraph, writeDiGraph } from "@croco/esbuild-plugin";
 import type { CloudflareCronManifest } from "@croco/preset-cloudflare/scheduled";
 import { parse } from "smol-toml";
@@ -153,18 +154,25 @@ function validateTaskQueue(configPath: string, config: ReturnType<typeof parse>)
       "Keep the task_queue environment on the same Worker and configure the profile's Queue binding, consumer, dead-letter queue and bounded retries.",
     );
   }
-  const defaults = unstable_readConfig({ config: configPath }, { hideWarnings: true });
+  // An explicit empty environment keeps CLOUDFLARE_ENV from redirecting this read.
+  const defaults = unstable_readConfig({ config: configPath, env: "" }, { hideWarnings: true });
   const selected = unstable_readConfig(
     { config: configPath, env: profile.environment },
     { hideWarnings: true },
   );
+  const configDirectory = dirname(configPath);
+  const workerEntry = resolve(configDirectory, "src/worker.ts");
   if (
     !defaults.main ||
-    selected.main !== defaults.main ||
+    !selected.main ||
+    resolve(configDirectory, defaults.main) !== workerEntry ||
+    resolve(configDirectory, selected.main) !== workerEntry ||
+    defaults.account_id !== selected.account_id ||
+    !defaults.compatibility_flags.includes("nodejs_compat") ||
     !selected.compatibility_flags.includes("nodejs_compat")
   ) {
     invalidQueueConfig(
-      "Use the same Worker entry for task_queue and retain the nodejs_compat compatibility flag.",
+      "Deploy the generated src/worker.ts in the same account for both configurations, with nodejs_compat enabled.",
     );
   }
 }

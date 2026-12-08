@@ -8,7 +8,7 @@
       "files": {
         "docs/package-catalog.json": "5064fe1538a5f10a81e3acf70b35939be7f8a09833191f5fbcb482f969dd9a77",
         "packages/preset-cloudflare/package.json": "5bf9adb96ea7acbd96ad89155e7cd7f40a6811643131fb70512c4869375daaf9",
-        "packages/preset-cloudflare/src/queue.ts": "0ec0d55c9bec1f2a666f1ce0cd718f74eb0ff4d869de2b584b2caf687fe10a2e",
+        "packages/preset-cloudflare/src/queue.ts": "39da4c048e14a18d555a036b765b4e03d23b011a4713228cf992a5148cd384a7",
         "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "c18ea4b8724417e4e03c8a2870501afa1e0290b8aafd6bd189be02ef2a836cdd",
         "packages/preset-cloudflare/src/queue/envelope.ts": "828afe3b049f0df4d6ccbd38013b773cde1fb25ec2ad44a3107989e05c843e78",
         "packages/preset-cloudflare/tsup.config.ts": "b22a3041808ca1c28627dc534c24ba61a443ac16e10e47b1cec740cf2977b507"
@@ -60,7 +60,7 @@
             "runtime": "cloudflare-workers",
             "path": "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
             "testName": "acks completed native Queue deliveries and redrives only failed messages in workerd",
-            "sha256": "6190a3bb4b2e3fde2f2373a353c0b5b1906925bc08fe04087fa6ce12f3152bfb"
+            "sha256": "f83382397a589922856ac7bd11bd5a03023504adb95e626604173af810fdf657"
           }
         }
       }
@@ -72,7 +72,7 @@
       "files": {
         "packages/create-croco-app/src/generator.ts": "b788c228a3f98f2112fd4d82196fe76f76d20abdf7d96306c3ebe8850b6c606e",
         "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
-        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "e656689a08b396020360303736b7060ca2130660772cf0a44b89e36698c4b49a",
+        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "8760afb01aee81794f23b6d9cca78c864c257536dd90ba50991a6e83afc0dd8e",
         "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "88b74d4595ff6c4a0deeabf565c9ddcd70f5b14f05d479096a7581f6b37665d9",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "a5939bd8c554faf06ac785fdaa0fbe6b54382d91cedea4eecc9a29de728527d5",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerScheduling.ts.hbs": "ae67b191803335bbdc38c2188533ecfe077a3c063188a041fcb65e082951274b",
