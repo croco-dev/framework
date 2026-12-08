@@ -746,7 +746,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts",
-          "line": 44,
+          "line": 46,
           "column": 13,
           "kind": "problem-factory"
         }
@@ -896,7 +896,7 @@
       "sources": [
         {
           "file": "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts",
-          "line": 91,
+          "line": 93,
           "column": 13,
           "kind": "problem-factory"
         }

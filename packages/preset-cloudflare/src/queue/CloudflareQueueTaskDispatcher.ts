@@ -39,7 +39,9 @@ export class CloudflareQueueTaskDispatcher implements TaskDispatcher {
       !producer ||
       typeof producer !== "object" ||
       !("send" in producer) ||
-      typeof producer.send !== "function"
+      typeof producer.send !== "function" ||
+      !("sendBatch" in producer) ||
+      typeof producer.sendBatch !== "function"
     ) {
       throw ProblemFactory.internalServerError(
         "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID",

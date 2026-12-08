@@ -1682,7 +1682,7 @@ Sources:
 
 Sources:
 
-- `packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts:44:13` (problem-factory)
+- `packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts:46:13` (problem-factory)
 
 <a id="cloudflare-task-queue-config-invalid"></a>
 
@@ -1772,7 +1772,7 @@ Sources:
 
 Sources:
 
-- `packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts:91:13` (problem-factory)
+- `packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts:93:13` (problem-factory)
 
 <a id="conflicting-pagination"></a>
 

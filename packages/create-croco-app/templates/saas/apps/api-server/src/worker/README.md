@@ -65,6 +65,14 @@ Create the two Cloudflare queues before deploying that environment. It updates t
 Worker as the default configuration and keeps one owner for its Cron schedules. Both
 configurations use the generated `src/worker.ts` entry in the same account and require
 `nodejs_compat`. Protect both the
-producer binding and dead-letter messages as application resources. For the delivery
+producer binding and dead-letter messages as application resources.
+
+Keep deploying with `pnpm exec wrangler deploy --env task_queue` while the native
+consumer is attached to this Worker. Before returning to the default configuration,
+stop new publication, drain outstanding deliveries and explicitly detach the native
+consumer. A default deployment removes the binding from the Worker while Cloudflare
+keeps the consumer attached.
+
+For the delivery
 contract and recovery behavior, see the
 [Workers host documentation](https://github.com/croco-dev/framework/tree/trunk/packages/preset-cloudflare#native-task-queues).

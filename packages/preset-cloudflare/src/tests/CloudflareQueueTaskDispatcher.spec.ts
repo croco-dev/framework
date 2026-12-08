@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import { CloudflareQueueTaskDispatcher } from "../queue";
 
 describe("CloudflareQueueTaskDispatcher", () => {
-  it("requires a native producer binding and tenant", () => {
+  it.each([
+    { binding: "private-binding", tenantId: "tenant" },
+    { binding: { send: vi.fn() }, tenantId: "tenant" },
+    { binding: { send: vi.fn(), sendBatch: vi.fn() }, tenantId: "" },
+  ])("requires a native producer binding and tenant", ({ binding, tenantId }) => {
     expect(
       () =>
         new CloudflareQueueTaskDispatcher({
-          env: { TASKS: "private-binding" },
+          env: { TASKS: binding },
           binding: "TASKS",
-          tenantId: "tenant",
+          tenantId,
         }),
     ).toThrow(expect.objectContaining({ code: "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID" }));
   });
@@ -19,7 +23,7 @@ describe("CloudflareQueueTaskDispatcher", () => {
       .mockRejectedValueOnce(new Error("private-provider-cause"))
       .mockResolvedValueOnce(undefined);
     const dispatcher = new CloudflareQueueTaskDispatcher({
-      env: { TASKS: { send } },
+      env: { TASKS: { send, sendBatch: vi.fn() } },
       binding: "TASKS",
       tenantId: "trusted-tenant",
     });
@@ -52,7 +56,7 @@ describe("CloudflareQueueTaskDispatcher", () => {
   it("reserves the documented Cloudflare message budget before sending", async () => {
     const send = vi.fn().mockResolvedValue(undefined);
     const dispatcher = new CloudflareQueueTaskDispatcher({
-      env: { TASKS: { send } },
+      env: { TASKS: { send, sendBatch: vi.fn() } },
       binding: "TASKS",
       tenantId: "tenant",
     });
@@ -80,7 +84,7 @@ describe("CloudflareQueueTaskDispatcher", () => {
   ])("rejects unsupported messages before native publication", async ({ payload, options }) => {
     const send = vi.fn();
     const dispatcher = new CloudflareQueueTaskDispatcher({
-      env: { TASKS: { send } },
+      env: { TASKS: { send, sendBatch: vi.fn() } },
       binding: "TASKS",
       tenantId: "tenant",
     });

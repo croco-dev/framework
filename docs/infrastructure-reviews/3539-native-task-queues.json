@@ -9,7 +9,7 @@
         "docs/package-catalog.json": "5064fe1538a5f10a81e3acf70b35939be7f8a09833191f5fbcb482f969dd9a77",
         "packages/preset-cloudflare/package.json": "5bf9adb96ea7acbd96ad89155e7cd7f40a6811643131fb70512c4869375daaf9",
         "packages/preset-cloudflare/src/queue.ts": "39da4c048e14a18d555a036b765b4e03d23b011a4713228cf992a5148cd384a7",
-        "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "c18ea4b8724417e4e03c8a2870501afa1e0290b8aafd6bd189be02ef2a836cdd",
+        "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "cf7db81cdfaf070db713e0ab5348ffee3a0b00e11372a160b5bcfb4aa4540f8e",
         "packages/preset-cloudflare/src/queue/envelope.ts": "828afe3b049f0df4d6ccbd38013b773cde1fb25ec2ad44a3107989e05c843e78",
         "packages/preset-cloudflare/tsup.config.ts": "b22a3041808ca1c28627dc534c24ba61a443ac16e10e47b1cec740cf2977b507"
       },
