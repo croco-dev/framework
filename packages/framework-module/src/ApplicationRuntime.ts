@@ -1,5 +1,6 @@
 import {
   Container,
+  ShutdownManager,
   type ContainerScope,
   type Constructor,
   type DependencyGraphManifest,
@@ -592,13 +593,21 @@ export class ApplicationRuntime implements AsyncDisposable {
       }
     }
 
+    const disposeScopeResources = [
+      () => this.containerScope.run(ShutdownManager.disposeCurrentScope),
+      () => this.containerScope.dispose(),
+    ];
     try {
-      this.containerScope.dispose();
-    } catch (error) {
-      if (primaryFailure !== undefined) {
-        throw this.attachDisposalFailure(primaryFailure, error);
+      for (const disposeResource of disposeScopeResources) {
+        try {
+          disposeResource();
+        } catch (error) {
+          primaryFailure =
+            primaryFailure === undefined
+              ? error
+              : this.attachDisposalFailure(primaryFailure, error);
+        }
       }
-      throw error;
     } finally {
       this.state = "disposed";
     }
