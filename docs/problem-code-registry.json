@@ -30048,7 +30048,7 @@
       "sources": [
         {
           "file": "packages/rpc-codegen/src/libs/generate.ts",
-          "line": 118,
+          "line": 119,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -30108,7 +30108,7 @@
       "sources": [
         {
           "file": "packages/rpc-codegen/src/libs/generate.ts",
-          "line": 2110,
+          "line": 2148,
           "column": 38,
           "kind": "problem-metadata"
         }
@@ -30138,7 +30138,7 @@
       "sources": [
         {
           "file": "packages/rpc-codegen/src/libs/generate.ts",
-          "line": 2105,
+          "line": 2143,
           "column": 37,
           "kind": "problem-metadata"
         }
@@ -30168,7 +30168,7 @@
       "sources": [
         {
           "file": "packages/rpc-codegen/src/libs/generate.ts",
-          "line": 2100,
+          "line": 2138,
           "column": 37,
           "kind": "problem-metadata"
         }
@@ -30198,7 +30198,7 @@
       "sources": [
         {
           "file": "packages/rpc-codegen/src/libs/generate.ts",
-          "line": 124,
+          "line": 125,
           "column": 5,
           "kind": "problem-constructor"
         }
