@@ -592,10 +592,10 @@ export type CrocoProblemRegistry = {
       readonly title: "Internal Server Error";
       readonly cookbookPath: "/reference/problem-recovery-cookbook/#cloudflare-task-queue-publish-unconfirmed";
       readonly recovery: {
-        readonly cause: "Croco or an upstream dependency failed after accepting the request.";
-        readonly userAction: "Retry later only when the operation is idempotent or the caller owns retry safety.";
-        readonly operatorAction: "Use traces, logs, and upstream diagnostics to isolate the failing boundary.";
-        readonly retryability: "conditional";
+        readonly cause: "The dispatcher could not confirm whether the native Queue accepted the message.";
+        readonly userAction: "Reconcile the dispatch before republishing.";
+        readonly operatorAction: "Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.";
+        readonly retryability: "not-retryable";
         readonly redactionPolicy: "operator-only";
         readonly telemetry: {
           readonly eventName: "croco.problem.error";
@@ -25428,12 +25428,11 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
       cookbookPath:
         "/reference/problem-recovery-cookbook/#cloudflare-task-queue-publish-unconfirmed",
       recovery: {
-        cause: "Croco or an upstream dependency failed after accepting the request.",
-        userAction:
-          "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        cause: "The dispatcher could not confirm whether the native Queue accepted the message.",
+        userAction: "Reconcile the dispatch before republishing.",
         operatorAction:
-          "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
-        retryability: "conditional",
+          "Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.",
+        retryability: "not-retryable",
         redactionPolicy: "operator-only",
         telemetry: {
           eventName: "croco.problem.error",

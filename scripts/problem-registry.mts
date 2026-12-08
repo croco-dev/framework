@@ -4416,6 +4416,15 @@ const recoveryMetadataByCode = {
     redactionPolicy: "public",
     severity: "info",
   }),
+  CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED: recovery({
+    cause: "The dispatcher could not confirm whether the native Queue accepted the message.",
+    userAction: "Reconcile the dispatch before republishing.",
+    operatorAction:
+      "Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.",
+    retryability: "not-retryable",
+    redactionPolicy: "operator-only",
+    severity: "error",
+  }),
   "engagement-core/contact-policy-acceptance-unknown": recovery({
     cause: "Provider acceptance could not be durably confirmed for a contact policy reservation.",
     userAction:

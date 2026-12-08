@@ -127,7 +127,7 @@
       "classification": "pure-contract",
       "reason": "Generated Problem metadata covers the queue admission, publication and consumer failure codes.",
       "files": {
-        "packages/problems-core/src/generated/problem-code-registry.ts": "2d7e81057b96fdd843794f63864cd15f1fb3c6de3108966f969bd184585d0b03"
+        "packages/problems-core/src/generated/problem-code-registry.ts": "206f49f97a1ac8847851b64ea48015214877b07ea33e27801dd641e892c13efb"
       },
       "catalogRuntimes": [],
       "profiles": {

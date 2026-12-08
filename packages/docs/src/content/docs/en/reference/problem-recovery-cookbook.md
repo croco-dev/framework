@@ -42,7 +42,7 @@ This cookbook documents 1218 public Croco Problem codes. The deterministic JSON 
 | [`CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID`](#cloudflare-task-queue-consumer-invalid)                                                             | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`CLOUDFLARE_TASK_QUEUE_DISABLED`](#cloudflare-task-queue-disabled)                                                                             | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
 | [`CLOUDFLARE_TASK_QUEUE_OWNER_MISMATCH`](#cloudflare-task-queue-owner-mismatch)                                                                 | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
-| [`CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED`](#cloudflare-task-queue-publish-unconfirmed)                                                       | InternalServerError                                                                      |                     500 | conditional   | operator-only | active     |       1 |
+| [`CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED`](#cloudflare-task-queue-publish-unconfirmed)                                                       | InternalServerError                                                                      |                     500 | not-retryable | operator-only | active     |       1 |
 | [`CONFLICTING_PAGINATION`](#conflicting-pagination)                                                                                             | BadRequest                                                                               |                     400 | not-retryable | public        | active     |       1 |
 | [`CROCO_CHANGED_TEST_PLAN_INVALID`](#croco-changed-test-plan-invalid)                                                                           | ValidationError                                                                          |                     422 | not-retryable | public        | active     |       1 |
 | [`CROCO_CLI_JOBS_001`](#croco-cli-jobs-001)                                                                                                     | BadRequest                                                                               |                     400 | not-retryable | public        | active     |       1 |
@@ -1762,12 +1762,12 @@ Sources:
 
 - Category: `InternalServerError`
 - HTTP status: `500` Internal Server Error
-- Retryability: `conditional`
+- Retryability: `not-retryable`
 - Redaction policy: `operator-only`
 - Lifecycle: `active`
-- Cause: Croco or an upstream dependency failed after accepting the request.
-- User action: Retry later only when the operation is idempotent or the caller owns retry safety.
-- Operator action: Use traces, logs, and upstream diagnostics to isolate the failing boundary.
+- Cause: The dispatcher could not confirm whether the native Queue accepted the message.
+- User action: Reconcile the dispatch before republishing.
+- Operator action: Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.
 - Telemetry: `croco.problem.error` (error) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:
