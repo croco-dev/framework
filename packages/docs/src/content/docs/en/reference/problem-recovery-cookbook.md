@@ -1767,7 +1767,7 @@ Sources:
 - Lifecycle: `active`
 - Cause: The dispatcher could not confirm whether the native Queue accepted the message.
 - User action: Reconcile the dispatch before republishing.
-- Operator action: Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.
+- Operator action: Correlate the dispatch ID with delivery and execution evidence. For a deduplicated republish, confirm that the original execution record remains available in the same store and reuse the original application-supplied key and payload with the same application, queue, tenant, task, and idempotency policy. If the key or record is unavailable, confirm non-acceptance or use independent effect deduplication before republishing.
 - Telemetry: `croco.problem.error` (error) with `problem.code`, `problem.category`, `problem.status`
 
 Sources:

@@ -196,10 +196,11 @@ UTF-8 bytes, reserving space for [Cloudflare's message metadata](https://develop
 `execute()` returns the dispatch ID after the Queue confirms acceptance. The ID identifies
 the dispatch and provides no execution outcome. An unconfirmed-acceptance Problem
 includes the dispatch ID for diagnostic correlation and disables automatic retry.
-Reconcile delivery before publishing again. If the original dispatch carried an
-application-supplied idempotency key, reuse the same key and payload within the same
-application, queue, tenant and task. Without that key, establish non-acceptance or use an
-independent effect deduplication mechanism before republishing.
+Reconcile delivery before publishing again. For a deduplicated republish, confirm the
+original execution record remains available in the same store. Reuse the original
+application-supplied key and payload with the same application, queue, tenant, task and
+idempotency policy. If the key or record is unavailable, establish non-acceptance or use
+an independent effect deduplication mechanism before republishing.
 
 Bind `createCloudflareQueueHandler` to the Worker's native `queue(batch, env, ctx)`
 export with the owning runtime, exact queue name, stable application ID, tenant, explicit

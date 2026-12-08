@@ -594,7 +594,7 @@ export type CrocoProblemRegistry = {
       readonly recovery: {
         readonly cause: "The dispatcher could not confirm whether the native Queue accepted the message.";
         readonly userAction: "Reconcile the dispatch before republishing.";
-        readonly operatorAction: "Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.";
+        readonly operatorAction: "Correlate the dispatch ID with delivery and execution evidence. For a deduplicated republish, confirm that the original execution record remains available in the same store and reuse the original application-supplied key and payload with the same application, queue, tenant, task, and idempotency policy. If the key or record is unavailable, confirm non-acceptance or use independent effect deduplication before republishing.";
         readonly retryability: "not-retryable";
         readonly redactionPolicy: "operator-only";
         readonly telemetry: {
@@ -25431,7 +25431,7 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         cause: "The dispatcher could not confirm whether the native Queue accepted the message.",
         userAction: "Reconcile the dispatch before republishing.",
         operatorAction:
-          "Correlate the dispatch ID with delivery and execution evidence. Reuse the original application-supplied key and payload for the same application, queue, tenant, and task. Without that key, confirm non-acceptance or use independent effect deduplication before republishing.",
+          "Correlate the dispatch ID with delivery and execution evidence. For a deduplicated republish, confirm that the original execution record remains available in the same store and reuse the original application-supplied key and payload with the same application, queue, tenant, task, and idempotency policy. If the key or record is unavailable, confirm non-acceptance or use independent effect deduplication before republishing.",
         retryability: "not-retryable",
         redactionPolicy: "operator-only",
         telemetry: {
