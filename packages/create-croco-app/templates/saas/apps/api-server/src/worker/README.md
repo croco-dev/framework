@@ -62,7 +62,8 @@ declares the binding contract that Worker code generation checks against Wrangle
    name, payload and a stable idempotency key.
 
 Create the two Cloudflare queues before deploying that environment. It updates the same
-Worker as the default configuration and keeps one owner for its Cron schedules. Protect both the
+Worker as the default configuration and keeps one owner for its Cron schedules. Both
+configurations use the same Worker entry and require `nodejs_compat`. Protect both the
 producer binding and dead-letter messages as application resources. For the delivery
 contract and recovery behavior, see the
 [Workers host documentation](https://github.com/croco-dev/framework/tree/trunk/packages/preset-cloudflare#native-task-queues).

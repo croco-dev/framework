@@ -224,16 +224,19 @@ Wrangler. The DLQ retains original messages, so restrict access and set retentio
 their payloads. The adapter keeps internal TaskRunner errors off any parent delivery span.
 Application instrumentation and the execution ledger have their own data access controls.
 
-Set finite task timeouts below the Workers Queue wall-clock limit and reconcile
-expired attempts with `ExecutionManager.reconcileTimedOut()`. If the platform interrupts
-a task without a timeout, its record can remain running after redelivery ends. In an
-application-owned operator boundary, validate the record's provider, application, queue,
-tenant and task against your deployment before changing its state. After confirming the
-invocation has stopped, mark the record indeterminate with
-`ExecutionManager.timeout(executionId)`. Inspect external effects before calling
-`TaskRunner.recoverTimeout(executionId, reason)` for an indeterminate execution. Run
-recovery with the deployment's task registry, Worker service resolver and tenant request
-scope. Queue redelivery cannot restart terminal or indeterminate work.
+Set finite task timeouts below the Workers Queue wall-clock limit. Operators authorized
+for the entire execution store can use `ExecutionManager.reconcileTimedOut()` to mark
+expired attempts indeterminate. On a shared store, a queue-scoped operator must validate
+the provider, application, queue, tenant and task of each record before changing it.
+An interrupted task without a timeout can remain running after redelivery ends. Confirm
+the invocation has stopped before marking the record indeterminate with
+`ExecutionManager.timeout(executionId)`.
+
+Inspect external effects before calling `TaskRunner.recoverTimeout(executionId, reason)`.
+Use the deployment's task registry, Worker service resolver and tenant request scope.
+If no attempts remain, recovery can record the operator decision and still refuse
+another attempt. A replay requires a separate application decision. Queue redelivery
+cannot restart terminal or indeterminate work.
 
 This alpha path requires Workers with `nodejs_compat`. The workerd test runs native
 publication, queue callbacks, partial retries and DLQ delivery with a fixture execution

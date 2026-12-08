@@ -566,6 +566,7 @@ function writeSaasProviderPackageDependencies(
       "worker-crons.manifest.json",
       "scripts/worker-crons.ts",
       "src/workerScheduling.ts",
+      "src/workerTasks.ts",
     ]) {
       rmSync(join(targetDir, "apps", "api-server", path), { force: true });
     }

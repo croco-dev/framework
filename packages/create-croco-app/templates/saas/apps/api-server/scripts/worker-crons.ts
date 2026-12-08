@@ -3,7 +3,7 @@ import { compileDiGraph, writeDiGraph } from "@croco/esbuild-plugin";
 import type { CloudflareCronManifest } from "@croco/preset-cloudflare/scheduled";
 import { parse } from "smol-toml";
 import { ProblemFactory } from "@croco/problems-core";
-import { unstable_dev } from "wrangler";
+import { unstable_dev, unstable_readConfig } from "wrangler";
 import { workerDiOptions } from "../worker.di.config";
 import { generatedSaasProviderProfileManifest } from "../src/generatedSaasProviderProfile";
 
@@ -27,10 +27,13 @@ async function collectManifest(config: ReturnType<typeof parse>): Promise<Cloudf
     import { generatedDiGraph } from './worker-di.generated';
     import { compileCloudflareCrons } from '@croco/preset-cloudflare/scheduled';
     import { Problem } from '@croco/problems-core';
+    import { createWorkerQueueRegistry } from '../src/workerTasks';
     export default {
       fetch() {
         try {
-          return Response.json({ manifest: compileCloudflareCrons(generatedDiGraph) });
+          const manifest = compileCloudflareCrons(generatedDiGraph);
+          createWorkerQueueRegistry();
+          return Response.json({ manifest });
         } catch (error) {
           if (error instanceof Problem) return Response.json({ problem: error.toJSON() }, { status: 400 });
           throw error;
@@ -98,7 +101,11 @@ function validCloudflareResourceName(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
 }
 
-function validateTaskQueue(config: ReturnType<typeof parse>): void {
+function invalidQueueConfig(detail: string): never {
+  throw ProblemFactory.badRequest("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID", detail);
+}
+
+function validateTaskQueue(configPath: string, config: ReturnType<typeof parse>): void {
   const profile = generatedSaasProviderProfileManifest.cloudflareTaskQueue;
   const environments = config.env as
     | Record<
@@ -142,9 +149,22 @@ function validateTaskQueue(config: ReturnType<typeof parse>): void {
     consumer.max_retries < 0 ||
     consumer.max_retries > 100
   ) {
-    throw ProblemFactory.badRequest(
-      "CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID",
+    invalidQueueConfig(
       "Keep the task_queue environment on the same Worker and configure the profile's Queue binding, consumer, dead-letter queue and bounded retries.",
+    );
+  }
+  const defaults = unstable_readConfig({ config: configPath }, { hideWarnings: true });
+  const selected = unstable_readConfig(
+    { config: configPath, env: profile.environment },
+    { hideWarnings: true },
+  );
+  if (
+    !defaults.main ||
+    selected.main !== defaults.main ||
+    !selected.compatibility_flags.includes("nodejs_compat")
+  ) {
+    invalidQueueConfig(
+      "Use the same Worker entry for task_queue and retain the nodejs_compat compatibility flag.",
     );
   }
 }
@@ -154,7 +174,7 @@ async function main() {
   const configFile = "wrangler.toml";
   const config = readFileSync(configFile, "utf8");
   const parsed = parse(config);
-  validateTaskQueue(parsed);
+  validateTaskQueue(configFile, parsed);
   writeDiGraph(compileDiGraph({ baseDir: process.cwd(), ...workerDiOptions }));
   const manifest = await collectManifest(parsed);
   validateEnvironments(parsed, manifest);

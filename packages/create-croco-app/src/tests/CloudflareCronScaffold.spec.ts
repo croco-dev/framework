@@ -417,88 +417,88 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
     );
     const configPath = join(api, "wrangler.toml");
     const initialConfig = readFileSync(configPath, "utf8");
+    const defaults = unstable_readConfig({ config: configPath });
     const effective = unstable_readConfig(
       { config: configPath, env: "task_queue" },
       { hideWarnings: true },
     );
-    const [effectiveProducer] = effective.queues.producers ?? [];
-    const [effectiveConsumer] = effective.queues.consumers ?? [];
+    const { vars, queues } = effective;
+    const [producer] = queues.producers ?? [];
+    const [consumer] = queues.consumers ?? [];
+    if (!effective.main || !producer || !consumer)
+      throw new Error("Missing effective Worker Queue configuration");
+
     const resourceName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
     expect(effective.name).toMatch(resourceName);
-    expect(effective.name).toBe(unstable_readConfig({ config: configPath }).name);
-    expect(effectiveProducer?.queue).toMatch(resourceName);
-    expect(effectiveConsumer?.dead_letter_queue).toMatch(resourceName);
+    expect(effective.name).toBe(defaults.name);
+    expect(effective.main).toBe(defaults.main);
+    expect(effective.compatibility_flags).toContain("nodejs_compat");
+    expect(producer.queue).toMatch(resourceName);
+    expect(consumer.dead_letter_queue).toMatch(resourceName);
+    expect(defaults.queues.producers ?? []).toEqual([]);
+    expect(defaults.queues.consumers ?? []).toEqual([]);
+    expect(producer).toMatchObject({
+      binding: "CROCO_TASK_QUEUE",
+      queue: vars.CROCO_TASK_QUEUE_NAME,
+    });
+    expect(consumer.queue).toBe(producer.queue);
+    expect(consumer.dead_letter_queue).toBe(producer.queue + "-dlq");
+    expect(vars.CROCO_TASK_QUEUE_TENANT).toBe("");
+
     const run = (...args: string[]) =>
       spawnSync(
         process.execPath,
         ["--import", require.resolve("tsx"), "scripts/worker-crons.ts", ...args],
         { cwd: api, encoding: "utf8", timeout: 30_000 },
       );
-    writeFileSync(
-      configPath,
+    const expectConfigRejected = (substitute: string) => {
+      expect(substitute).not.toBe(initialConfig);
+      writeFileSync(configPath, substitute);
+      const result = run("--write");
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+    };
+    expectConfigRejected(
       initialConfig.replace(
-        'dead_letter_queue = "' + effectiveConsumer?.dead_letter_queue + '"',
-        'dead_letter_queue = "' + effectiveProducer?.queue + '"',
+        'dead_letter_queue = "' + consumer.dead_letter_queue + '"',
+        'dead_letter_queue = "' + producer.queue + '"',
       ),
     );
-    const drift = run("--write");
-    expect(drift.status, drift.stderr).toBe(1);
-    expect(drift.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
-    writeFileSync(
-      configPath,
+    expectConfigRejected(
       initialConfig.replace(
         "[[env.task_queue.queues.consumers]]",
         '[[env.task_queue.queues.consumers]]\ntype = "http_pull"',
       ),
     );
-    const pullConsumer = run("--write");
-    expect(pullConsumer.status, pullConsumer.stderr).toBe(1);
-    expect(pullConsumer.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
-    const environmentSection = initialConfig.indexOf("[env.task_queue]");
-    expect(environmentSection).toBeGreaterThan(0);
-    writeFileSync(configPath, initialConfig.slice(0, environmentSection));
-    const missingEnvironment = run();
-    expect(missingEnvironment.status, missingEnvironment.stderr).toBe(1);
-    expect(missingEnvironment.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
-
+    const environment = "[env.task_queue]";
+    expectConfigRejected(initialConfig.slice(0, initialConfig.indexOf(environment)));
+    for (const override of ['main = "src/workerTasks.ts"', "compatibility_flags = []"]) {
+      expectConfigRejected(initialConfig.replace(environment, environment + "\n" + override));
+    }
     writeFileSync(configPath, initialConfig);
-    const generated = run();
 
+    const duplicate = join(api, "src/worker/DuplicateReport.ts");
+    writeFileSync(
+      duplicate,
+      `
+      import { Component } from '@croco/framework-context';
+      import { Task } from '@croco/tasks-core';
+      @Component()
+      export class DuplicateReport {
+        @Task({ name: 'queued-report' })
+        run() {}
+      }
+    `,
+    );
+    const duplicateRegistration = run("--write");
+    expect(duplicateRegistration.status, duplicateRegistration.stderr).toBe(1);
+    expect(duplicateRegistration.stderr).toContain("tasks-core/duplicate-task-registration");
+    rmSync(duplicate);
+    const generated = run();
     expect(generated.status, generated.stderr).toBe(0);
-    const config = parse(readFileSync(configPath, "utf8")) as {
-      main: string;
-      compatibility_date: string;
-      compatibility_flags: string[];
-      queues?: unknown;
-      env: {
-        task_queue: {
-          vars: { CROCO_TASK_QUEUE_NAME: string; CROCO_TASK_QUEUE_TENANT: string };
-          queues: {
-            producers: [{ binding: string; queue: string }];
-            consumers: [
-              {
-                queue: string;
-                dead_letter_queue: string;
-                max_batch_size: number;
-                max_batch_timeout: number;
-                max_retries: number;
-              },
-            ];
-          };
-        };
-      };
-    };
-    const { vars, queues } = config.env.task_queue;
-    const [producer] = queues.producers;
-    const [consumer] = queues.consumers;
-    expect(config.queues).toBeUndefined();
-    expect(producer).toEqual({ binding: "CROCO_TASK_QUEUE", queue: vars.CROCO_TASK_QUEUE_NAME });
-    expect(consumer.queue).toBe(producer.queue);
-    expect(consumer.dead_letter_queue).toBe(producer.queue + "-dlq");
-    expect(vars.CROCO_TASK_QUEUE_TENANT).toBe("");
 
     const bundle = await build({
-      entryPoints: [join(api, config.main)],
+      entryPoints: [resolve(api, effective.main)],
       bundle: true,
       write: false,
       format: "esm",
@@ -526,8 +526,8 @@ it("consumes native task deliveries through the generated Worker and Wrangler qu
       },
       modules: true,
       script: output.text,
-      compatibilityDate: config.compatibility_date,
-      compatibilityFlags: config.compatibility_flags,
+      compatibilityDate: effective.compatibility_date,
+      compatibilityFlags: effective.compatibility_flags,
       bindings: { ...vars, CROCO_TASK_QUEUE_TENANT: "tenant-a" },
       queueProducers: { [producer.binding]: producer.queue },
       queueConsumers: {

@@ -70,12 +70,13 @@
       "classification": "deployment-profile",
       "reason": "The generated Cloudflare profile declares an opt-in Wrangler queue environment and wires a native task consumer.",
       "files": {
-        "packages/create-croco-app/src/generator.ts": "4113b3150e0ec06f31e308216d96669ea588d90c95f4fe78ab0c60dc7aa4a401",
+        "packages/create-croco-app/src/generator.ts": "b788c228a3f98f2112fd4d82196fe76f76d20abdf7d96306c3ebe8850b6c606e",
         "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
-        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "a7683c25a0048f82ef2e1039e57449015f9282cbda9f3de0429e5f7bdb52f520",
+        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "e656689a08b396020360303736b7060ca2130660772cf0a44b89e36698c4b49a",
         "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "88b74d4595ff6c4a0deeabf565c9ddcd70f5b14f05d479096a7581f6b37665d9",
-        "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "fbd7a73c6152f27261d142b7879c11ac7178daffdc484da70958e239120b96f5",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "a5939bd8c554faf06ac785fdaa0fbe6b54382d91cedea4eecc9a29de728527d5",
         "packages/create-croco-app/templates/saas/apps/api-server/src/workerScheduling.ts.hbs": "ae67b191803335bbdc38c2188533ecfe077a3c063188a041fcb65e082951274b",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerTasks.ts": "d7fe6d8431b79f0bb8e793c630b156666be294667df0202225049b50cfb40f16",
         "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs": "c8427cf78206b2332e8afc64e88f04777f2c8bcc469371546b85d784b8ea7050"
       },
       "catalogRuntimes": [],
