@@ -19542,7 +19542,7 @@ Sources:
 
 Sources:
 
-- `packages/rpc-codegen/src/libs/generate.ts:118:5` (problem-constructor)
+- `packages/rpc-codegen/src/libs/generate.ts:119:5` (problem-constructor)
 
 <a id="rpc-codegen-no-rest-controllers-found"></a>
 
@@ -19578,7 +19578,7 @@ Sources:
 
 Sources:
 
-- `packages/rpc-codegen/src/libs/generate.ts:2110:38` (problem-metadata)
+- `packages/rpc-codegen/src/libs/generate.ts:2148:38` (problem-metadata)
 
 <a id="rpc-codegen-query-key-input-unsupported"></a>
 
@@ -19596,7 +19596,7 @@ Sources:
 
 Sources:
 
-- `packages/rpc-codegen/src/libs/generate.ts:2105:37` (problem-metadata)
+- `packages/rpc-codegen/src/libs/generate.ts:2143:37` (problem-metadata)
 
 <a id="rpc-codegen-status-mismatch"></a>
 
@@ -19614,7 +19614,7 @@ Sources:
 
 Sources:
 
-- `packages/rpc-codegen/src/libs/generate.ts:2100:37` (problem-metadata)
+- `packages/rpc-codegen/src/libs/generate.ts:2138:37` (problem-metadata)
 
 <a id="rpc-codegen-unsupported-form-schema"></a>
 
@@ -19632,7 +19632,7 @@ Sources:
 
 Sources:
 
-- `packages/rpc-codegen/src/libs/generate.ts:124:5` (problem-constructor)
+- `packages/rpc-codegen/src/libs/generate.ts:125:5` (problem-constructor)
 
 <a id="saas-demo-application-bootstrap-failed"></a>
 
