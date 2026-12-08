@@ -882,6 +882,76 @@ describe("rpc-codegen round trip", () => {
   });
 
   it.each(["inline", "frontend-problems"] as const)(
+    "skips successful HEAD bodies and preserves Problem handling with the %s runtime",
+    async (problemRuntime) => {
+      const [file] = generateClientFiles(
+        [
+          {
+            controllerName: "HealthController",
+            methodName: "health",
+            httpMethod: "HEAD",
+            path: "/health",
+            routeContract: null,
+            params: [],
+            inputSchema: null,
+            inputSchemas: EMPTY_INPUT_SCHEMAS,
+            outputSchema: z.object({ ready: z.boolean() }) as unknown as RouteIR["outputSchema"],
+            problemResponses: [
+              {
+                code: "HEALTH_UNAVAILABLE",
+                category: ProblemCategory.InternalServerError,
+                status: 500,
+              },
+            ],
+            domain: "health",
+          },
+        ],
+        outDir,
+        { problemRuntime },
+      );
+      const { healthClient } = await importGeneratedClient(
+        `health-head-${problemRuntime}.ts`,
+        fs.readFileSync(file, "utf-8"),
+      );
+      const withBody = new Response("not JSON", { status: 200 });
+      const empty = new Response(null, {
+        status: 200,
+        headers: { "content-type": "application/json", "content-length": "14" },
+      });
+      const problem = {
+        type: "about:blank",
+        title: "Health unavailable",
+        status: 500,
+        code: "HEALTH_UNAVAILABLE",
+      };
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(withBody)
+        .mockResolvedValueOnce(empty)
+        .mockResolvedValueOnce(jsonResponse(problem, problem.status))
+        .mockResolvedValueOnce(jsonResponse(problem, problem.status));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(healthClient.health()).resolves.toBeUndefined();
+      expect(withBody.bodyUsed).toBe(false);
+      await expect(healthClient.healthResult()).resolves.toEqual({
+        ok: true,
+        data: undefined,
+        response: empty,
+      });
+      await expect(healthClient.health()).rejects.toMatchObject({ problem });
+      await expect(healthClient.healthResult()).resolves.toMatchObject({
+        ok: false,
+        kind: "problem",
+        code: problem.code,
+        status: problem.status,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock).toHaveBeenCalledWith("/health", { method: "HEAD" });
+    },
+  );
+
+  it.each(["inline", "frontend-problems"] as const)(
     "preserves response body cancellation with the %s problem runtime",
     async (problemRuntime) => {
       const routeIRs: RouteIR[] = [
@@ -2701,6 +2771,7 @@ async function importGeneratedClient(fileName: string, source: string) {
     };
     readonly healthClient: {
       readonly health: (options?: unknown) => Promise<unknown>;
+      readonly healthResult: (options?: unknown) => Promise<unknown>;
       readonly clear: () => Promise<unknown>;
       readonly fail: () => Promise<unknown>;
       readonly status: () => Promise<unknown>;

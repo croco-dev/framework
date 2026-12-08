@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "rpc-codegen",
+      "classification": "protocol-render",
+      "reason": "Generate a bodyless success contract for HTTP HEAD and use the existing HTTP failure readers in both Problem runtimes.",
+      "files": {
+        "packages/rpc-codegen/src/libs/generate.ts": "ac3b826bd2321f9c20f4e16f41f065895cb66ab2ef8d54ec87f905b7110cee6c"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generator handles successful HEAD responses through the standard Fetch Response contract without Kubernetes capabilities, storage, or lifecycle dependencies.",
+          "providers": [],
+          "constraints": ["The local Node HTTP round trip verifies the response contract."],
+          "references": [
+            "packages/rpc-codegen/src/libs/generate.ts",
+            "packages/rpc-codegen/src/tests/real-app.e2e.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Generated response handling needs no Lambda invocation APIs, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": ["The existing Lambda HTTP transport owns response framing."],
+          "references": [
+            "packages/rpc-codegen/src/libs/generate.ts",
+            "packages/transports-http/src/tests/LambdaAdapterConformance.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Generated response handling uses standard Fetch Response fields without Worker bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [
+            "The generated client uses the same response handling for both Problem runtimes."
+          ],
+          "references": [
+            "packages/rpc-codegen/src/libs/generate.ts",
+            "packages/rpc-codegen/src/tests/round-trip.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

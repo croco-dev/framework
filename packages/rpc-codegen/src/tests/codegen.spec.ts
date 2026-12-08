@@ -25,6 +25,7 @@ import {
   checkClientFilesFromContractGraph,
   checkGeneratedClientFiles,
   createFrontendActionManifestFromContractGraph,
+  createFrontendActionManifestFromRoutes,
   generateClientFiles,
   generateClientFilesFromContractGraph,
   type GenerateClientOptions,
@@ -279,6 +280,41 @@ describe("generateClientFiles", () => {
   afterEach(() => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
+
+  it(
+    "typechecks generated HEAD clients with undefined success data",
+    () => {
+      const route: RouteIR = {
+        ...createBasicRoute(),
+        httpMethod: "HEAD",
+        methodName: "readMetadata",
+        outputSchema: z.object({ id: z.string() }) as unknown as RouteIR["outputSchema"],
+      };
+      generateClientFiles([route], tempDir, { reactQuery: true });
+      const source = fs.readFileSync(path.join(tempDir, "user.ts"), "utf-8");
+
+      assertGeneratedReactQueryClientTypechecks(`${source}
+async function readMetadata() {
+  const data: undefined = await userClient.readMetadata();
+  const declaredOutput: undefined = undefined as ReadMetadataOutput;
+  const result = await userClient.readMetadataResult();
+  if (result.ok) {
+    const resultData: undefined = result.data;
+    void resultData;
+  }
+  const mutationData: undefined = await userMutations.readMetadata().mutationFn();
+  void data;
+  void mutationData;
+  void declaredOutput;
+}
+void readMetadata;
+`);
+      expect(createFrontendActionManifestFromRoutes([route]).actions[0]?.output).toEqual({
+        kind: "none",
+      });
+    },
+    GENERATED_CLIENT_TYPECHECK_TIMEOUT_MS,
+  );
 
   it(
     "typechecks and executes the generated barrel in native NodeNext ESM",

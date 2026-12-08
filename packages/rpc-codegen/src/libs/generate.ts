@@ -83,6 +83,7 @@ type GeneratedClientRouteWithAccess = GeneratedClientRoute & {
 type ResponseHelperOptions = {
   readonly hasOutputRoutes: boolean;
   readonly hasNoOutputRoutes: boolean;
+  readonly hasHeadRoutes: boolean;
   readonly hasFormRoutes: boolean;
   readonly hasPathParamRoutes: boolean;
   readonly hasQueryKeyInputs: boolean;
@@ -254,7 +255,8 @@ function emitClientFiles(
     };
   });
   const supportPath = path.join(outDir, "rpc.ts");
-  const supportContent = generateRpcSupport(options);
+  const supportContent =
+    generateRpcSupport(options) + (routes.some(isHeadRoute) ? generateHeadResponseSupport() : "");
   const indexPath = path.join(outDir, "index.ts");
   const indexContent = generateClientIndex(domainRouteGroups, options);
   const manifestSourceFile = options.manifestBundlePath
@@ -357,7 +359,7 @@ function createFrontendActionInputReference(
 function createFrontendActionOutputReference(
   route: GeneratedClientRoute,
 ): FrontendActionShapeReference {
-  if (!route.outputSchema) {
+  if (isHeadRoute(route) || !route.outputSchema) {
     return { kind: "none" };
   }
 
@@ -694,9 +696,11 @@ function generateDomainClient(domainRoutes: DomainRoutes, options: GenerateClien
     .map(generateFormArtifacts)
     .filter((artifact) => artifact.length > 0);
   const types = [...inputTypes, ...outputTypes, ...problemTypes];
+  const nonHeadRoutes = domainRoutes.routes.filter((route) => !isHeadRoute(route));
   const responseHelpers = getResponseHelpers({
-    hasOutputRoutes: domainRoutes.routes.some((route) => route.outputSchema),
-    hasNoOutputRoutes: domainRoutes.routes.some((route) => !route.outputSchema),
+    hasOutputRoutes: nonHeadRoutes.some((route) => route.outputSchema),
+    hasNoOutputRoutes: nonHeadRoutes.some((route) => !route.outputSchema),
+    hasHeadRoutes: nonHeadRoutes.length !== domainRoutes.routes.length,
     hasFormRoutes: formArtifacts.length > 0,
     hasPathParamRoutes: domainRoutes.routes.some(hasPathParams),
     hasQueryKeyInputs: domainRoutes.routes.some(needsInput),
@@ -1118,6 +1122,10 @@ function getResponseHelpers(options: ResponseHelperOptions): {
     valueHelpers.push("handleJsonResult");
   }
 
+  if (options.hasHeadRoutes) {
+    valueHelpers.push("readHeadResponse", "readHeadResult");
+  }
+
   if (options.hasNoOutputRoutes) {
     valueHelpers.push("readOptionalJsonResponse");
     valueHelpers.push("readOptionalJsonResult");
@@ -1167,6 +1175,36 @@ function getResponseHelperImports({
   const specifier = generatedModuleSpecifier("rpc");
   return `import { ${valueHelpers.join(", ")} } from '${specifier}';
 import type { ${typeHelpers.join(", ")} } from '${specifier}';\n`;
+}
+
+function generateHeadResponseSupport(): string {
+  return `
+export async function readHeadResponse(
+  response: Response,
+  telemetry?: RpcTelemetryRequestState,
+): Promise<undefined> {
+  if (!response.ok) {
+    return handleJsonResponse<undefined>(response, telemetry);
+  }
+
+  recordRpcTelemetrySuccess(response, telemetry);
+  return undefined;
+}
+
+export async function readHeadResult<Problem extends RpcDeclaredProblem>(
+  response: Response,
+  declaredProblems: readonly Problem[],
+  telemetry?: RpcTelemetryRequestState,
+): Promise<RpcClientResult<undefined, Problem>> {
+  if (!response.ok) {
+    return handleJsonResult<undefined, Problem>(response, declaredProblems, telemetry);
+  }
+
+  const result: RpcClientSuccess<undefined> = { ok: true, data: undefined, response };
+  recordRpcTelemetryResult(result, telemetry);
+  return result;
+}
+`;
 }
 
 function generateRpcSupport(options: GenerateClientOptions = {}): string {
@@ -2870,6 +2908,10 @@ function generateOutputType(route: GeneratedClientRoute): string {
     return "";
   }
 
+  if (isHeadRoute(route)) {
+    return `export type ${getOutputTypeName(route)} = undefined;`;
+  }
+
   assertOutputObjectKeysSupported(route, route.outputSchema);
 
   return `export type ${getOutputTypeName(route)} = ${zodTypeToTypeScript(route.outputSchema)};`;
@@ -3479,6 +3521,9 @@ function getHeadersExpression(route: GeneratedClientRoute): string {
 }
 
 function getResponseExpression(route: GeneratedClientRoute): string {
+  if (isHeadRoute(route)) {
+    return "readHeadResponse(response, request.telemetry)";
+  }
   if (!route.outputSchema) {
     return "readOptionalJsonResponse(response, request.telemetry)";
   }
@@ -3490,6 +3535,9 @@ function getResultResponseExpression(route: GeneratedClientRoute): string {
   const problemDeclarations = getProblemDeclarationsName(route);
   const problemType = getProblemTypeName(route);
 
+  if (isHeadRoute(route)) {
+    return `readHeadResult<${problemType}>(response, ${problemDeclarations}, request.telemetry)`;
+  }
   if (!route.outputSchema) {
     return `readOptionalJsonResult<${problemType}>(response, ${problemDeclarations}, request.telemetry)`;
   }
@@ -3498,11 +3546,7 @@ function getResultResponseExpression(route: GeneratedClientRoute): string {
 }
 
 function getReturnType(route: GeneratedClientRoute): string {
-  if (!route.outputSchema) {
-    return "Promise<unknown | undefined>";
-  }
-
-  return `Promise<${getOutputTypeName(route)}>`;
+  return `Promise<${getSuccessType(route)}>`;
 }
 
 function getResultReturnType(route: GeneratedClientRoute): string {
@@ -3510,6 +3554,9 @@ function getResultReturnType(route: GeneratedClientRoute): string {
 }
 
 function getSuccessType(route: GeneratedClientRoute): string {
+  if (isHeadRoute(route)) {
+    return "undefined";
+  }
   if (!route.outputSchema) {
     return "unknown | undefined";
   }
@@ -4285,6 +4332,10 @@ function hasLegacyBodyInput(route: GeneratedClientRoute): boolean {
     !route.inputSchemas.query &&
     !route.inputSchemas.headers,
   );
+}
+
+function isHeadRoute(route: GeneratedClientRoute): boolean {
+  return route.httpMethod.toUpperCase() === "HEAD";
 }
 
 function isMutationRoute(route: GeneratedClientRoute): boolean {

@@ -11,6 +11,7 @@ import {
   Body,
   Controller,
   Get,
+  Head,
   Header,
   HttpMethod,
   Param,
@@ -90,6 +91,16 @@ const getUserContract = defineRouteContract({
   ],
 });
 
+const headUserContract = defineRouteContract({
+  id: "real-app.users.head",
+  method: HttpMethod.HEAD,
+  path: "/users/:id/metadata",
+  operationId: "headUser",
+  params: z.object({ id: z.string() }),
+  response: z.object({ id: z.string() }),
+  problems: getUserContract.problems,
+});
+
 const createUserContract = defineRouteContract({
   id: "real-app.users.create",
   method: HttpMethod.POST,
@@ -109,6 +120,12 @@ type RecordedRequest = {
 };
 
 type GeneratedUsersModule = {
+  readonly createUsersClient: (config: { readonly baseUrl: string }) => {
+    readonly headUser: (input: { readonly path: { readonly id: string } }) => Promise<unknown>;
+    readonly headUserResult: (input: {
+      readonly path: { readonly id: string };
+    }) => Promise<unknown>;
+  };
   readonly usersClient: {
     readonly getUser: (
       input: {
@@ -182,6 +199,18 @@ class UsersController {
     };
   }
 
+  @Head(headUserContract)
+  @ProblemResponses(...routeProblemResponses(headUserContract))
+  headUser(
+    @Param(headUserContract, "id") id: RouteParam<typeof headUserContract, "id">,
+  ): RouteMethodReturn<typeof headUserContract> {
+    if (id === "missing") {
+      throw new UserNotFoundProblem(id);
+    }
+
+    return { id };
+  }
+
   @Post(createUserContract)
   createUser(
     @Body(createUserContract) body: RouteBody<typeof createUserContract>,
@@ -244,6 +273,46 @@ describe("rpc-codegen real app e2e", () => {
     propagation.disable();
     trace.disable();
     await tracerProvider.shutdown();
+  });
+
+  it("reads HEAD responses over the Croco HTTP listener", async () => {
+    const graph = buildContractGraph([UsersController], { strictSchemas: true });
+    generateClientFilesFromContractGraph(graph, outDir);
+    const { createUsersClient } = await importGeneratedUsersClient(
+      "users-head-listener.mjs",
+      fs.readFileSync(path.join(outDir, "users.ts"), "utf-8"),
+    );
+
+    const server = await app.listen(0);
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Expected the Croco HTTP listener to have a TCP address.");
+      }
+      const client = createUsersClient({ baseUrl: `http://127.0.0.1:${address.port}` });
+      const found = { path: { id: "ada" } };
+      const missing = { path: { id: "missing" } };
+
+      await expect(client.headUser(found)).resolves.toBeUndefined();
+      await expect(client.headUserResult(found)).resolves.toMatchObject({
+        ok: true,
+        data: undefined,
+        response: { status: 200, body: null },
+      });
+      await expect(client.headUser(missing)).rejects.toMatchObject({
+        name: "RpcClientResponseError",
+        response: { status: 404, body: null },
+      });
+      await expect(client.headUserResult(missing)).resolves.toMatchObject({
+        ok: false,
+        kind: "external",
+        response: { status: 404, body: null },
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
   });
 
   it("runs the generated RPC client against a real Croco HTTP app", async () => {
