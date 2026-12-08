@@ -612,28 +612,116 @@ describe("GraphQLServer listener lifecycle", () => {
     expect(listeners.every((listener) => !listener.listening)).toBe(true);
   });
 
-  it.each(["start", "stop"] as const)(
+  it.each(["initialize", "start"] as const)(
+    "should compile the schema and initialize Yoga once when initialize overlaps %s",
+    async (entrypoint) => {
+      const compileSchema = vi.spyOn(SchemaCompiler, "compileSchema");
+      const onYogaInit = vi.fn();
+      const server = new GraphQLServer({
+        schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+        plugins: [{ onYogaInit }],
+      });
+
+      const first = server.initialize();
+      const second = entrypoint === "start" ? server.start(0) : server.initialize();
+      await Promise.all([first, second]);
+      await server.initialize();
+
+      expect(compileSchema).toHaveBeenCalledTimes(1);
+      expect(onYogaInit).toHaveBeenCalledTimes(1);
+      if (entrypoint === "start") {
+        const address = listeners[0]?.address();
+        if (!address || typeof address === "string") throw new Error("Expected TCP address");
+        const response = await fetch(`http://localhost:${address.port}/graphql?query=%7Bhello%7D`);
+        expect(await response.json()).toEqual({ data: { hello: "Hello, GraphQL!" } });
+      } else {
+        const { data } = await executeQuery(server, "{ hello }");
+        expect(data).toEqual({ data: { hello: "Hello, GraphQL!" } });
+      }
+    },
+  );
+
+  it("should share a compilation failure with initialize and start and then retry", async () => {
+    const failure = new GraphQLResolversNotConfiguredProblem();
+    const compile = SchemaCompiler.compileSchema;
+    const compileSchema = vi.spyOn(SchemaCompiler, "compileSchema").mockRejectedValue(failure);
+    const onYogaInit = vi.fn();
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      plugins: [{ onYogaInit }],
+    });
+
+    await Promise.all([
+      expect(server.initialize()).rejects.toBe(failure),
+      expect(server.initialize()).rejects.toBe(failure),
+      expect(server.start(0)).rejects.toBe(failure),
+    ]);
+    expect(compileSchema).toHaveBeenCalledTimes(1);
+    expect(onYogaInit).not.toHaveBeenCalled();
+    expect(listeners).toHaveLength(0);
+
+    compileSchema.mockImplementation(compile);
+    await server.start(0);
+    await server.initialize();
+    expect(compileSchema).toHaveBeenCalledTimes(2);
+    expect(onYogaInit).toHaveBeenCalledTimes(1);
+    expect(listeners[0].listening).toBe(true);
+  });
+
+  it("should let a start admitted during initialization failure observe that failure", async () => {
+    let signalCompilationStarted: (() => void) | undefined;
+    const compilationStarted = new Promise<void>((resolve) => {
+      signalCompilationStarted = resolve;
+    });
+    let rejectCompilation: ((error: unknown) => void) | undefined;
+    const compileSchema = vi.spyOn(SchemaCompiler, "compileSchema").mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCompilation = reject;
+          signalCompilationStarted?.();
+        }),
+    );
+    const server = createGraphQLServer();
+    const failure = new GraphQLResolversNotConfiguredProblem();
+    let initializationRejected = false;
+    const initialization = server.initialize().catch((error: unknown) => {
+      initializationRejected = true;
+      return error;
+    });
+
+    await compilationStarted;
+    rejectCompilation?.(failure);
+    // Admit start after compilation rejects, while the public initialization is still settling.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(initializationRejected).toBe(false);
+    await expect(server.start(0)).rejects.toBe(failure);
+    await expect(initialization).resolves.toBe(failure);
+    expect(compileSchema).toHaveBeenCalledTimes(1);
+    expect(listeners).toHaveLength(0);
+
+    await server.start(0);
+    expect(compileSchema).toHaveBeenCalledTimes(2);
+    expect(listeners[0].listening).toBe(true);
+  });
+
+  it.each(["initialize", "start", "stop"] as const)(
     "should coordinate %s reentered from a Yoga initialization hook",
     async (operation) => {
-      let reentered = false;
       let nested: Promise<void> | undefined;
+      const onYogaInit = vi.fn(() => {
+        if (onYogaInit.mock.calls.length > 1) return;
+        nested = operation === "start" ? server.start(0) : server[operation]();
+      });
       const server = new GraphQLServer({
         schema: buildSchema("type Query { sample: String }"),
-        plugins: [
-          {
-            onYogaInit() {
-              if (reentered) return;
-              reentered = true;
-              nested = operation === "start" ? server.start(0) : server.stop();
-            },
-          },
-        ],
+        plugins: [{ onYogaInit }],
       });
       await server.start(0);
-      expect(reentered).toBe(true);
+      expect(onYogaInit).toHaveBeenCalledTimes(1);
       await nested;
       expect(listeners).toHaveLength(1);
-      expect(listeners[0].listening).toBe(operation === "start");
+      expect(listeners[0].listening).toBe(operation !== "stop");
       await server.stop();
       expect(listeners[0].listening).toBe(false);
     },

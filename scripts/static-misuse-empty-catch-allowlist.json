@@ -51,7 +51,7 @@
     {
       "package": "@croco/transports-graphql",
       "file": "packages/transports-graphql/src/libs/GraphQLServer.ts",
-      "line": 239,
+      "line": 251,
       "excerpt": "} catch {",
       "reason": "Reviewed 2026-10-30 (#4004): The catch encloses only optional Logger resolution and the startup info message after the Node server is listening. Logging failure must not reject an otherwise bound server; listen errors use the separate onError rejection path. This exemption does not cover request or schema failures.",
       "owner": "framework-error-handling",

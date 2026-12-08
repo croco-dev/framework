@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "transports-graphql",
+      "classification": "runtime-adapter",
+      "reason": "GraphQLServer shares schema compilation and Yoga initialization per instance. Failed initialization leaves the instance available for a later retry.",
+      "files": {
+        "packages/transports-graphql/src/libs/GraphQLServer.ts": "7f8e6d34dcc1f02eb67f404fb2ac5940a0889456fdd1c27efc86a8243d145892"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The standalone Node server serves a GraphQL query over HTTP after overlapping initialize and start calls compile the schema and initialize Yoga once.",
+          "providers": ["@croco/transports-graphql"],
+          "constraints": [
+            "The test runs a local Node listener. Kubernetes cluster execution is unverified."
+          ],
+          "references": [
+            "packages/transports-graphql/src/libs/GraphQLServer.ts",
+            "packages/transports-graphql/src/tests/GraphQLServer.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-graphql/src/tests/GraphQLServer.spec.ts",
+            "testName": "GraphQLServer listener lifecycle should compile the schema and initialize Yoga once when initialize overlaps start",
+            "sha256": "12979963126785ed2dc8a2fc50feb2371f10b37b2e7e076434b14c97cede0fbb"
+          }
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "A Node GraphQLServer used as a Lambda fetch handler shares initialization within the same server instance.",
+          "providers": ["@croco/transports-graphql"],
+          "constraints": [
+            "Await initialization before serving the invocation via getHandler(). The Lambda path does not use the Node listener.",
+            "No live Lambda invocation was verified."
+          ],
+          "references": [
+            "examples/workers-protocols/src/tests/WorkersProtocols.spec.ts",
+            "packages/transports-graphql/src/libs/GraphQLServer.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The Workers runtime uses the separate fetch entrypoint. The initialization change belongs to the Node GraphQLServer.",
+          "providers": ["@croco/transports-graphql/fetch"],
+          "constraints": ["The Worker isolate serves requests through its Fetch handler."],
+          "references": [
+            "packages/transports-graphql/src/fetch.ts",
+            "examples/workers-protocols/src/worker.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
