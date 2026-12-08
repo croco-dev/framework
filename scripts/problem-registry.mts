@@ -3927,6 +3927,15 @@ const recoveryMetadataByCode = {
     redactionPolicy: "public",
     severity: "info",
   }),
+  "transports-graphql/yoga-disposal-failed": recovery({
+    cause: "The GraphQL Yoga runtime failed while disposing plugin resources.",
+    userAction: "Report the failed shutdown to the application operator.",
+    operatorAction:
+      "Inspect the shutdown cause, including any listener error. Reconcile resources left open by the failed cleanup before restarting.",
+    retryability: "not-retryable",
+    redactionPolicy: "operator-only",
+    severity: "error",
+  }),
   HYPERDRIVE_SMOKE_CHECK_FAILED: recovery({
     cause:
       "The repository Hyperdrive HTTP/SQL smoke verifier rejected a configuration or observed result.",

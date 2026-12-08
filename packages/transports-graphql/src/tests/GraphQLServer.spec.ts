@@ -9,6 +9,7 @@ import {
   Server,
 } from "node:http";
 import { connect } from "node:net";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { Container, Context } from "@croco/framework-context";
 import { Logger } from "@croco/framework-logger";
 import { Problem, ProblemCategory } from "@croco/problems-core";
@@ -798,6 +799,132 @@ describe("GraphQLServer stop", () => {
     await expect(new GraphQLServer().stop()).resolves.toBeUndefined();
   });
 
+  it("should close the Node listener and await Yoga disposal once per start", async () => {
+    let signalDisposal: (() => void) | undefined;
+    const disposalStarted = new Promise<void>((resolve) => {
+      signalDisposal = resolve;
+    });
+    let finishDisposal: (() => void) | undefined;
+    const cleanup = new Promise<void>((resolve) => {
+      finishDisposal = resolve;
+    });
+    const onYogaInit = vi.fn();
+    const onDispose = vi.fn(() => {
+      signalDisposal?.();
+      return cleanup;
+    });
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      plugins: [{ onYogaInit, onDispose }],
+    });
+
+    await server.start(0);
+    try {
+      const listener = Reflect.get(server, "server") as Server;
+      const onClose = vi.fn();
+      listener.once("close", onClose);
+      const response = await fetch(
+        `http://localhost:${listeningPort(server)}/graphql?query=%7Bhello%7D`,
+      );
+      expect(await response.json()).toEqual({ data: { hello: "Hello, GraphQL!" } });
+      const stopping = Promise.all([server.stop(), server.stop()]);
+      try {
+        expect(
+          await withinShutdownDeadline(
+            Promise.race([disposalStarted.then(() => "disposing"), stopping.then(() => "stopped")]),
+          ),
+        ).toBe("disposing");
+        expect(await Promise.race([stopping.then(() => "stopped"), nextTurn("pending")])).toBe(
+          "pending",
+        );
+        expect(listener.listening).toBe(false);
+        expect(onClose).toHaveBeenCalledOnce();
+        expect(onDispose).toHaveBeenCalledTimes(1);
+      } finally {
+        finishDisposal?.();
+        await withinShutdownDeadline(stopping);
+      }
+
+      await server.stop();
+      expect(onDispose).toHaveBeenCalledTimes(1);
+      expect(onYogaInit).toHaveBeenCalledTimes(1);
+      await server.start(0);
+      expect(onYogaInit).toHaveBeenCalledTimes(2);
+      await server.stop();
+      expect(onDispose).toHaveBeenCalledTimes(2);
+    } finally {
+      await withinShutdownDeadline(server.stop());
+    }
+  });
+
+  it("should dispose Yoga after initialize without opening a listener", async () => {
+    const onDispose = vi.fn();
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      plugins: [{ onDispose }],
+    });
+    await server.initialize();
+    const handler = server.getHandler();
+    expect((await executeQuery(server, "{ hello }")).data).toEqual({
+      data: { hello: "Hello, GraphQL!" },
+    });
+
+    await server.stop();
+    expect(onDispose).toHaveBeenCalledTimes(1);
+    expect(() => server.getHandler()).toThrow(GraphQLServerNotInitializedProblem);
+
+    await server.initialize();
+    await expect(
+      handler(new Request("http://localhost/graphql?query=%7Bhello%7D")),
+    ).rejects.toBeInstanceOf(GraphQLServerNotInitializedProblem);
+    expect((await executeQuery(server, "{ hello }")).data).toEqual({
+      data: { hello: "Hello, GraphQL!" },
+    });
+    await server.stop();
+    expect(onDispose).toHaveBeenCalledTimes(2);
+  });
+
+  it("should dispose Yoga when stop overlaps standalone initialization", async () => {
+    const onDispose = vi.fn();
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      plugins: [{ onDispose }],
+    });
+
+    await Promise.all([server.initialize(), server.stop()]);
+    expect(onDispose).toHaveBeenCalledTimes(1);
+    expect(() => server.getHandler()).toThrow(GraphQLServerNotInitializedProblem);
+  });
+
+  it("should report Yoga disposal failure after closing the listener", async () => {
+    const failure = new Error("plugin cleanup failed");
+    const onDispose = vi.fn().mockRejectedValueOnce(failure);
+    const server = new GraphQLServer({
+      schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
+      plugins: [{ onDispose }],
+    });
+
+    await server.start(0);
+    const listener = Reflect.get(server, "server") as Server;
+    try {
+      const results = await withinShutdownDeadline(
+        Promise.allSettled([server.stop(), server.stop()]),
+      );
+      expect(results[0]).toMatchObject({
+        status: "rejected",
+        reason: { code: "transports-graphql/yoga-disposal-failed", cause: failure },
+      });
+      expect(results[1]).toEqual(results[0]);
+      expect(listener.listening).toBe(false);
+      await expect(server.stop()).resolves.toBeUndefined();
+      expect(onDispose).toHaveBeenCalledTimes(1);
+      await server.start(0);
+    } finally {
+      await withinShutdownDeadline(server.stop());
+    }
+    expect(onDispose).toHaveBeenCalledTimes(2);
+  });
+
   it("should resolve when stopped again after shutdown", async () => {
     const server = new GraphQLServer({
       schemaOptions: { resolvers: [UserResolver], autoDiscover: false },
@@ -1145,7 +1272,11 @@ describe("GraphQLServer integration", () => {
     const headers = new Headers({ "x-test-header": "preserved" });
     headers.append("set-cookie", "session=session-token; HttpOnly; Path=/");
     headers.append("set-cookie", "csrf=csrf-token; SameSite=Strict; Path=/");
-    Reflect.set(testServer, "yogaHandler", async () => new Response("ok", { headers }));
+    Reflect.set(
+      Reflect.get(testServer, "yoga"),
+      "fetch",
+      async () => new Response("ok", { headers }),
+    );
 
     await testServer.start(0);
 
@@ -1173,7 +1304,7 @@ describe("GraphQLServer integration", () => {
     });
 
     await testServer.initialize();
-    Reflect.set(testServer, "yogaHandler", async (request: Request) => {
+    Reflect.set(Reflect.get(testServer, "yoga"), "fetch", async (request: Request) => {
       executionSignal = request.signal;
       await new Promise((resolve) => setTimeout(resolve, 250));
       return new Response("late response");
@@ -1332,7 +1463,7 @@ describe("GraphQLServer integration", () => {
     });
 
     await testServer.initialize();
-    Reflect.set(testServer, "yogaHandler", async (request: Request) => {
+    Reflect.set(Reflect.get(testServer, "yoga"), "fetch", async (request: Request) => {
       const signal = request.signal;
       resolveExecutionSignal?.(signal);
       return new Promise<Response>((_resolve, reject) => {
@@ -1551,7 +1682,7 @@ describe("GraphQLServer integration", () => {
       });
       await testServer.initialize();
       const yogaHandler = vi.fn(async (request: Request) => new Response(request.url));
-      Reflect.set(testServer, "yogaHandler", yogaHandler);
+      Reflect.set(Reflect.get(testServer, "yoga"), "fetch", yogaHandler);
       await testServer.start(0);
 
       try {
@@ -1727,7 +1858,7 @@ describe("GraphQLServer integration", () => {
     });
 
     await testServer.initialize();
-    Reflect.set(testServer, "yogaHandler", async () => {
+    Reflect.set(Reflect.get(testServer, "yoga"), "fetch", async () => {
       throw new TestGraphQLProblem(
         "ACCESS_DENIED",
         ProblemCategory.Forbidden,
@@ -1770,7 +1901,7 @@ describe("GraphQLServer integration", () => {
     });
 
     await testServer.initialize();
-    Reflect.set(testServer, "yogaHandler", async () => {
+    Reflect.set(Reflect.get(testServer, "yoga"), "fetch", async () => {
       throw new Error("provider credential leaked");
     });
     await testServer.start(0);
@@ -1823,7 +1954,7 @@ describe("GraphQLServer integration", () => {
         },
       },
     );
-    Reflect.set(testServer, "yogaHandler", async () => yogaResponse);
+    Reflect.set(Reflect.get(testServer, "yoga"), "fetch", async () => yogaResponse);
     await testServer.start(0);
 
     try {

@@ -6,6 +6,7 @@ import {
   createProblemResponseDetail,
   createProblemResponseExtensions,
   Problem,
+  ProblemFactory,
   resolveProblemResponseRedactionPolicy,
 } from "@croco/problems-core";
 import {
@@ -19,7 +20,8 @@ import {
   GraphQLServerNotInitializedProblem,
 } from "./problems/GraphQLTransportProblems";
 import type { GraphQLServerOptions } from "./types";
-import { createYogaHandler, runInGraphQLRequestContext } from "./GraphQLFetchHandler";
+import { createYogaRuntime, runInGraphQLRequestContext } from "./GraphQLFetchHandler";
+import type { YogaRuntime } from "./GraphQLFetchHandler";
 
 import { runWithGraphQLResponseScope } from "./GraphQLResponseScope";
 
@@ -44,7 +46,7 @@ const DEFAULT_MAX_BODY_SIZE_BYTES = 1024 * 1024;
 const MAX_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 export class GraphQLServer {
-  private yogaHandler: YogaHandler | null = null;
+  private yoga: YogaRuntime | null = null;
   private server: Server | null = null;
   private initializationPromise: Promise<void> | null = null;
   private startPromise: Promise<void> | null = null;
@@ -66,6 +68,11 @@ export class GraphQLServer {
   }
 
   initialize(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise.then(() => this.initialize());
+    return this.ensureYogaInitialized();
+  }
+
+  private ensureYogaInitialized(): Promise<void> {
     this.initializationPromise ??= Promise.resolve()
       .then(() => this.initializeYoga())
       .catch((error: unknown) => {
@@ -105,7 +112,7 @@ export class GraphQLServer {
       throw new GraphQLSchemaNotConfiguredProblem();
     }
 
-    this.yogaHandler = createYogaHandler({
+    this.yoga = createYogaRuntime({
       schema: graphqlSchema,
       context,
       graphqlEndpoint,
@@ -115,14 +122,20 @@ export class GraphQLServer {
   }
 
   getHandler(): YogaHandler {
-    if (!this.yogaHandler) {
+    const yoga = this.yoga;
+    if (!yoga || this.stopPromise) {
       throw new GraphQLServerNotInitializedProblem();
     }
-    const yoga = this.yogaHandler;
-    return async (request: Request) =>
-      runWithGraphQLResponseScope(request, yoga, (error) =>
-        this.recordNodeRequestFailure(error, "response-body"),
+    return async (request: Request) => {
+      if (this.yoga !== yoga || this.stopPromise) {
+        throw new GraphQLServerNotInitializedProblem();
+      }
+      return runWithGraphQLResponseScope(
+        request,
+        (request) => yoga.fetch(request),
+        (error) => this.recordNodeRequestFailure(error, "response-body"),
       );
+    };
   }
 
   start(port: number): Promise<void> {
@@ -145,9 +158,9 @@ export class GraphQLServer {
   }
 
   private async startListener(port: number): Promise<void> {
-    await this.initialize();
+    await this.ensureYogaInitialized();
 
-    if (!this.yogaHandler) {
+    if (!this.yoga) {
       throw new GraphQLServerNotInitializedProblem("Server not initialized.");
     }
 
@@ -182,12 +195,12 @@ export class GraphQLServer {
             signal: abortScope.signal,
           });
 
-          if (!this.yogaHandler) {
+          if (!this.yoga) {
             throw new GraphQLServerNotInitializedProblem("Server not initialized.");
           }
 
           phase = "yoga-execution";
-          const response = await this.yogaHandler(request);
+          const response = await this.yoga.fetch(request);
           abortScope.signal.throwIfAborted();
 
           phase = "response-headers";
@@ -541,15 +554,49 @@ export class GraphQLServer {
   stop(): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
 
-    if (!this.startPromise && !this.server) return Promise.resolve();
+    const pending = this.startPromise ?? (this.yoga ? null : this.initializationPromise);
+    if (!pending && !this.server && !this.yoga) return Promise.resolve();
 
-    const closing = this.startPromise
-      ? this.startPromise.catch(() => undefined).then(() => this.closeListener())
-      : this.closeListener();
+    const closing = pending
+      ? pending.then(
+          () => this.closeResources(),
+          () => this.closeResources(),
+        )
+      : this.closeResources();
     this.stopPromise = closing.finally(() => {
       this.stopPromise = null;
     });
     return this.stopPromise;
+  }
+
+  private async closeResources(): Promise<void> {
+    const [listener] = await Promise.allSettled([this.closeListener()]);
+    const yoga = this.yoga;
+    this.yoga = null;
+    this.initializationPromise = null;
+
+    try {
+      await yoga?.dispose();
+    } catch (error) {
+      const disposalError =
+        error instanceof Error
+          ? error
+          : new Error("Yoga disposal rejected with a non-Error value.", { cause: error });
+      const cause =
+        listener.status === "rejected"
+          ? new AggregateError(
+              [listener.reason, disposalError],
+              "GraphQL listener and Yoga disposal failed.",
+            )
+          : disposalError;
+      throw ProblemFactory.internalServerError(
+        "transports-graphql/yoga-disposal-failed",
+        "Failed to dispose the GraphQL Yoga runtime.",
+        { cause },
+      );
+    }
+
+    if (listener.status === "rejected") throw listener.reason;
   }
 
   private closeListener(): Promise<void> {

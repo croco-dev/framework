@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1209;
+  readonly problemCount: 1210;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -22717,6 +22717,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "transports-graphql/yoga-disposal-failed";
+      readonly category: "InternalServerError";
+      readonly status: 500;
+      readonly title: "Internal Server Error";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#transports-graphql-yoga-disposal-failed";
+      readonly recovery: {
+        readonly cause: "The GraphQL Yoga runtime failed while disposing plugin resources.";
+        readonly userAction: "Report the failed shutdown to the application operator.";
+        readonly operatorAction: "Inspect the shutdown cause, including any listener error. Reconcile resources left open by the failed cleanup before restarting.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "operator-only";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.error";
+          readonly severity: "error";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "transports-http/body-limit-invalid-configuration";
       readonly category: "InternalServerError";
       readonly status: 500;
@@ -24568,7 +24588,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1209,
+  problemCount: 1210,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -51005,6 +51025,29 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         operatorAction:
           "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
         retryability: "conditional",
+        redactionPolicy: "operator-only",
+        telemetry: {
+          eventName: "croco.problem.error",
+          severity: "error",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "transports-graphql/yoga-disposal-failed",
+      category: "InternalServerError",
+      status: 500,
+      title: "Internal Server Error",
+      cookbookPath: "/reference/problem-recovery-cookbook/#transports-graphql-yoga-disposal-failed",
+      recovery: {
+        cause: "The GraphQL Yoga runtime failed while disposing plugin resources.",
+        userAction: "Report the failed shutdown to the application operator.",
+        operatorAction:
+          "Inspect the shutdown cause, including any listener error. Reconcile resources left open by the failed cleanup before restarting.",
+        retryability: "not-retryable",
         redactionPolicy: "operator-only",
         telemetry: {
           eventName: "croco.problem.error",

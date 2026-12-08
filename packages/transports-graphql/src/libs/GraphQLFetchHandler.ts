@@ -8,7 +8,10 @@ import type { Plugin } from "graphql-yoga";
 import type { GraphQLSchema } from "graphql";
 import type { GraphQLServerOptions } from "./types";
 
-type YogaHandler = (request: Request) => Promise<Response>;
+export type YogaRuntime = {
+  fetch(request: Request): Promise<Response>;
+  dispose(): Promise<void> | void;
+};
 type GraphQLExecutionContextValue = Record<string, unknown> & {
   tenantId?: unknown;
   user?: unknown;
@@ -60,11 +63,11 @@ export function createGraphQLFetchHandler(
       "Fetch-only GraphQL transport does not support subscriptions. Use a schema without subscription fields.",
     );
   }
-  const handler = createYogaHandler(options, true);
-  return async (request) => runInGraphQLRequestContext(() => handler(request));
+  const yoga = createYogaRuntime(options, true);
+  return async (request) => runInGraphQLRequestContext(() => yoga.fetch(request));
 }
 
-export function createYogaHandler(options: GraphQLFetchOptions, fetchOnly = false): YogaHandler {
+export function createYogaRuntime(options: GraphQLFetchOptions, fetchOnly = false): YogaRuntime {
   const { schema: graphqlSchema, context, graphqlEndpoint = "/graphql", cors, plugins } = options;
   const yoga = createYoga({
     schema: graphqlSchema,
@@ -87,7 +90,12 @@ export function createYogaHandler(options: GraphQLFetchOptions, fetchOnly = fals
     },
   });
 
-  return yoga.fetch.bind(yoga) as YogaHandler;
+  return {
+    async fetch(request) {
+      return yoga.fetch(request);
+    },
+    dispose: () => yoga.dispose(),
+  };
 }
 
 export function runInGraphQLRequestContext<T>(fn: () => Promise<T> | T): Promise<T> | T {
