@@ -70,7 +70,7 @@
       "classification": "deployment-profile",
       "reason": "The generated Cloudflare profile declares an opt-in Wrangler queue environment and wires a native task consumer.",
       "files": {
-        "packages/create-croco-app/src/generator.ts": "b788c228a3f98f2112fd4d82196fe76f76d20abdf7d96306c3ebe8850b6c606e",
+        "packages/create-croco-app/src/generator.ts": "8a8842b1090a0ab966b5e0e79ef515f9362c69b36a5cc2664b5582ef9419df28",
         "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
         "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "8760afb01aee81794f23b6d9cca78c864c257536dd90ba50991a6e83afc0dd8e",
         "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "88b74d4595ff6c4a0deeabf565c9ddcd70f5b14f05d479096a7581f6b37665d9",

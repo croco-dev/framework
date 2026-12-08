@@ -1,6 +1,5 @@
 import { execSync, spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   DEFAULT_TENANT_MODEL,
   createTenantModelManifest,
@@ -12,6 +11,7 @@ import {
   stringifyRuntimeCapabilityManifest,
 } from "@croco/framework-context";
 import type { RuntimeCompositionManifest } from "@croco/framework-context";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import packageRoles from "./data/package-roles.json";

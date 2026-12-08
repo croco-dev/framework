@@ -513,8 +513,9 @@ it('real host', async () => {
         "packages/create-croco-app/templates/addons/agent-rules/.agents/skills/croco";
       cpSync(join(repository, generated), join(root, generated), { recursive: true });
       symlinkSync(join(repository, "examples"), join(root, "examples"));
-      const sqsExample = "packages/tasks-sqs/README.md";
-      write(root, sqsExample, readFileSync(join(repository, sqsExample), "utf8"));
+      for (const path of ["packages/tasks-sqs/README.md", "packages/preset-cloudflare/README.md"]) {
+        write(root, path, readFileSync(join(repository, path), "utf8"));
+      }
       const apiTemplate = "packages/create-croco-app/templates/saas/apps/api-server/src";
       for (const file of [
         "compositionRoot.ts",
