@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from "vitest";
+import { CloudflareQueueTaskDispatcher } from "../queue";
+
+describe("CloudflareQueueTaskDispatcher", () => {
+  it("requires a native producer binding and tenant", () => {
+    expect(
+      () =>
+        new CloudflareQueueTaskDispatcher({
+          env: { TASKS: "private-binding" },
+          binding: "TASKS",
+          tenantId: "tenant",
+        }),
+    ).toThrow(expect.objectContaining({ code: "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID" }));
+  });
+
+  it("confirms acceptance only after native send resolves and redacts a rejected send", async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("private-provider-cause"))
+      .mockResolvedValueOnce(undefined);
+    const dispatcher = new CloudflareQueueTaskDispatcher({
+      env: { TASKS: { send } },
+      binding: "TASKS",
+      tenantId: "trusted-tenant",
+    });
+    await expect(
+      dispatcher.execute("reports", null, { idempotencyKey: "logical-run" }),
+    ).rejects.toMatchObject({
+      code: "CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED",
+      detail: "Queue acceptance could not be confirmed. Inspect delivery before retrying.",
+      extensions: { outcome: "unknown", retryable: false },
+    });
+    const { messageId } = await dispatcher.execute("reports", null, {
+      idempotencyKey: "logical-run",
+      delay: 4,
+    });
+    const [body, options] = send.mock.lastCall ?? [];
+    expect(JSON.parse(body as string)).toEqual({
+      version: 1,
+      tenantId: "trusted-tenant",
+      taskId: "reports",
+      dispatchId: messageId,
+      idempotencyKey: "logical-run",
+      payload: null,
+    });
+    expect(options).toEqual({ contentType: "text", delaySeconds: 4 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { payload: undefined, options: {} },
+    { payload: "한".repeat(45_000), options: {} },
+    { payload: null, options: { delay: 86_401 } },
+    { payload: null, options: { headers: { authorization: "private-header" } } },
+  ])("rejects unsupported messages before native publication", async ({ payload, options }) => {
+    const send = vi.fn();
+    const dispatcher = new CloudflareQueueTaskDispatcher({
+      env: { TASKS: { send } },
+      binding: "TASKS",
+      tenantId: "tenant",
+    });
+    await expect(dispatcher.execute("reports", payload, options)).rejects.toMatchObject({
+      code: "CLOUDFLARE_TASK_DISPATCH_INVALID",
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+});

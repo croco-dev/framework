@@ -181,3 +181,44 @@ traces. Queue and scheduled callbacks have separate lifecycles.
 The Worker test sends spans to an actual HTTP receiver from a local workerd
 instance. Live Cloudflare deployment and collector authentication are separate
 from that check.
+
+## Native task queues
+
+Import `cloudflareQueueTasks({ env, binding, tenantId })` from
+`@croco/preset-cloudflare/queue` and select it in the application imports. It supplies
+`TASK_DISPATCHER_TOKEN` from `@croco/tasks-core`. Give each deployment an explicit
+native Queue producer binding and a trusted tenant. Queue publishers are trusted by the
+consumer. Authenticate and authorize a request before it can dispatch a task.
+
+The dispatcher sends a versioned JSON envelope as a native text message. It rejects
+non-empty task headers, delays outside 0–86,400 seconds and envelopes over 128 KiB.
+`execute()` returns the dispatch ID after the Queue confirms acceptance. The ID identifies
+the dispatch and provides no execution outcome. Unconfirmed acceptance disables automatic
+retry. Reconcile delivery before publishing again. If the original dispatch carried an
+application-supplied idempotency key, reuse the same key and payload within the same
+application, queue, tenant and task. Without that key, establish non-acceptance or use an
+independent effect deduplication mechanism before republishing.
+
+Bind `createCloudflareQueueHandler` to the Worker's native `queue(batch, env, ctx)`
+export with the owning runtime, exact queue name, stable application ID, tenant, explicit
+TaskRegistry and a Worker-compatible durable ExecutionManager. Use a store that admits
+idempotency keys atomically and fences attempts across isolates. The TaskRunner scopes
+execution identity by application, queue, tenant, task and idempotency key. With no caller
+key, a dispatch ID deduplicates redelivery of an accepted message.
+
+Each message gets its own task context. The consumer acknowledges a stored success,
+including a replay. Malformed, unknown, foreign-tenant and failed messages request native
+retry independently, allowing successful siblings to stay acknowledged. Configure a
+dead-letter queue and a bounded retry count in Wrangler. The DLQ retains original
+messages, so restrict access and set retention for their payloads. A redrive of a terminal
+or indeterminate execution does not restart it. Inspect the stored outcome and use the
+application's existing TaskRunner recovery workflow before retrying settled work.
+
+This alpha path requires Workers with `nodejs_compat`. The workerd test runs native
+publication, queue callbacks, partial retries and DLQ delivery with a fixture execution
+store. Live Cloudflare deployment and distributed store guarantees require separate
+verification. Cloudflare's transport is at least once, so task side effects need their own
+idempotency when the execution store cannot commit them atomically.
+
+- [Cloudflare Queues API](https://developers.cloudflare.com/queues/configuration/javascript-apis/)
+- [Cloudflare retries and dead-letter queues](https://developers.cloudflare.com/queues/configuration/dead-letter-queues/)

@@ -34498,6 +34498,72 @@
           ]
         },
         {
+          "exportPath": "./queue",
+          "kind": "code",
+          "targets": [
+            {
+              "conditions": ["types"],
+              "target": "./dist/queue.d.mts"
+            },
+            {
+              "conditions": ["import"],
+              "target": "./dist/queue.mjs"
+            }
+          ],
+          "sourceEntrypoint": "packages/preset-cloudflare/src/queue.ts",
+          "runtimeExports": [
+            {
+              "name": "createCloudflareQueueHandler",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "function"
+            },
+            {
+              "name": "CloudflareQueueTaskDispatcher",
+              "exportKind": "named",
+              "source": "./queue/CloudflareQueueTaskDispatcher",
+              "declarationKind": "class"
+            },
+            {
+              "name": "cloudflareQueueTasks",
+              "exportKind": "named",
+              "source": "./queue/CloudflareQueueTaskDispatcher",
+              "declarationKind": "function"
+            }
+          ],
+          "typeExports": [
+            {
+              "name": "CloudflareTaskQueueBatch",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            },
+            {
+              "name": "CloudflareTaskQueueContext",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            },
+            {
+              "name": "CloudflareTaskQueueHandler",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            },
+            {
+              "name": "CloudflareTaskQueueHandlerOptions",
+              "exportKind": "declaration",
+              "source": null,
+              "declarationKind": "type"
+            },
+            {
+              "name": "CloudflareQueueTaskDispatcherOptions",
+              "exportKind": "named",
+              "source": "./queue/CloudflareQueueTaskDispatcher"
+            }
+          ]
+        },
+        {
           "exportPath": "./scheduled",
           "kind": "code",
           "targets": [

@@ -10,3 +10,19 @@ crons = []
 
 [dev]
 port = 8788
+
+# Opt in with --env task_queue after selecting a durable execution store and a tenant.
+[env.task_queue.vars]
+CROCO_TASK_QUEUE_NAME = "{{projectName}}-tasks"
+CROCO_TASK_QUEUE_TENANT = ""
+
+[[env.task_queue.queues.producers]]
+binding = "CROCO_TASK_QUEUE"
+queue = "{{projectName}}-tasks"
+
+[[env.task_queue.queues.consumers]]
+queue = "{{projectName}}-tasks"
+dead_letter_queue = "{{projectName}}-tasks-dlq"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3

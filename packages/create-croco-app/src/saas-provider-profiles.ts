@@ -475,13 +475,27 @@ export const SAAS_PROVIDER_PROFILES = {
         undefined,
         [],
       ),
-      tasks: capability(
-        "tasks",
-        "No verified Worker task provider selected",
-        "unavailable",
-        undefined,
-        [],
-      ),
+      tasks: {
+        ...capability(
+          "tasks",
+          "Opt-in native Cloudflare Queues",
+          "unavailable",
+          "@croco/preset-cloudflare",
+          ["CROCO_TASK_QUEUE", "CROCO_TASK_QUEUE_NAME", "CROCO_TASK_QUEUE_TENANT"],
+        ),
+        notes:
+          "The generated task_queue environment declares a producer, consumer and dead-letter queue.",
+        verifiedSubset: {
+          entrypoint: "@croco/preset-cloudflare/queue",
+          factoryExport: "cloudflareQueueTasks",
+          verification: "pnpm --filter @croco/preset-cloudflare test",
+          limitations: [
+            "Select a Worker-compatible durable ExecutionManager with atomic admission and attempt transitions.",
+            "The configured queue and tenant are deployment authority. Keep the producer binding private to trusted publishers.",
+            "Local workerd covers the native callbacks. Live Cloudflare delivery, store durability and full SaaS are uncertified.",
+          ],
+        },
+      },
       telemetry: {
         ...capability(
           "telemetry",

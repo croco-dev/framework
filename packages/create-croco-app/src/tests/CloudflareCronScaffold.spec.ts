@@ -17,6 +17,7 @@ import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import type { Request as MiniflareRequest } from "miniflare";
+import { parse } from "smol-toml";
 import { expect, it } from "vitest";
 import { generate } from "../generator.js";
 import { normalizeNonInteractiveOptions } from "../options.js";
@@ -353,3 +354,135 @@ it("keeps Worker-only bindings out of the advertised Node tooling graph", async 
     rmSync(root, { recursive: true, force: true });
   }
 }, 90_000);
+
+it("consumes native task deliveries through the generated Worker and Wrangler queue binding", async () => {
+  const root = mkdtempSync(join(tmpdir(), "croco-worker-queues-"));
+  let mf: Miniflare | undefined;
+  try {
+    const { api, repositoryPackages } = await scaffold(root);
+    writeFileSync(
+      join(api, "src/worker/QueuedReport.ts"),
+      `
+      import { Component, Context, Inject } from '@croco/framework-context';
+      import { CLOUDFLARE_ENV_TOKEN } from '@croco/preset-cloudflare/application';
+      import { Task } from '@croco/tasks-core';
+      @Component({ scope: 'request' })
+      export class QueuedReport {
+        constructor(@Inject(CLOUDFLARE_ENV_TOKEN) private readonly env: Record<string, unknown>) {}
+        @Task({ name: 'queued-report' })
+        async run(payload: unknown) {
+          await fetch('https://queue-observer.test/report', {
+            method:'POST', body: JSON.stringify({ payload, binding: this.env.CROCO_TASK_QUEUE_NAME, tenant: Context.getTenantId() }),
+          });
+        }
+      }
+    `,
+    );
+    const store = resolve(
+      repositoryPackages,
+      "preset-cloudflare/src/tests/fixtures/MemoryExecutionStore.ts",
+    );
+    writeFileSync(
+      join(api, "src/workerScheduling.ts"),
+      `
+      import { ExecutionManagerImpl } from '@croco/execution-core';
+      import { MemoryExecutionStore } from ${JSON.stringify(store)};
+      export const workerApplicationId = 'fixture-app';
+      export const createWorkerExecutionManager = () => new ExecutionManagerImpl(new MemoryExecutionStore());
+    `,
+    );
+    const generated = spawnSync(
+      process.execPath,
+      ["--import", require.resolve("tsx"), "scripts/worker-crons.ts"],
+      { cwd: api, encoding: "utf8", timeout: 30_000 },
+    );
+    expect(generated.status, generated.stderr).toBe(0);
+    const config = parse(readFileSync(join(api, "wrangler.toml"), "utf8")) as {
+      main: string;
+      compatibility_date: string;
+      compatibility_flags: string[];
+      queues?: unknown;
+      env: {
+        task_queue: {
+          vars: { CROCO_TASK_QUEUE_NAME: string; CROCO_TASK_QUEUE_TENANT: string };
+          queues: {
+            producers: [{ binding: string; queue: string }];
+            consumers: [
+              {
+                queue: string;
+                dead_letter_queue: string;
+                max_batch_size: number;
+                max_batch_timeout: number;
+                max_retries: number;
+              },
+            ];
+          };
+        };
+      };
+    };
+    const { vars, queues } = config.env.task_queue;
+    const [producer] = queues.producers;
+    const [consumer] = queues.consumers;
+    expect(config.queues).toBeUndefined();
+    expect(producer).toEqual({ binding: "CROCO_TASK_QUEUE", queue: vars.CROCO_TASK_QUEUE_NAME });
+    expect(consumer.queue).toBe(producer.queue);
+    expect(consumer.dead_letter_queue).toBe(producer.queue + "-dlq");
+    expect(vars.CROCO_TASK_QUEUE_TENANT).toBe("");
+
+    const bundle = await build({
+      entryPoints: [join(api, config.main)],
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "browser",
+      external: ["node:*"],
+      alias: { async_hooks: "node:async_hooks", crypto: "node:crypto" },
+      banner: {
+        js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
+      },
+      conditions: ["worker", "browser"],
+      tsconfig: join(api, "tsconfig.json"),
+    });
+    const output = bundle.outputFiles.at(0);
+    if (!output) throw new Error("Missing generated Worker bundle");
+    const observations: unknown[] = [];
+    mf = new Miniflare({
+      modules: true,
+      script: output.text,
+      compatibilityDate: config.compatibility_date,
+      compatibilityFlags: config.compatibility_flags,
+      bindings: { ...vars, CROCO_TASK_QUEUE_TENANT: "tenant-a" },
+      queueProducers: { [producer.binding]: producer.queue },
+      queueConsumers: {
+        [consumer.queue]: {
+          maxBatchSize: consumer.max_batch_size,
+          maxBatchTimeout: consumer.max_batch_timeout,
+          maxRetries: consumer.max_retries,
+          deadLetterQueue: consumer.dead_letter_queue,
+        },
+      },
+      outboundService: async (request: MiniflareRequest) => {
+        observations.push(await request.json());
+        return new Response(null, { status: 204 });
+      },
+    });
+    const transport = await mf.getQueueProducer<string>(producer.binding);
+    await transport.send(
+      JSON.stringify({
+        version: 1,
+        tenantId: "tenant-a",
+        taskId: "queued-report",
+        dispatchId: "fixture-dispatch",
+        payload: { day: "2030-01-01" },
+      }),
+      { contentType: "text" },
+    );
+    await expect
+      .poll(() => observations, { timeout: 15_000 })
+      .toEqual([{ payload: { day: "2030-01-01" }, binding: producer.queue, tenant: "tenant-a" }]);
+    expect((await mf.dispatchFetch("https://fixture.test/ops/health")).status).toBe(200);
+  } finally {
+    await mf?.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);

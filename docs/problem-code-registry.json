@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1210,
+  "problemCount": 1216,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -688,6 +688,186 @@
           "file": "packages/preset-cloudflare/src/cron.ts",
           "line": 30,
           "column": 9,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_DISPATCH_INVALID",
+      "category": "BadRequest",
+      "status": 400,
+      "title": "Bad Request",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-dispatch-invalid",
+      "recovery": {
+        "cause": "The caller sent malformed input or unsupported request options.",
+        "userAction": "Correct the request input and retry after validation passes.",
+        "operatorAction": "Inspect validation details and request logs; do not retry unchanged input.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.info",
+          "severity": "info",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts",
+          "line": 24,
+          "column": 10,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-binding-invalid",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts",
+          "line": 44,
+          "column": 13,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-consumer-invalid",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/preset-cloudflare/src/queue.ts",
+          "line": 62,
+          "column": 11,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_QUEUE_DISABLED",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-disabled",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts",
+          "line": 46,
+          "column": 11,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_QUEUE_OWNER_MISMATCH",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-owner-mismatch",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/preset-cloudflare/src/queue.ts",
+          "line": 74,
+          "column": 15,
+          "kind": "problem-factory"
+        }
+      ]
+    },
+    {
+      "code": "CLOUDFLARE_TASK_QUEUE_PUBLISH_UNCONFIRMED",
+      "category": "InternalServerError",
+      "status": 500,
+      "title": "Internal Server Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#cloudflare-task-queue-publish-unconfirmed",
+      "recovery": {
+        "cause": "Croco or an upstream dependency failed after accepting the request.",
+        "userAction": "Retry later only when the operation is idempotent or the caller owns retry safety.",
+        "operatorAction": "Use traces, logs, and upstream diagnostics to isolate the failing boundary.",
+        "retryability": "conditional",
+        "redactionPolicy": "operator-only",
+        "telemetry": {
+          "eventName": "croco.problem.error",
+          "severity": "error",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts",
+          "line": 91,
+          "column": 13,
           "kind": "problem-factory"
         }
       ]

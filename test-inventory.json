@@ -4818,6 +4818,18 @@
       "owner": "@croco/preset-cloudflare"
     },
     {
+      "path": "packages/preset-cloudflare/src/tests/CloudflareQueueTaskDispatcher.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/preset-cloudflare"
+    },
+    {
+      "path": "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/preset-cloudflare"
+    },
+    {
       "path": "packages/preset-cloudflare/src/tests/CloudflareScheduledHandler.spec.ts",
       "lane": "fast",
       "qualifiers": [],

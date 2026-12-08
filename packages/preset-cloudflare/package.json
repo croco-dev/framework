@@ -19,7 +19,8 @@
     "./application": "./src/application.ts",
     "./fetch": "./src/fetch.ts",
     "./scheduled": "./src/scheduled.ts",
-    "./telemetry": "./src/telemetry.ts"
+    "./telemetry": "./src/telemetry.ts",
+    "./queue": "./src/queue.ts"
   },
   "publishConfig": {
     "main": "./dist/index.mjs",
@@ -45,6 +46,10 @@
       "./telemetry": {
         "types": "./dist/telemetry.d.mts",
         "import": "./dist/telemetry.mjs"
+      },
+      "./queue": {
+        "types": "./dist/queue.d.mts",
+        "import": "./dist/queue.mjs"
       }
     },
     "access": "public"

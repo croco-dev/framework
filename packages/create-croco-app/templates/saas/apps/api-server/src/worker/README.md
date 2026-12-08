@@ -41,3 +41,23 @@ Native redelivery also validates the target returned by common atomic execution 
 the original target can still resume retrying attempts under the shared task policy.
 The scaffold remains bootstrap-only for SaaS capabilities. Local scheduled execution does
 not certify a live Cloudflare deployment or a persistence provider.
+
+## Run tasks through Cloudflare Queues
+
+The generated `task_queue` Wrangler environment declares the `CROCO_TASK_QUEUE`
+producer, consumer, bounded retries and a dead-letter queue. Set
+`CROCO_TASK_QUEUE_TENANT` to the deployment's trusted tenant. Keep
+`CROCO_TASK_QUEUE_NAME` and both queue declarations in sync when renaming the queue.
+
+1. Select a durable Worker-compatible `ExecutionManager` in `workerScheduling.ts`.
+2. Add `@Component()` services with `@Task({ name: "your-task" })` methods in `src/worker`.
+   The generated Worker graph supplies the application's queue task registry.
+3. From `apps/api-server`, run `pnpm di:generate` and then
+   `pnpm exec wrangler dev --env task_queue`. Trusted application code can resolve
+   `TASK_DISPATCHER_TOKEN` from the runtime and call `execute` with the task name,
+   payload and a stable idempotency key.
+
+Create the two Cloudflare queues before deploying that environment. Protect both the
+producer binding and dead-letter messages as application resources. For the delivery
+contract and recovery behavior, see the
+[Workers host documentation](https://github.com/croco-dev/framework/tree/trunk/packages/preset-cloudflare#native-task-queues).

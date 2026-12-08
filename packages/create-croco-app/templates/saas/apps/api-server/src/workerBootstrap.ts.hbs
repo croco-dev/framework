@@ -1,7 +1,7 @@
 {{#if saasCloudflare}}
-import { Context } from "@croco/framework-context";
+import { Context, MetadataStorage } from "@croco/framework-context";
 import { createApplicationRuntime, defineCrocoApplication } from "@croco/framework-module";
-import type { ApplicationRuntimeGraphManifest } from "@croco/framework-module";
+import type { ApplicationRuntimeGraphManifest, CrocoPlugin } from "@croco/framework-module";
 import {
   cloudflareWorkersHost,
   CLOUDFLARE_ENV_TOKEN,
@@ -9,6 +9,9 @@ import {
 } from "@croco/preset-cloudflare/application";
 import type { CloudflareFetchEnv, CloudflareHostAppFetch } from "@croco/preset-cloudflare";
 import { ProblemFactory } from "@croco/problems-core";
+import { TASK_METADATA_KEY, TaskRegistry } from "@croco/tasks-core";
+import type { TaskMetadata } from "@croco/tasks-core";
+import { cloudflareQueueTasks, createCloudflareQueueHandler } from "@croco/preset-cloudflare/queue";
 import { createCloudflareScheduledHandler } from '@croco/preset-cloudflare/scheduled';
 import { CLOUDFLARE_TELEMETRY_TOKEN, cloudflareWorkersTelemetry } from '@croco/preset-cloudflare/telemetry';
 import { generatedDiGraph as workerGraph } from '../.croco/worker-di.generated';
@@ -53,12 +56,18 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
         );
     }
   });
+  const queueSettings = readQueueSettings(env);
+  const queuePlugin = queueSettings && cloudflareQueueTasks({ env, ...queueSettings });
   const runtime = createApplicationRuntime(
-    defineCrocoApplication({ name: manifest.profile.name, imports }), workerGraph,
+    defineCrocoApplication({
+      name: manifest.profile.name,
+      imports: queuePlugin ? [...imports, queuePlugin] : imports,
+    }),
+    workerGraph,
   );
   try {
     await runtime.initialize();
-    assertWorkerProfileGraph(runtime.createGraphManifest());
+    assertWorkerProfileGraph(runtime.createGraphManifest(), queuePlugin);
   } catch (failure) {
     await runtime.dispose();
     throw failure;
@@ -90,13 +99,32 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
     }),
   );
   try {
+    const executionManager = createWorkerExecutionManager(env);
+    if (queueSettings && !executionManager) {
+      throw ProblemFactory.internalServerError(
+        "CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID",
+        "Select an application-owned ExecutionManager before enabling native task delivery.",
+      );
+    }
     const scheduled = createCloudflareScheduledHandler({
       runtime, graph: workerGraph, manifest: workerCronManifest, env,
       applicationId: workerApplicationId,
-      executionManager: createWorkerExecutionManager(env),
+      executionManager,
     });
+    const queue = queueSettings && executionManager
+      ? createCloudflareQueueHandler({
+        runtime, env, ...queueSettings, executionManager,
+        applicationId: workerApplicationId,
+        registry: TaskRegistry.fromMetadata(workerGraph.providers.flatMap(({ token }) =>
+          typeof token === "function"
+            ? MetadataStorage.getAllForTarget<TaskMetadata>(TASK_METADATA_KEY, token).map(({ value }) => value)
+            : [],
+        )),
+      })
+      : undefined;
     return {
       runtime,
+      queue,
       fetch: runtime.get(CLOUDFLARE_TELEMETRY_TOKEN).wrapFetch(createCloudflareWorkersHost({ fetch })),
       scheduled,
     };
@@ -106,15 +134,45 @@ export async function createWorkerApplication(env: CloudflareFetchEnv) {
   }
 }
 
-export function assertWorkerProfileGraph(graph: ApplicationRuntimeGraphManifest): void {
-  const expected = manifest.composition.plugins
-    .map((plugin) => ({
-      name: plugin.pluginName,
-      packageName: plugin.packageName,
-      maturity: plugin.maturity,
-      capabilities: [...plugin.capabilities].sort(),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+function readQueueSettings(env: CloudflareFetchEnv) {
+  const binding = "CROCO_TASK_QUEUE";
+  const queueName = env.CROCO_TASK_QUEUE_NAME;
+  const tenantId = env.CROCO_TASK_QUEUE_TENANT;
+  if (queueName === undefined && tenantId === undefined && env[binding] === undefined) return undefined;
+  if (typeof queueName !== "string" || !queueName.trim() || typeof tenantId !== "string" || !tenantId.trim()) {
+    throw ProblemFactory.internalServerError(
+      "CLOUDFLARE_TASK_QUEUE_CONSUMER_INVALID",
+      "Set the native task queue name and trusted tenant before enabling task delivery.",
+    );
+  }
+  return { binding, queueName, tenantId };
+}
+
+export function assertWorkerProfileGraph(graph: ApplicationRuntimeGraphManifest, queuePlugin?: CrocoPlugin): void {
+  const plugins = manifest.composition.plugins;
+  const moduleNames: string[] = plugins.flatMap(({ moduleNames }) => [...moduleNames]);
+  const expected = plugins.map<{
+    name: string;
+    packageName: string;
+    maturity: CrocoPlugin["metadata"]["maturity"];
+    capabilities: string[];
+  }>((plugin) => ({
+    name: plugin.pluginName,
+    packageName: plugin.packageName,
+    maturity: plugin.maturity,
+    capabilities: [...plugin.capabilities].sort(),
+  }));
+  if (queuePlugin) {
+    const { metadata, modules } = queuePlugin;
+    expected.push({
+      name: metadata.name,
+      packageName: metadata.packageName,
+      maturity: metadata.maturity,
+      capabilities: metadata.capabilities.map(({ id }) => id).sort(),
+    });
+    moduleNames.push(...modules.map(({ name }) => name));
+  }
+  expected.sort((a, b) => a.name.localeCompare(b.name));
   const actual = graph.plugins
     .map((plugin) => ({
       name: plugin.name,
@@ -127,7 +185,7 @@ export function assertWorkerProfileGraph(graph: ApplicationRuntimeGraphManifest)
     graph.status !== "ready" ||
     graph.providerReplacements.length !== 0 ||
     JSON.stringify(graph.moduleGraph.modules.map(({ name }) => name).sort()) !==
-      JSON.stringify(manifest.composition.plugins.flatMap(({ moduleNames }) => [...moduleNames]).sort()) ||
+      JSON.stringify(moduleNames.sort()) ||
     JSON.stringify(actual) !== JSON.stringify(expected)
   ) {
     throw ProblemFactory.internalServerError(

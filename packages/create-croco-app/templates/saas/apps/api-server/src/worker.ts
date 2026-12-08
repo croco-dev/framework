@@ -3,6 +3,8 @@ import type {
   CloudflareScheduledController,
   CloudflareScheduledContext,
 } from "@croco/preset-cloudflare/scheduled";
+import type { CloudflareTaskQueueHandler } from "@croco/preset-cloudflare/queue";
+import { ProblemFactory } from "@croco/problems-core";
 import { createWorkerApplication, workerProblemResponse } from "./workerBootstrap";
 
 const applications = new WeakMap<
@@ -38,4 +40,15 @@ const scheduled = async (
   await app.scheduled(event, env, context);
 };
 
-export default { fetch, scheduled };
+const queue: CloudflareTaskQueueHandler = async (batch, env, context) => {
+  const app = await getApplication(env);
+  if (!app.queue) {
+    throw ProblemFactory.internalServerError(
+      "CLOUDFLARE_TASK_QUEUE_DISABLED",
+      "Enable an explicitly configured task queue before accepting deliveries.",
+    );
+  }
+  await app.queue(batch, env, context);
+};
+
+export default { fetch, scheduled, queue };
