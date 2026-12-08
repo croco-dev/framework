@@ -406,3 +406,6 @@ export type { PageExperiencePanelState } from "./libs/PageExperiencePanel";
 
 export { SeoWorkbench } from "./libs/SeoWorkbench";
 export type { SeoWorkbenchProps } from "./libs/SeoWorkbench";
+
+export { PagePerformancePanel } from "./libs/PagePerformancePanel";
+export type { PagePerformancePanelState } from "./libs/PagePerformancePanel";

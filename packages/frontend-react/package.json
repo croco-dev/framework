@@ -90,6 +90,7 @@
     "@croco/experience-core": "workspace:*",
     "@croco/gamification-core": "workspace:*",
     "@croco/meta-vite": "workspace:*",
+    "@croco/metrics-core": "workspace:*",
     "@croco/onboarding-core": "workspace:*",
     "@croco/problems-core": "workspace:*",
     "@croco/promotions-core": "workspace:*",

@@ -142,6 +142,8 @@ Use `calculatePageExperience` from `@croco/metrics-core` for normalized session/
 
 Reuse ETL decoding through `importPageExperienceSource`, pinned warehouse reads through `readPageExperienceWarehouse`, and current authorization/report/privacy checks through `registerPageExperienceQuery` plus `MetricReadService`. Scope, coverage and receipt authenticity are trusted server-source evidence, never claims from uploaded browser rows. Render the aggregate `PageExperiencePanel`; keep complete, open and unknown sessions and all domain outcomes distinct from the ordered funnel. GA4 imports preserve their original denominator/settings; custom engagement is a different definition. Hashes establish identity, not source authenticity or causal effects. No new parser, SQL runner, event bus or report store is needed.
 
+For field performance, use `collectWebVitals` with the standard library callbacks and explicit consent. Bind visit metadata in `createPagePerformanceIngest`, append immutable revisions to `PAGE_PERFORMANCE_FACT`, and run `registerPagePerformanceQuery` with the PostgreSQL snapshot reader. The browser-to-warehouse [fixture](https://github.com/croco-dev/framework/blob/trunk/examples/page-experience/README.md#field-performance-through-postgresql) renders a `PagePerformancePanel` with sample counts, pooled p75 and coverage. Preserve the distinction between field evidence and the lab performance budget.
+
 ## SEO search and landing comparisons
 
 Use `compareSeo` from `@croco/metrics-core` with validated normalized rows and effective page mappings;

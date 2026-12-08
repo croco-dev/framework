@@ -33,6 +33,12 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
     private readonly pool: WarehousePostgresPool,
     private readonly descriptor: FactDescriptor,
     private readonly resolveAccess: () => WarehouseAccess,
+    /**
+     * Recheck durable write eligibility inside the transaction, including on receipt replay and reconciliation.
+     * The callback may read and lock eligibility records. A receipt records the batch, so the
+     * callback must not rely on durable effects from this transaction.
+     */
+    private readonly writeParticipant?: (connection: WarehousePostgresConnection) => Promise<void>,
   ) {}
 
   private async lock(
@@ -89,6 +95,7 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
 
   async reconcileReceipt(request: WarehouseReceiptRequest): Promise<WriteReceipt | null> {
     const db = await this.pool.connect();
+    let discard = false;
     try {
       await db.query("BEGIN");
       await this.lock(db, request);
@@ -96,13 +103,15 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
         "SELECT receipt FROM warehouse_receipts WHERE candidate_id=$1 AND batch_id=$2",
         [request.candidateId, request.batchId],
       );
+      const receipt = result.rows[0]?.receipt ?? null;
+      if (receipt) await this.writeParticipant?.(db);
       await db.query("COMMIT");
-      return result.rows[0]?.receipt ?? null;
+      return receipt;
     } catch (error) {
-      await db.query("ROLLBACK");
+      discard = await rollbackFailed(db);
       throw error;
     } finally {
-      db.release();
+      db.release(discard || undefined);
     }
   }
 
@@ -110,7 +119,7 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
     if (request.rows.length > 10_000) throw new WarehouseContractError("WAREHOUSE_BATCH_LIMIT");
     const db = await this.pool.connect();
     let committing = false;
-    let indeterminate = false;
+    let discard = false;
     let receipt: WriteReceipt = {
       batchId: request.batchId,
       attempt: request.attempt,
@@ -171,6 +180,8 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
           !isDeepStrictEqual(previous.rows[0].receipt.evidence ?? null, receipt.evidence ?? null)
         )
           throw new WarehouseContractError("WAREHOUSE_BATCH_CONFLICT");
+        await this.writeParticipant?.(db);
+        committing = true;
         await db.query("COMMIT");
         return previous.rows[0].receipt;
       }
@@ -255,18 +266,29 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
         "INSERT INTO warehouse_receipts(candidate_id,batch_id,attempt,payload_hash,receipt) VALUES($1,$2,$3,$4,$5)",
         [request.candidateId, request.batchId, request.attempt, digest, durable],
       );
+      await this.writeParticipant?.(db);
       committing = true;
       await db.query("COMMIT");
       return durable;
     } catch (error) {
       if (committing) {
-        indeterminate = true;
+        discard = true;
         return { ...receipt, state: "indeterminate" };
       }
-      await db.query("ROLLBACK");
+      discard = await rollbackFailed(db);
       throw error;
     } finally {
-      db.release(indeterminate || undefined);
+      db.release(discard || undefined);
     }
+  }
+}
+
+async function rollbackFailed(db: WarehousePostgresConnection): Promise<boolean> {
+  try {
+    await db.query("ROLLBACK");
+    return false;
+  } catch {
+    // Discard a connection whose transaction state could not be recovered.
+    return true;
   }
 }

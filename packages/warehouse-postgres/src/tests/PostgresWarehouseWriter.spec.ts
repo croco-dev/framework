@@ -61,8 +61,9 @@ function fixture(
     privacyEpoch?: number;
     existing?: string;
     suppressed?: boolean;
-    lostCommit?: boolean;
+    lostCommitAt?: number;
     failInsert?: boolean;
+    failRollback?: boolean;
   } = {},
 ) {
   const candidate: WarehouseCandidate = {
@@ -80,7 +81,7 @@ function fixture(
     quality: null,
   };
   const stored = new Map<string, { receipt: WriteReceipt; payload_hash: string }>();
-  let loseCommit = options.lostCommit;
+  let commitCount = 0;
   const release = vi.fn();
   const query = vi.fn(async (sql: string, values?: unknown[]): Promise<{ rows: unknown[] }> => {
     if (sql.startsWith("SELECT * FROM warehouse_candidates"))
@@ -117,10 +118,9 @@ function fixture(
         payload_hash: String(values?.[3]),
         receipt: values?.[4] as WriteReceipt,
       });
-    if (sql === "COMMIT" && loseCommit) {
-      loseCommit = false;
+    if (sql === "ROLLBACK" && options.failRollback) throw new Error("rollback failed");
+    if (sql === "COMMIT" && ++commitCount === options.lostCommitAt)
       throw new Error("connection lost after commit");
-    }
     return { rows: [] };
   });
   const pool: WarehousePostgresPool = {
@@ -414,7 +414,7 @@ describe("PostgresWarehouseWriter", () => {
     ).rejects.toThrow("WAREHOUSE_ACCESS_CHANGED");
   });
   it("destroys an uncertain connection and reconciles with a new writer before retry", async () => {
-    const test = fixture({ lostCommit: true });
+    const test = fixture({ lostCommitAt: 1 });
     expect(await test.writer.write(test.request)).toMatchObject({ state: "indeterminate" });
     expect(test.release).toHaveBeenCalledWith(true);
     const restarted = new PostgresWarehouseWriter(test.pool, descriptor, () => access);
@@ -430,11 +430,70 @@ describe("PostgresWarehouseWriter", () => {
       test.query.mock.calls.filter((call) => call[0].startsWith('INSERT INTO "wh_fact_')),
     ).toHaveLength(1);
   });
+  it("checks current write eligibility before reconciling an existing receipt", async () => {
+    const test = fixture({ lostCommitAt: 1 });
+    await expect(test.writer.write(test.request)).resolves.toMatchObject({
+      state: "indeterminate",
+    });
+    const revoked = new PostgresWarehouseWriter(
+      test.pool,
+      descriptor,
+      () => access,
+      async () => {
+        throw new Error("participant rejected reconciliation");
+      },
+    );
+    await expect(revoked.reconcileReceipt(test.request)).rejects.toThrow(
+      "participant rejected reconciliation",
+    );
+    expect(test.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+    await expect(test.writer.reconcileReceipt(test.request)).resolves.toMatchObject({
+      state: "durable",
+    });
+  });
+
+  it("destroys the connection when a replay participant's COMMIT acknowledgement is lost", async () => {
+    const test = fixture({ lostCommitAt: 2 });
+    const stored = await test.writer.write(test.request);
+    const participant = "SELECT eligible FROM example_visit WHERE id = $1 FOR SHARE";
+    const writer = new PostgresWarehouseWriter(
+      test.pool,
+      descriptor,
+      () => access,
+      async (db) => {
+        await db.query(participant, [row.id]);
+      },
+    );
+
+    test.query.mockClear();
+    const replay = { ...test.request, attempt: 2 };
+    await expect(writer.write(replay)).resolves.toMatchObject({
+      state: "indeterminate",
+      attempt: 2,
+    });
+    expect(test.query.mock.calls.map(([sql]) => sql).slice(-2)).toEqual([participant, "COMMIT"]);
+    expect(test.release).toHaveBeenLastCalledWith(true);
+    await expect(writer.write({ ...replay, attempt: 3 })).resolves.toEqual(stored);
+  });
   it("rolls back a failed insert and never reports a receipt", async () => {
     const test = fixture({ failInsert: true });
     await expect(test.writer.write(test.request)).rejects.toThrow("storage failure");
     expect(test.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
     expect(await test.writer.reconcileReceipt(test.request)).toBeNull();
+  });
+  it("preserves the participant failure and discards the connection when rollback fails", async () => {
+    const test = fixture({ failRollback: true });
+    const writer = new PostgresWarehouseWriter(
+      test.pool,
+      descriptor,
+      () => access,
+      async () => {
+        throw new Error("participant rejected the write");
+      },
+    );
+    await expect(writer.write(test.request)).rejects.toThrow("participant rejected the write");
+    expect(test.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+    expect(test.release).toHaveBeenLastCalledWith(true);
   });
   it("generates deterministic native DDL and the runtime column mapping without a database", async () => {
     const generated = await generatePostgresFactSchema(descriptor);

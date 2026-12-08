@@ -4465,6 +4465,16 @@ const recoveryMetadataByCode = {
     redactionPolicy: "public",
     severity: "error",
   }),
+  "metrics/page-performance/source-mismatch": recovery({
+    cause:
+      "The page performance executor could not bind its scoped source to the selected snapshot, or the reader returned a mismatched revision, distribution, or coverage.",
+    userAction: "Report the unavailable page performance report.",
+    operatorAction:
+      "Check that the registered source, authorized snapshot, and reader revision agree. Validate the returned metric populations, grouping, and coverage before retrying.",
+    retryability: "not-retryable",
+    redactionPolicy: "safe-message",
+    severity: "error",
+  }),
   "metrics-core/read-cancelled": recovery({
     cause: "The metric read was cancelled by its trusted or invocation AbortSignal.",
     userAction: "Retry the read after the cancellation reason is cleared.",

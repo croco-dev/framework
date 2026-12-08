@@ -4310,6 +4310,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "PagePerformancePanel",
+              "exportKind": "named",
+              "source": "./libs/PagePerformancePanel",
+              "declarationKind": "function"
+            },
+            {
               "name": "PermissionInspector",
               "exportKind": "named",
               "source": "./libs/components",
@@ -5526,6 +5532,11 @@
               "source": "./libs/PageExperiencePanel"
             },
             {
+              "name": "PagePerformancePanelState",
+              "exportKind": "named",
+              "source": "./libs/PagePerformancePanel"
+            },
+            {
               "name": "PermissionDeniedAdminPanelState",
               "exportKind": "named",
               "source": "./libs/types"
@@ -6346,6 +6357,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "createPagePerformanceIngest",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceIngest",
+              "declarationKind": "function"
+            },
+            {
               "name": "defineProductEvent",
               "exportKind": "named",
               "source": "./libs/ProductEvent",
@@ -6555,6 +6572,11 @@
               "name": "PageExperienceCollectionContext",
               "exportKind": "named",
               "source": "./libs/PageExperienceCollection"
+            },
+            {
+              "name": "PagePerformanceCollectionAuthority",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceIngest"
             },
             {
               "name": "ProductEventContext",
@@ -22875,6 +22897,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "collectWebVitals",
+              "exportKind": "named",
+              "source": "./libs/collectWebVitals",
+              "declarationKind": "function"
+            },
+            {
               "name": "createAuthBridgeMissingProviderProblemDetails",
               "exportKind": "named",
               "source": "./libs/authBridge",
@@ -30444,9 +30472,45 @@
               "declarationKind": "class"
             },
             {
+              "name": "PAGE_PERFORMANCE_DIMENSIONS",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_MAX_DERIVED_VISITS",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_MAX_DROPPED",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_METRICS",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_P75_METHOD",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
               "name": "PageExperienceProblem",
               "exportKind": "named",
               "source": "./libs/PageExperience",
+              "declarationKind": "class"
+            },
+            {
+              "name": "PagePerformanceProblem",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
               "declarationKind": "class"
             },
             {
@@ -30490,6 +30554,18 @@
               "exportKind": "named",
               "source": "./libs/problems/MetricsProblems",
               "declarationKind": "class"
+            },
+            {
+              "name": "WEB_VITAL_NAMES",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
+            },
+            {
+              "name": "WEB_VITAL_NAVIGATIONS",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "const"
             },
             {
               "name": "and",
@@ -30678,6 +30754,18 @@
               "declarationKind": "function"
             },
             {
+              "name": "isPagePerformanceDocumentId",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "isPagePerformanceToken",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
               "name": "max",
               "exportKind": "named",
               "source": "./libs/metric/MetricExpression",
@@ -30687,6 +30775,42 @@
               "name": "min",
               "exportKind": "named",
               "source": "./libs/metric/MetricExpression",
+              "declarationKind": "function"
+            },
+            {
+              "name": "pagePerformanceMetricId",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "pagePerformanceSoftVisitId",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "pagePerformanceVisitId",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "parsePagePerformanceBrowserCoverage",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "parsePagePerformanceGroupBy",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
+              "declarationKind": "function"
+            },
+            {
+              "name": "parsePagePerformanceObservation",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
               "declarationKind": "function"
             },
             {
@@ -30741,6 +30865,12 @@
               "name": "summarizeExperiment",
               "exportKind": "named",
               "source": "./libs/experiment/ExperimentReview",
+              "declarationKind": "function"
+            },
+            {
+              "name": "summarizePagePerformance",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance",
               "declarationKind": "function"
             },
             {
@@ -31319,6 +31449,46 @@
               "source": "./libs/PageExperience"
             },
             {
+              "name": "PagePerformanceBrowserCoverage",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceCoverage",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceDimension",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceDistribution",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceMetric",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceObservation",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceReport",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "PagePerformanceSample",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
               "name": "Percentage",
               "exportKind": "named",
               "source": "./types"
@@ -31487,6 +31657,16 @@
               "name": "UserCCConfig",
               "exportKind": "named",
               "source": "./libs/CarryingCapacityCalculator"
+            },
+            {
+              "name": "WebVitalName",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
+            },
+            {
+              "name": "WebVitalNavigation",
+              "exportKind": "named",
+              "source": "./libs/PagePerformance"
             }
           ]
         },
@@ -31547,6 +31727,18 @@
               "name": "PAGE_EXPERIENCE_FIELDS",
               "exportKind": "named",
               "source": "./libs/PageExperienceSources",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_FACT",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceSource",
+              "declarationKind": "const"
+            },
+            {
+              "name": "PAGE_PERFORMANCE_QUERY_FIELDS",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceSource",
               "declarationKind": "const"
             },
             {
@@ -31664,6 +31856,12 @@
               "declarationKind": "function"
             },
             {
+              "name": "parsePagePerformanceDistributions",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceSource",
+              "declarationKind": "function"
+            },
+            {
               "name": "parseSeoReport",
               "exportKind": "named",
               "source": "./libs/seo/SeoSources",
@@ -31709,6 +31907,12 @@
               "name": "registerPageExperienceQuery",
               "exportKind": "named",
               "source": "./libs/PageExperienceSources",
+              "declarationKind": "function"
+            },
+            {
+              "name": "registerPagePerformanceQuery",
+              "exportKind": "named",
+              "source": "./libs/PagePerformanceSource",
               "declarationKind": "function"
             },
             {
@@ -48557,6 +48761,11 @@
             },
             {
               "name": "PostgresMetricReadResult",
+              "exportKind": "named",
+              "source": "./facts/PostgresWarehouseReader"
+            },
+            {
+              "name": "PostgresPagePerformanceRequest",
               "exportKind": "named",
               "source": "./facts/PostgresWarehouseReader"
             },

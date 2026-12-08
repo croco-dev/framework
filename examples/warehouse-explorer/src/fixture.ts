@@ -57,12 +57,20 @@ export async function createExample() {
     testId: randomUUID(),
     workerId: "warehouse-explorer",
   });
-  const cancellationPool = new Pool({
+  const connectionOptions = {
     connectionString: started.connection.connectionString,
-    max: 1,
-  });
+    connectionTimeoutMillis: 5000,
+  };
+  const pool = new Pool({ ...connectionOptions, max: 8 });
+  const cancellationPool = new Pool({ ...connectionOptions, max: 1 });
+  const close = async () => {
+    try {
+      await Promise.all([pool.end(), cancellationPool.end()]);
+    } finally {
+      await started.dispose();
+    }
+  };
   try {
-    const pool = started.connection.pool;
     await installPostgresWarehouseSchema(pool);
     async function seed(model: typeof captures | typeof searches, rows: Record<string, unknown>[]) {
       const descriptor = await compileFact(model);
@@ -246,14 +254,10 @@ export async function createExample() {
       state,
       capture,
       search,
-      dispose: async () => {
-        await cancellationPool.end();
-        await started.dispose();
-      },
+      dispose: close,
     };
   } catch (error) {
-    await cancellationPool.end();
-    await started.dispose();
+    await close();
     throw error;
   }
 }

@@ -11,5 +11,9 @@ export interface WarehousePostgresConnection extends WarehousePostgresClient {
 }
 
 export interface WarehousePostgresPool extends WarehousePostgresClient {
+  /**
+   * Readers require a finite deadline for acquiring a connection, including time
+   * queued behind a busy pool. For pg.Pool, set connectionTimeoutMillis.
+   */
   connect(): Promise<WarehousePostgresConnection>;
 }

@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1219;
+  readonly problemCount: 1221;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -16819,6 +16819,46 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "metrics/page-performance/invalid";
+      readonly category: "ValidationError";
+      readonly status: 422;
+      readonly title: "Validation Error";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#metrics-page-performance-invalid";
+      readonly recovery: {
+        readonly cause: "The request or generated contract failed schema or semantic validation.";
+        readonly userAction: "Fix the invalid fields and retry with schema-conformant input.";
+        readonly operatorAction: "Inspect schema diagnostics, generated contracts, and validation metadata.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "public";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.info";
+          readonly severity: "info";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
+      readonly code: "metrics/page-performance/source-mismatch";
+      readonly category: "InternalServerError";
+      readonly status: 500;
+      readonly title: "Internal Server Error";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#metrics-page-performance-source-mismatch";
+      readonly recovery: {
+        readonly cause: "The page performance executor could not bind its scoped source to the selected snapshot, or the reader returned a mismatched revision, distribution, or coverage.";
+        readonly userAction: "Report the unavailable page performance report.";
+        readonly operatorAction: "Check that the registered source, authorized snapshot, and reader revision agree. Validate the returned metric populations, grouping, and coverage before retrying.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "safe-message";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.error";
+          readonly severity: "error";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "migration-runner/conflicting-rollback-options";
       readonly category: "BadRequest";
       readonly status: 400;
@@ -24768,7 +24808,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1219,
+  problemCount: 1221,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -44263,6 +44303,53 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         telemetry: {
           eventName: "croco.problem.info",
           severity: "info",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "metrics/page-performance/invalid",
+      category: "ValidationError",
+      status: 422,
+      title: "Validation Error",
+      cookbookPath: "/reference/problem-recovery-cookbook/#metrics-page-performance-invalid",
+      recovery: {
+        cause: "The request or generated contract failed schema or semantic validation.",
+        userAction: "Fix the invalid fields and retry with schema-conformant input.",
+        operatorAction: "Inspect schema diagnostics, generated contracts, and validation metadata.",
+        retryability: "not-retryable",
+        redactionPolicy: "public",
+        telemetry: {
+          eventName: "croco.problem.info",
+          severity: "info",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "metrics/page-performance/source-mismatch",
+      category: "InternalServerError",
+      status: 500,
+      title: "Internal Server Error",
+      cookbookPath:
+        "/reference/problem-recovery-cookbook/#metrics-page-performance-source-mismatch",
+      recovery: {
+        cause:
+          "The page performance executor could not bind its scoped source to the selected snapshot, or the reader returned a mismatched revision, distribution, or coverage.",
+        userAction: "Report the unavailable page performance report.",
+        operatorAction:
+          "Check that the registered source, authorized snapshot, and reader revision agree. Validate the returned metric populations, grouping, and coverage before retrying.",
+        retryability: "not-retryable",
+        redactionPolicy: "safe-message",
+        telemetry: {
+          eventName: "croco.problem.error",
+          severity: "error",
           attributes: ["problem.code", "problem.category", "problem.status"],
         },
       },

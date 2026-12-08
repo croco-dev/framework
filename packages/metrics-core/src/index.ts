@@ -334,3 +334,35 @@ export type {
   SeoComparisonRow,
   SeoComparisonReport,
 } from "./libs/seo/SeoComparison";
+
+export {
+  PAGE_PERFORMANCE_DIMENSIONS,
+  PAGE_PERFORMANCE_METRICS,
+  PAGE_PERFORMANCE_MAX_DROPPED,
+  PAGE_PERFORMANCE_MAX_DERIVED_VISITS,
+  WEB_VITAL_NAMES,
+  WEB_VITAL_NAVIGATIONS,
+  PAGE_PERFORMANCE_P75_METHOD,
+  PagePerformanceProblem,
+  isPagePerformanceDocumentId,
+  isPagePerformanceToken,
+  pagePerformanceMetricId,
+  pagePerformanceVisitId,
+  pagePerformanceSoftVisitId,
+  parsePagePerformanceBrowserCoverage,
+  parsePagePerformanceGroupBy,
+  parsePagePerformanceObservation,
+  summarizePagePerformance,
+} from "./libs/PagePerformance";
+export type {
+  PagePerformanceBrowserCoverage,
+  PagePerformanceCoverage,
+  PagePerformanceDimension,
+  PagePerformanceMetric,
+  PagePerformanceDistribution,
+  PagePerformanceSample,
+  WebVitalName,
+  WebVitalNavigation,
+  PagePerformanceObservation,
+  PagePerformanceReport,
+} from "./libs/PagePerformance";

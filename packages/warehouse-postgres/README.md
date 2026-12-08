@@ -60,7 +60,10 @@ const reader = new PostgresWarehouseReader(
 
 The application supplies a transaction pool and a separate cancellation pool with reserved capacity.
 Use the same PostgreSQL database for metadata and facts; the pool and database credentials are explicit application
-configuration. A separate pool controls concurrency but does not isolate PostgreSQL CPU or I/O.
+configuration. Set a finite connection acquisition timeout on both pools, such as
+`connectionTimeoutMillis` with `pg.Pool`. A read returns when its deadline expires and keeps its
+concurrency slot until any queued connection requests settle. A separate pool controls concurrency
+but does not isolate PostgreSQL CPU or I/O.
 The resolver must read the current server-authenticated scope, actor, roles, permitted columns,
 permission epoch, and privacy epoch for each operation. Untrusted rows, filters, and cursors cannot
 choose those values. Change the permission epoch when authorization policy changes and call
@@ -181,8 +184,10 @@ field permissions, and actual snapshot quality in `MetricReadResult`. API, CLI/M
 quality to explicit partial results and set freshness using their source contract, never just
 `MAX(eventTime)`. The existing [standalone/report example](../../examples/metric-read/README.md)
 requires no database. The [native registered-query fixture](src/tests/PostgresMetricRead.integration.spec.ts)
-is executable with `pnpm --filter @croco/warehouse-postgres test:integration` and uses temporary
-PostgreSQL with synthetic rows.
+uses temporary PostgreSQL with synthetic rows. Build the package and its dependencies with
+`pnpm --filter @croco/warehouse-postgres... build`, then run
+`pnpm --filter @croco/warehouse-postgres test:integration`. The page-performance fixture launches
+a fresh process that consumes the compiled package entrypoint.
 
 The native read uses `BEGIN READ ONLY` and works with a SELECT-only database role. Provision
 schema and publications with separate writer credentials. The cancellation pool must connect to
