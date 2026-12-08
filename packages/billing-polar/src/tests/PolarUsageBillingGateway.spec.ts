@@ -245,6 +245,83 @@ describe("PolarUsageDeliveryWorker", () => {
     });
   });
 
+  it("does not immediately reclaim a slow retryable failure with a server-timed journal", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-01T00:01:00.000Z"));
+    try {
+      const journal = new InMemoryBillableUsageJournal();
+      const claimNext = journal.claimNext.bind(journal);
+      vi.spyOn(journal, "claimNext").mockImplementation((options) =>
+        claimNext({ ...options, now: new Date() }),
+      );
+      await appendDeliverable(journal, "event-slow-retry");
+      const ingest = vi.fn(async () => {
+        vi.setSystemTime(Date.now() + 10_000);
+        throw new PolarRetryableUpstreamProblem({ operation: "usage.ingest", provider: "polar" });
+      });
+      const worker = createWorker(journal, { ingest, getCustomerMeterState: vi.fn() }, 3);
+
+      await expect(worker.deliverNextBatch()).resolves.toEqual({
+        accepted: 0,
+        retryableFailed: 1,
+        terminalFailed: 0,
+      });
+      expect(ingest).toHaveBeenCalledTimes(1);
+      await expect(journal.get("event-slow-retry")).resolves.toMatchObject({
+        state: "retryable-failed",
+        retryCount: 1,
+        retryAt: new Date("2026-08-01T00:01:11.000Z"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts each lease and retry delay from the time of that event", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-01T00:01:00.000Z"));
+    try {
+      const journal = new InMemoryBillableUsageJournal();
+      await appendDeliverable(journal, "event-first");
+      await appendDeliverable(journal, "event-second");
+      const leases: Array<Date | undefined> = [];
+      const usageGateway: UsageBillingGateway = {
+        ingest: async ([usage]) => {
+          if (!usage) throw new Error("Expected one usage event");
+          leases.push((await journal.get(usage.eventId))?.leaseExpiresAt);
+          vi.setSystemTime(Date.now() + 10_000);
+          if (usage.eventId === "event-first") {
+            return { receipts: [{ eventId: usage.eventId, status: "inserted" }] };
+          }
+          throw new PolarRetryableUpstreamProblem({ operation: "usage.ingest", provider: "polar" });
+        },
+        getCustomerMeterState: vi.fn(),
+      };
+
+      await expect(createWorker(journal, usageGateway).deliverNextBatch()).resolves.toEqual({
+        accepted: 1,
+        retryableFailed: 1,
+        terminalFailed: 0,
+      });
+      expect(leases).toEqual([
+        new Date("2026-08-01T00:02:00.000Z"),
+        new Date("2026-08-01T00:02:10.000Z"),
+      ]);
+      await expect(journal.get("event-first")).resolves.toMatchObject({
+        state: "accepted",
+        updatedAt: new Date("2026-08-01T00:01:10.000Z"),
+        acceptedAt: new Date("2026-08-01T00:01:10.000Z"),
+      });
+      await expect(journal.get("event-second")).resolves.toMatchObject({
+        state: "retryable-failed",
+        updatedAt: new Date("2026-08-01T00:01:20.000Z"),
+        retryAt: new Date("2026-08-01T00:01:21.000Z"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps terminal mapping failures inspectable and limits one run to its configured batch size", async () => {
     const journal = new InMemoryBillableUsageJournal();
     await appendDeliverable(journal, "event-terminal");

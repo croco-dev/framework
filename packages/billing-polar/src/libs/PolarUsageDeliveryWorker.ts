@@ -53,7 +53,8 @@ export class PolarUsageDeliveryWorker {
     }
   }
 
-  async deliverNextBatch(now = new Date()): Promise<PolarUsageDeliveryRunResult> {
+  /** Pass a fixed timestamp to override the system clock for this batch. */
+  async deliverNextBatch(now?: Date): Promise<PolarUsageDeliveryRunResult> {
     let accepted = 0;
     let retryableFailed = 0;
     let terminalFailed = 0;
@@ -62,28 +63,29 @@ export class PolarUsageDeliveryWorker {
       const claim = await this.journal.claimNext({
         ownerId: this.options.ownerId,
         leaseDurationMs: this.options.leaseDurationMs,
-        now,
+        now: now ?? new Date(),
       });
       if (!claim) break;
 
       const receipt = await this.ingestClaim(claim);
+      const completedAt = now ?? new Date();
       if (receipt !== "accepted" && receipt.status === "retryable-failed") {
         await this.journal.markRetryableFailed(
           claim,
           receipt.failure,
-          new Date(now.getTime() + this.retryDelay(claim.retryCount)),
-          now,
+          new Date(completedAt.getTime() + this.retryDelay(claim.retryCount)),
+          completedAt,
         );
         retryableFailed += 1;
         continue;
       }
       if (receipt !== "accepted" && receipt.status === "terminal-failed") {
-        await this.journal.markTerminalFailed(claim, receipt.failure, now);
+        await this.journal.markTerminalFailed(claim, receipt.failure, completedAt);
         terminalFailed += 1;
         continue;
       }
 
-      await this.journal.markAccepted(claim, now);
+      await this.journal.markAccepted(claim, completedAt);
       accepted += 1;
     }
     return { accepted, retryableFailed, terminalFailed };
