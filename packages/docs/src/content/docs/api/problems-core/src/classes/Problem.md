@@ -692,6 +692,7 @@ RFC 7807 Problem Details를 표현하는 기본 추상 에러 클래스입니다
 - [`SamplerProblem`](/api/telemetry-sdk-node/src/classes/samplerproblem/)
 - [`TelemetryAutoInstrumentationProblem`](/api/telemetry-sdk-node/src/classes/telemetryautoinstrumentationproblem/)
 - [`TelemetryBatchConfigurationProblem`](/api/telemetry-sdk-node/src/classes/telemetrybatchconfigurationproblem/)
+- [`TelemetryForceFlushTimeoutInvalidProblem`](/api/telemetry-sdk-node/src/classes/telemetryforceflushtimeoutinvalidproblem/)
 - [`TelemetryForceFlushUnsupportedProblem`](/api/telemetry-sdk-node/src/classes/telemetryforceflushunsupportedproblem/)
 - [`TelemetryInitializationConflictProblem`](/api/telemetry-sdk-node/src/classes/telemetryinitializationconflictproblem/)
 - [`TelemetryShutdownTimeoutInvalidProblem`](/api/telemetry-sdk-node/src/classes/telemetryshutdowntimeoutinvalidproblem/)

@@ -42741,6 +42741,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "TelemetryForceFlushTimeoutInvalidProblem",
+              "exportKind": "named",
+              "source": "./libs/problems/TelemetryProblems",
+              "declarationKind": "class"
+            },
+            {
               "name": "TelemetryForceFlushUnsupportedProblem",
               "exportKind": "named",
               "source": "./libs/problems/TelemetryProblems",

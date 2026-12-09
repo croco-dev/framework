@@ -22,13 +22,14 @@ import {
 import { TelemetryAutoInstrumentationProblem } from "./libs/problems/TelemetryAutoInstrumentationProblem";
 import {
   LegacyTelemetrySignalConfigProblem,
+  MAX_TELEMETRY_LIFECYCLE_TIMEOUT_MS,
   OtlpEndpointRequiredProblem,
   TelemetryBatchConfigurationProblem,
+  TelemetryForceFlushTimeoutInvalidProblem,
   TelemetryInitializationConflictProblem,
   TelemetryRuntimeProblem,
   TelemetryShutdownTimeoutInvalidProblem,
   TelemetryShutdownTimeoutProblem,
-  MAX_TELEMETRY_SHUTDOWN_TIMEOUT_MS,
 } from "./libs/problems/TelemetryProblems";
 import { resolveDeploymentEnvironment } from "./libs/resources/DeploymentEnvironment";
 import { startSdkWithGlobalRollback } from "./libs/runtime/startSdkWithGlobalRollback";
@@ -350,7 +351,11 @@ class TelemetryRuntime {
     return failures;
   }
 
-  async forceFlush(timeoutMillis?: number): Promise<ForceFlushResult> {
+  async forceFlush(timeoutMillis = 30_000): Promise<ForceFlushResult> {
+    if (!isValidLifecycleTimeout(timeoutMillis)) {
+      throw new TelemetryForceFlushTimeoutInvalidProblem(timeoutMillis);
+    }
+
     const pendingShutdown = this.shutdownPromise;
     if (pendingShutdown) {
       await pendingShutdown;
@@ -379,8 +384,6 @@ class TelemetryRuntime {
       return { outcome: "unsupported", reason: "not-initialized", flushedSpans: 0 };
     }
 
-    const effectiveTimeout = timeoutMillis ?? 30000;
-
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
@@ -388,10 +391,8 @@ class TelemetryRuntime {
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(
           () =>
-            reject(
-              new TelemetryRuntimeProblem("forceFlush", `timed out after ${effectiveTimeout}ms`),
-            ),
-          effectiveTimeout,
+            reject(new TelemetryRuntimeProblem("forceFlush", `timed out after ${timeoutMillis}ms`)),
+          timeoutMillis,
         );
       });
 
@@ -424,11 +425,7 @@ class TelemetryRuntime {
     }
 
     const effectiveTimeout = timeoutMillis === undefined ? 30000 : timeoutMillis;
-    if (
-      !Number.isSafeInteger(effectiveTimeout) ||
-      effectiveTimeout <= 0 ||
-      effectiveTimeout > MAX_TELEMETRY_SHUTDOWN_TIMEOUT_MS
-    ) {
+    if (!isValidLifecycleTimeout(effectiveTimeout)) {
       throw new TelemetryShutdownTimeoutInvalidProblem(effectiveTimeout);
     }
 
@@ -681,6 +678,14 @@ function getTracerProviderIdentity(): TracerProvider {
 
 function isOtelSdkDisabled(): boolean {
   return process.env["OTEL_SDK_DISABLED"]?.trim().toLowerCase() === "true";
+}
+
+function isValidLifecycleTimeout(timeoutMillis: number): boolean {
+  return (
+    Number.isSafeInteger(timeoutMillis) &&
+    timeoutMillis >= 1 &&
+    timeoutMillis <= MAX_TELEMETRY_LIFECYCLE_TIMEOUT_MS
+  );
 }
 
 const MAX_BATCH_PROCESSOR_INTEGER = 2_147_483_647;

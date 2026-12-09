@@ -48,7 +48,7 @@ export class TelemetryBatchConfigurationProblem extends Problem {
     readonly constraint: TelemetryBatchConfigurationConstraint,
     receivedValue: unknown,
   ) {
-    const serializedValue = serializeTelemetryBatchValue(receivedValue);
+    const serializedValue = serializeTelemetryConfigurationValue(receivedValue);
     super(
       undefined,
       undefined,
@@ -65,7 +65,7 @@ export class TelemetryBatchConfigurationProblem extends Problem {
   }
 }
 
-function serializeTelemetryBatchValue(value: unknown): string {
+function serializeTelemetryConfigurationValue(value: unknown): string {
   if (typeof value === "number") {
     return String(value);
   }
@@ -138,7 +138,25 @@ export class TelemetryInitializationConflictProblem extends Problem {
   }
 }
 
-export const MAX_TELEMETRY_SHUTDOWN_TIMEOUT_MS = 2_147_483_647;
+export const MAX_TELEMETRY_LIFECYCLE_TIMEOUT_MS = 2_147_483_647;
+
+/** Telemetry forceFlush received an unsupported timeout value. */
+export class TelemetryForceFlushTimeoutInvalidProblem extends Problem {
+  readonly code = "telemetry-sdk-node/force-flush-timeout-invalid";
+  readonly category = ProblemCategory.ValidationError;
+  readonly receivedValue: string;
+
+  constructor(timeoutMillis: number) {
+    const receivedValue = serializeTelemetryConfigurationValue(timeoutMillis);
+    super(
+      "telemetry-sdk-node/force-flush-timeout-invalid",
+      ProblemCategory.ValidationError,
+      `Telemetry forceFlush timeout must be an integer between 1 and ${MAX_TELEMETRY_LIFECYCLE_TIMEOUT_MS} milliseconds; received ${receivedValue}`,
+      { extensions: { receivedValue } },
+    );
+    this.receivedValue = receivedValue;
+  }
+}
 
 /**
  * Telemetry shutdown received an unsupported timeout value.
@@ -149,11 +167,11 @@ export class TelemetryShutdownTimeoutInvalidProblem extends Problem {
   readonly receivedValue: string;
 
   constructor(timeoutMillis: number) {
-    const receivedValue = serializeTelemetryBatchValue(timeoutMillis);
+    const receivedValue = serializeTelemetryConfigurationValue(timeoutMillis);
     super(
       "telemetry-sdk-node/shutdown-timeout-invalid",
       ProblemCategory.ValidationError,
-      `Telemetry shutdown timeout must be an integer between 1 and ${MAX_TELEMETRY_SHUTDOWN_TIMEOUT_MS} milliseconds; received ${receivedValue}`,
+      `Telemetry shutdown timeout must be an integer between 1 and ${MAX_TELEMETRY_LIFECYCLE_TIMEOUT_MS} milliseconds; received ${receivedValue}`,
       { extensions: { receivedValue } },
     );
     this.receivedValue = receivedValue;

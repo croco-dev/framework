@@ -15,7 +15,7 @@ title: "TelemetryRuntime"
 
 ##### timeoutMillis?
 
-`number`
+`number` = `30_000`
 
 #### Returns
 
