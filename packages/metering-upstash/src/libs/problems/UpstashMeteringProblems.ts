@@ -50,6 +50,25 @@ export class UpstashMeteringUpstreamProblem extends Problem {
   }
 }
 
+const REST_RESPONSE_CAUSE = Symbol("upstashRestResponseCause");
+
+export function createUpstashRestResponseProblem(detail: string, status?: number): Problem {
+  const cause = Object.assign(new Error(detail), { status });
+  return Object.assign(new UpstashMeteringUpstreamProblem("HTTP request", cause), {
+    [REST_RESPONSE_CAUSE]: cause,
+  });
+}
+
+export function toUpstashMeteringProblem(operation: string, error: unknown): Problem {
+  if (error instanceof Problem) {
+    return REST_RESPONSE_CAUSE in error
+      ? new UpstashMeteringUpstreamProblem(operation, error[REST_RESPONSE_CAUSE])
+      : error;
+  }
+
+  return new UpstashMeteringUpstreamProblem(operation, error);
+}
+
 export function isRetryableUpstashMeteringError(error: unknown): boolean {
   const status = getUpstreamStatus(error);
   if (status !== undefined) {

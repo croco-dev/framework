@@ -1,11 +1,11 @@
-import type { RedisClient } from "@croco/metering-core";
-import { Problem } from "@croco/problems-core";
-import { Redis } from "@upstash/redis";
+import { StatusPreservingUpstashRedis } from "./UpstashMeteringRequester";
 import {
   InvalidUpstashMeteringDeserializationProblem,
   MissingUpstashMeteringConfigProblem,
-  UpstashMeteringUpstreamProblem,
+  toUpstashMeteringProblem,
 } from "./problems/UpstashMeteringProblems";
+import type { RedisClient } from "@croco/metering-core";
+import type { Redis } from "@upstash/redis";
 
 export type UpstashRedisClientEnv = {
   readonly UPSTASH_REDIS_REST_TOKEN?: string;
@@ -104,7 +104,7 @@ export function createUpstashRedisClientFromEnv(env: UpstashRedisClientEnv): Ups
   const url = readRequiredEnv(env, "UPSTASH_REDIS_REST_URL");
   const token = readRequiredEnv(env, "UPSTASH_REDIS_REST_TOKEN");
 
-  return new UpstashRedisClient(new Redis({ token, url, automaticDeserialization: false }));
+  return new UpstashRedisClient(new StatusPreservingUpstashRedis(url, token));
 }
 
 function isPlainObject(value: unknown): boolean {
@@ -122,11 +122,7 @@ async function runUpstashMeteringOperation<T>(
   try {
     return await action();
   } catch (error) {
-    if (error instanceof Problem) {
-      throw error;
-    }
-
-    throw new UpstashMeteringUpstreamProblem(operation, error);
+    throw toUpstashMeteringProblem(operation, error);
   }
 }
 
