@@ -62,8 +62,10 @@ The SDK can also turn numeric-looking strings into numbers, which this check can
 - Deserialized `EVAL` objects throw `InvalidUpstashMeteringDeserializationProblem` with
   `extensions.retryable: false` and the required SDK option.
 - Redis command failures throw `UpstashMeteringUpstreamProblem`.
-- Upstream status `408`, `429`, and `5xx` are marked retryable. Terminal upstream failures are marked
-  non-retryable.
+- The environment factory preserves the HTTP status of failed Upstash responses in
+  `extensions.upstreamStatus`. It marks `408`, `429`, and `5xx` as retryable and `401` and `403` as
+  terminal. For Redis SDK instances supplied by the application, status-based classification depends
+  on the status information provided by the SDK error.
 - Error detail is redacted for token, secret, and credential-like values before it reaches the
   Problem detail.
 

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "metering-upstash",
+      "classification": "runtime-adapter",
+      "reason": "Preserve the upstream HTTP status at the Redis REST boundary for metering diagnostics.",
+      "files": {
+        "packages/metering-upstash/src/libs/UpstashMeteringRequester.ts": "86ebb32437bfc31957ca8341cd0dd07fb5a352cbfd53dad201a0625506327600",
+        "packages/metering-upstash/src/libs/UpstashRedisClient.ts": "3b83d7c399455fa135bc4e737d83b41340baf1f86ca3c6bc8f5d27edd76a1006",
+        "packages/metering-upstash/src/libs/problems/UpstashMeteringProblems.ts": "f3d33ddda098d9d77c978d53528fc7a243d9c86e352e9572f3d2bbacbb4a9d91"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The Node suite exercises the SDK with synthetic Upstash REST responses.",
+          "providers": ["@croco/metering-upstash"],
+          "constraints": [
+            "The application supplies REST credentials and needs network access to Upstash. No live Redis endpoint or Kubernetes deployment was exercised."
+          ],
+          "references": [
+            "packages/metering-upstash/src/libs/UpstashRedisClient.ts",
+            "packages/metering-upstash/src/tests/UpstashRedisClient.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "Lambda uses the same environment factory and Redis REST transport. Verification ran in local Node.",
+          "providers": ["@croco/metering-upstash"],
+          "constraints": [
+            "The application must supply REST credentials and network access. The invocation must allow time for transport retries."
+          ],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/metering-upstash/src/libs/UpstashMeteringRequester.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "reason": "The package catalog and Workers SaaS profile do not claim Workers metering support.",
+          "providers": ["@croco/metering-upstash"],
+          "constraints": ["Workers metering requires separate runtime and profile verification."],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/create-croco-app/src/saas-provider-profiles.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -290,6 +290,136 @@ describe("UpstashRedisClient", () => {
   });
 });
 
+describe("UpstashRedisClient with Upstash REST responses", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends batched writes and uses the returned sync token on the next read", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json([{ result: "OK" }, { result: 1 }], {
+          headers: { "upstash-sync-token": "commit-17" },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ result: [encodeUpstashResult("사용량"), 17] }));
+    vi.stubGlobal("fetch", fetcher);
+    const client = createEnvClient();
+
+    await expect(
+      Promise.all([
+        client.set("marker", "recorded", "NX", "EX", 60),
+        client.zadd("usage", 17, "사용량"),
+      ]),
+    ).resolves.toEqual(["OK", 1]);
+    await expect(client.zrangebyscore("usage", 0, 20, "WITHSCORES")).resolves.toEqual([
+      "사용량",
+      "17",
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      "https://example-test.upstash.io/pipeline",
+      expect.objectContaining({
+        body: JSON.stringify([
+          ["set", "marker", "recorded", "nx", "ex", 60],
+          ["zadd", "usage", 17, "사용량"],
+        ]),
+      }),
+    );
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("upstash-sync-token")).toBe(
+      "commit-17",
+    );
+  });
+
+  it.each([408, 429, 500, 502, 503, 504])("marks HTTP %i as retryable", async (status) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(Response.json({ error: "request failed" }, { status }));
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(createEnvClient().zadd("usage", 17, "observation")).rejects.toMatchObject({
+      code: "metering-upstash/upstream-failed",
+      extensions: { operation: "ZADD", retryable: true, upstreamStatus: status },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps HTTP 401 terminal even when the body resembles a transient failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ error: "rate limit" }, { status: 401 })),
+    );
+
+    await expect(createEnvClient().zrangebyscore("usage", 0, 17)).rejects.toMatchObject({
+      code: "metering-upstash/upstream-failed",
+      extensions: { operation: "ZRANGEBYSCORE", retryable: false, upstreamStatus: 401 },
+    });
+  });
+
+  it("preserves status on a non-JSON failure without exposing its body or command data", async () => {
+    const commandValue = "private-usage-record";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(SECRET_RICH_ERROR_MESSAGE, { status: 503 })),
+    );
+
+    await expect(
+      createEnvClient().set("usage", commandValue, "NX", "EX", 60),
+    ).rejects.toMatchObject({
+      code: "metering-upstash/upstream-failed",
+      detail: expect.stringMatching(/^Upstash Redis metering SET failed: HTTP 503$/),
+      cause: { message: "HTTP 503" },
+      extensions: { operation: "SET", retryable: true, upstreamStatus: 503 },
+    });
+  });
+
+  it("preserves a transient failure while reading a successful HTTP response", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new Error("timeout reading the response"));
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
+
+    await expect(createEnvClient().zadd("usage", 17, "observation")).rejects.toMatchObject({
+      code: "metering-upstash/upstream-failed",
+      cause: { message: "timeout reading the response" },
+      extensions: { operation: "ZADD", retryable: true },
+    });
+  });
+
+  it("reports malformed JSON in a successful HTTP response without exposing its content", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(SECRET_SAMPLE)));
+
+    await expect(createEnvClient().zadd("usage", 17, "observation")).rejects.toMatchObject({
+      code: "metering-upstash/upstream-failed",
+      cause: { message: "Upstash Redis returned invalid JSON" },
+      extensions: { operation: "ZADD", retryable: false },
+    });
+  });
+
+  it("preserves the SDK's null result for a malformed SET response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json([{ result: { bad: "data" } }])));
+
+    await expect(createEnvClient().set("usage", "recorded", "NX", "EX", 60)).resolves.toBeNull();
+  });
+
+  it("reports HTTP failure while another reader still holds a response clone", async ({
+    onTestFinished,
+  }) => {
+    const response = new Response("unavailable", { status: 503 });
+    const clone = response.clone();
+    onTestFinished(async () => {
+      await clone.text();
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+
+    await expect(createEnvClient().zadd("usage", 17, "observation")).rejects.toMatchObject({
+      extensions: { retryable: true, upstreamStatus: 503 },
+    });
+  });
+});
+
 describe("UpstashRedisClient with metering-core JSON-returning scripts", () => {
   afterEach(() => vi.unstubAllGlobals());
 
