@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1218;
+  readonly problemCount: 1219;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -21897,6 +21897,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "telemetry-sdk-node/force-flush-timeout-invalid";
+      readonly category: "ValidationError";
+      readonly status: 422;
+      readonly title: "Validation Error";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#telemetry-sdk-node-force-flush-timeout-invalid";
+      readonly recovery: {
+        readonly cause: "Telemetry forceFlush received an invalid millisecond timeout.";
+        readonly userAction: "Retry forceFlush with an integer from 1 through 2147483647 milliseconds or omit the timeout to use 30 seconds.";
+        readonly operatorAction: "Correct the timeout at the caller before invoking TelemetryRuntime.forceFlush().";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "public";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.info";
+          readonly severity: "info";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "telemetry-sdk-node/init-configuration-conflict";
       readonly category: "Conflict";
       readonly status: 409;
@@ -24748,7 +24768,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1218,
+  problemCount: 1219,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -50195,6 +50215,31 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         telemetry: {
           eventName: "croco.problem.error",
           severity: "error",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "telemetry-sdk-node/force-flush-timeout-invalid",
+      category: "ValidationError",
+      status: 422,
+      title: "Validation Error",
+      cookbookPath:
+        "/reference/problem-recovery-cookbook/#telemetry-sdk-node-force-flush-timeout-invalid",
+      recovery: {
+        cause: "Telemetry forceFlush received an invalid millisecond timeout.",
+        userAction:
+          "Retry forceFlush with an integer from 1 through 2147483647 milliseconds or omit the timeout to use 30 seconds.",
+        operatorAction:
+          "Correct the timeout at the caller before invoking TelemetryRuntime.forceFlush().",
+        retryability: "not-retryable",
+        redactionPolicy: "public",
+        telemetry: {
+          eventName: "croco.problem.info",
+          severity: "info",
           attributes: ["problem.code", "problem.category", "problem.status"],
         },
       },

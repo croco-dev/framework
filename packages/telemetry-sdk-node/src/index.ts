@@ -27,6 +27,7 @@ export {
   OtlpEndpointRequiredProblem,
   SamplerProblem,
   TelemetryBatchConfigurationProblem,
+  TelemetryForceFlushTimeoutInvalidProblem,
   TelemetryForceFlushUnsupportedProblem,
   TelemetryInitializationConflictProblem,
   TelemetryShutdownTimeoutInvalidProblem,

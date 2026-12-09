@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "telemetry-sdk-node",
+      "classification": "pure-contract",
+      "reason": "Validate forceFlush timeouts before the existing processor lifecycle runs and report invalid configuration through a dedicated Problem. The timer bound is shared with shutdown.",
+      "files": {
+        "packages/telemetry-sdk-node/src/index.ts": "44a9c00e44558bc88b676d2507f2d54aed4aa858e59237e8189a5c1799194c75",
+        "packages/telemetry-sdk-node/src/libs/problems/TelemetryProblems.ts": "d88f1ac40ce758ef1d90be638d7c833b63126fe31320615dbc8c8a50df8fa161",
+        "packages/telemetry-sdk-node/src/runtime.ts": "0fa943050050182939c0e41cd42d6a3de6d32816a2b92543c81389bce4b51faa"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "The Node Host uses the existing telemetry runtime and its in-process flush timer.",
+          "providers": ["@croco/telemetry-sdk-node/nodeTelemetry"],
+          "constraints": [
+            "Requires the Node SDK on the Node Host. Flush completion depends on the configured exporter. The timeout check uses no storage."
+          ],
+          "references": [
+            "packages/telemetry-sdk-node/src/runtime.ts",
+            "packages/telemetry-sdk-node/src/libs/NodeTelemetryPlugin.ts",
+            "packages/telemetry-sdk-node/src/tests/TelemetryRuntime.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda preset uses the same Node telemetry runtime and timeout check.",
+          "providers": [
+            "@croco/telemetry-sdk-node/nodeTelemetry",
+            "@croco/telemetry-sdk-node/lambdaPreset"
+          ],
+          "constraints": [
+            "Await flush within the invocation and choose a timeout within its remaining time. The timeout check uses no storage."
+          ],
+          "references": [
+            "packages/telemetry-sdk-node/src/runtime.ts",
+            "packages/telemetry-sdk-node/src/libs/presets/lambda.ts",
+            "packages/telemetry-sdk-node/src/tests/TelemetryRuntime.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The telemetry package has a Node SDK dependency and its catalog lists Node and Lambda.",
+          "providers": [],
+          "constraints": ["Requires a Node host. The Workers profile uses its own trace scope."],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/preset-cloudflare/src/telemetry/workerTraceScope.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The generated Problem registry adds the forceFlush timeout code and its recovery guidance.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "af24edc58a3cff2e93abdc3188d3d7c72b1c5f85faa5ea235a7a398a5cba97b0"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        }
+      }
+    }
+  ]
+}

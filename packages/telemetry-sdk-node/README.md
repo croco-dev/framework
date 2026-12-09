@@ -225,6 +225,10 @@ Lambda에서는 handler 작업이 끝난 뒤 `forceFlush()` 결과를 확인하�
 명시적으로 비활성화했거나 외부 tracer provider가 전역 등록된 환경은 `skipped`, Croco tracer provider가 전역
 등록되어 있고 해당 processor가 flush를 마친 경우만 `completed`입니다.
 
+`forceFlush(timeoutMillis)`에 1부터 `2_147_483_647`까지의 정수를 밀리초 단위로 전달할 수 있습니다. 인자를 생략하면
+기본 30초를 적용합니다. 범위를 벗어나거나 정수가 아닌 값은 flush 전에 `TelemetryForceFlushTimeoutInvalidProblem`
+(`telemetry-sdk-node/force-flush-timeout-invalid`)으로 거절합니다.
+
 프로세스를 종료하거나 같은 런타임 인스턴스를 새 설정으로 다시 초기화하기 전에는 `shutdown()`을 호출합니다. 실제 SDK
 종료는 `completed`, 설정 또는 `OTEL_SDK_DISABLED`로 비활성화한 경우는 `skipped`, SDK가 없는 pre-init 상태는
 `unsupported`입니다. 외부 tracer provider와 공존한 SDK의 종료는 `completed`입니다. `shutdown()`이
@@ -232,7 +236,7 @@ Lambda에서는 handler 작업이 끝난 뒤 `forceFlush()` 결과를 확인하�
 
 `shutdown(timeoutMillis)`은 기본 30초 안에 한 번의 SDK 종료를 완료해야 합니다. 1부터 `2_147_483_647`까지의 정수만
 허용되며, 동시 호출자는 첫 호출이 시작한 같은 종료 결과를 기다립니다. 종료 중 `init()`은 충돌 Problem으로 실패하고
-`forceFlush()`는 종료 결과를 먼저 기다립니다. `telemetry-sdk-node/shutdown-timeout` 이후의 `shutdown()` 재호출은 새 SDK
+유효한 `forceFlush()` 호출은 종료 결과를 먼저 기다립니다. `telemetry-sdk-node/shutdown-timeout` 이후의 `shutdown()` 재호출은 새 SDK
 종료를 시작하지 않고 이미 진행 중인 teardown을 새 제한 시간으로 다시 기다립니다. teardown이 완료된 뒤에는
 OpenTelemetry 전역 provider와 instrumentation을 해제하므로 같은 프로세스에서 다시 초기화할 수 있습니다.
 

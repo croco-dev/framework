@@ -964,25 +964,58 @@ describe("TelemetryRuntime", () => {
     }
   });
 
-  it("should return Problem details when forceFlush times out", async () => {
-    vi.useFakeTimers();
-    const processor = {
-      forceFlush: vi.fn(() => new Promise<void>(() => {})),
-    };
+  it.each([
+    [0, "0"],
+    [-1, "-1"],
+    [1.5, "1.5"],
+    [Number.NaN, "NaN"],
+    [Number.POSITIVE_INFINITY, "Infinity"],
+    [2_147_483_648, "2147483648"],
+    [null, "null"],
+  ] as const)(
+    "should reject invalid forceFlush timeout %s before invoking the processor",
+    async (timeoutMillis, receivedValue) => {
+      const processor = { forceFlush: vi.fn().mockResolvedValue(undefined) };
+      Object.assign(runtime, { processor });
 
-    Object.assign(runtime, { processor });
+      await expect(runtime.forceFlush(timeoutMillis as number)).rejects.toMatchObject({
+        code: "telemetry-sdk-node/force-flush-timeout-invalid",
+        category: "ValidationError",
+        receivedValue,
+        extensions: { receivedValue },
+      });
+      expect(processor.forceFlush).not.toHaveBeenCalled();
+    },
+  );
 
-    const resultPromise = runtime.forceFlush(10);
-    await vi.advanceTimersByTimeAsync(10);
-    const result = await resultPromise;
+  it.each([
+    [1, 1],
+    [2_147_483_647, 2_147_483_647],
+    [undefined, 30_000],
+  ] as const)(
+    "should return Problem details when forceFlush with timeout %s reaches %i ms",
+    async (timeoutMillis, elapsed) => {
+      vi.useFakeTimers();
+      const processor = { forceFlush: vi.fn(() => new Promise<void>(() => {})) };
+      Object.assign(runtime, { processor });
 
-    expect(result.outcome).toBe("failed");
-    if (result.outcome === "failed") {
-      expect(result.error).toBeInstanceOf(TelemetryRuntimeProblem);
-      expect(result.error.message).toBe("Telemetry forceFlush failed: timed out after 10ms");
-    }
-    vi.useRealTimers();
-  });
+      const resultPromise = runtime.forceFlush(timeoutMillis);
+      await vi.advanceTimersByTimeAsync(elapsed - 1);
+      await expect(Promise.race([resultPromise, Promise.resolve("pending")])).resolves.toBe(
+        "pending",
+      );
+      await vi.advanceTimersByTimeAsync(1);
+
+      const result = await resultPromise;
+      expect(result.outcome).toBe("failed");
+      if (result.outcome === "failed") {
+        expect(result.error).toBeInstanceOf(TelemetryRuntimeProblem);
+        expect(result.error.message).toBe(
+          `Telemetry forceFlush failed: timed out after ${elapsed}ms`,
+        );
+      }
+    },
+  );
 
   it("should return flushedSpans: -1 when forceFlush succeeds", async () => {
     const processor = {

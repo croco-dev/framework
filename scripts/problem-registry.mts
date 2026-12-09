@@ -5040,6 +5040,16 @@ const recoveryMetadataByCode = {
     redactionPolicy: "operator-only",
     severity: "error",
   }),
+  "telemetry-sdk-node/force-flush-timeout-invalid": recovery({
+    cause: "Telemetry forceFlush received an invalid millisecond timeout.",
+    userAction:
+      "Retry forceFlush with an integer from 1 through 2147483647 milliseconds or omit the timeout to use 30 seconds.",
+    operatorAction:
+      "Correct the timeout at the caller before invoking TelemetryRuntime.forceFlush().",
+    retryability: "not-retryable",
+    redactionPolicy: "public",
+    severity: "info",
+  }),
   "telemetry-sdk-node/shutdown-timeout": recovery({
     cause:
       "The OpenTelemetry SDK did not complete exporter teardown within the configured shutdown deadline.",

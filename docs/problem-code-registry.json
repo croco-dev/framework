@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1218,
+  "problemCount": 1219,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -4664,7 +4664,7 @@
       "sources": [
         {
           "file": "packages/telemetry-sdk-node/src/libs/problems/TelemetryProblems.ts",
-          "line": 180,
+          "line": 198,
           "column": 1,
           "kind": "problem-class"
         }
@@ -32400,6 +32400,36 @@
       ]
     },
     {
+      "code": "telemetry-sdk-node/force-flush-timeout-invalid",
+      "category": "ValidationError",
+      "status": 422,
+      "title": "Validation Error",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#telemetry-sdk-node-force-flush-timeout-invalid",
+      "recovery": {
+        "cause": "Telemetry forceFlush received an invalid millisecond timeout.",
+        "userAction": "Retry forceFlush with an integer from 1 through 2147483647 milliseconds or omit the timeout to use 30 seconds.",
+        "operatorAction": "Correct the timeout at the caller before invoking TelemetryRuntime.forceFlush().",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.info",
+          "severity": "info",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/telemetry-sdk-node/src/libs/problems/TelemetryProblems.ts",
+          "line": 144,
+          "column": 1,
+          "kind": "problem-class"
+        }
+      ]
+    },
+    {
       "code": "telemetry-sdk-node/init-configuration-conflict",
       "category": "Conflict",
       "status": 409,
@@ -32453,7 +32483,7 @@
       "sources": [
         {
           "file": "packages/telemetry-sdk-node/src/libs/problems/TelemetryProblems.ts",
-          "line": 166,
+          "line": 184,
           "column": 1,
           "kind": "problem-class"
         }
@@ -32483,7 +32513,7 @@
       "sources": [
         {
           "file": "packages/telemetry-sdk-node/src/libs/problems/TelemetryProblems.ts",
-          "line": 146,
+          "line": 164,
           "column": 1,
           "kind": "problem-class"
         }
