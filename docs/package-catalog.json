@@ -65,6 +65,11 @@
             "id": "sqs",
             "packages": ["tasks-sqs"],
             "examples": ["packages/tasks-sqs/README.md"]
+          },
+          {
+            "id": "cloudflare-queues",
+            "packages": ["preset-cloudflare"],
+            "examples": ["packages/preset-cloudflare/README.md"]
           }
         ]
       },
@@ -2290,7 +2295,8 @@
           "alpha env-owned application bindings; no SaaS provider certification",
           "native scheduled callback with generated Cron bindings",
           "UTC Cron/Wrangler drift validation",
-          "application-owned execution identity and task timeout fencing"
+          "application-owned execution identity and task timeout fencing",
+          "alpha native Queue dispatcher and message consumer with opt-in binding and dead-letter redrive"
         ]
       },
       "preset-lambda": {

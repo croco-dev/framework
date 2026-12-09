@@ -181,3 +181,69 @@ traces. Queue and scheduled callbacks have separate lifecycles.
 The Worker test sends spans to an actual HTTP receiver from a local workerd
 instance. Live Cloudflare deployment and collector authentication are separate
 from that check.
+
+## Native task queues
+
+Import `cloudflareQueueTasks({ env, binding, tenantId })` from
+`@croco/preset-cloudflare/queue` and select it in the application imports. It supplies
+`TASK_DISPATCHER_TOKEN` from `@croco/tasks-core`. Give each deployment an explicit
+native Queue producer binding and a trusted tenant. Queue publishers are trusted by the
+consumer. Authenticate and authorize a request before it can dispatch a task.
+
+The dispatcher sends a versioned JSON envelope as a native text message. It rejects
+non-empty task headers, delays outside 0–86,400 seconds and envelopes over 127,900
+UTF-8 bytes, reserving space for [Cloudflare's message metadata](https://developers.cloudflare.com/queues/platform/limits/).
+`execute()` returns the dispatch ID after the Queue confirms acceptance. The ID identifies
+the dispatch and provides no execution outcome. An unconfirmed-acceptance Problem
+includes the dispatch ID for diagnostic correlation and disables automatic retry.
+Reconcile delivery before publishing again. For a deduplicated republish, confirm the
+original execution record remains available in the same store. Reuse the original
+application-supplied key and payload with the same application, queue, tenant, task and
+idempotency policy. If the key or record is unavailable, establish non-acceptance or use
+an independent effect deduplication mechanism before republishing.
+
+Bind `createCloudflareQueueHandler` to the Worker's native `queue(batch, env, ctx)`
+export with the owning runtime, exact queue name, stable application ID, tenant, explicit
+TaskRegistry and a Worker-compatible durable ExecutionManager. The handler checks the native
+callback environment against the one owned by the runtime's cloudflareWorkersHost plugin. Use a store that admits
+idempotency keys atomically and fences attempts across isolates. The TaskRunner scopes
+execution identity by application, queue, tenant, task and idempotency key. With no caller
+key, a dispatch ID deduplicates redelivery of an accepted message in its own namespace.
+The consumer checks the admitted execution's persisted Queue ownership before replaying
+or starting it, even with an ExecutionManager shared by other transports.
+
+Each message gets its own task context. Messages with distinct execution keys run
+concurrently within a batch, while duplicate keys are handled in order within that
+delivery. Set the Wrangler batch size to bound concurrency per invocation. The consumer
+acknowledges a stored success, including a replay. Per-message diagnostics correlate each
+valid dispatch ID with the stored execution ID when available, and label the delivery
+processed, replayed or failed. Scope cleanup failures have a separate flag. Stored
+successes remain eligible for acknowledgement. Poison messages are counted without
+exposing their contents. Malformed, unknown, foreign-tenant and failed messages request
+native retry independently. Configure a dead-letter queue and a bounded retry count in
+Wrangler. The DLQ retains original messages, so restrict access and set retention for
+their payloads. The adapter keeps internal TaskRunner errors off any parent delivery span.
+Application instrumentation and the execution ledger have their own data access controls.
+
+Set finite task timeouts below the Workers Queue wall-clock limit. Operators authorized
+for the entire execution store can use `ExecutionManager.reconcileTimedOut()` to mark
+expired attempts indeterminate. On a shared store, a queue-scoped operator must validate
+the provider, application, queue, tenant and task of each record before changing it.
+An interrupted task without a timeout can remain running after redelivery ends. Confirm
+the invocation has stopped before marking the record indeterminate with
+`ExecutionManager.timeout(executionId)`.
+
+Inspect external effects before calling `TaskRunner.recoverTimeout(executionId, reason)`.
+Use the deployment's task registry, Worker service resolver and tenant request scope.
+If no attempts remain, recovery can record the operator decision and still refuse
+another attempt. A replay requires a separate application decision. Queue redelivery
+cannot restart terminal or indeterminate work.
+
+This alpha path requires Workers with `nodejs_compat`. The workerd test runs native
+publication, queue callbacks, partial retries and DLQ delivery with a fixture execution
+store. Live Cloudflare deployment and distributed store guarantees require separate
+verification. Cloudflare's transport is at least once, so task side effects need their own
+idempotency when the execution store cannot commit them atomically.
+
+- [Cloudflare Queues API](https://developers.cloudflare.com/queues/configuration/javascript-apis/)
+- [Cloudflare retries and dead-letter queues](https://developers.cloudflare.com/queues/configuration/dead-letter-queues/)

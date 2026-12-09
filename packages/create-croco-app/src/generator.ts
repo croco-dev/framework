@@ -11,6 +11,7 @@ import {
   stringifyRuntimeCapabilityManifest,
 } from "@croco/framework-context";
 import type { RuntimeCompositionManifest } from "@croco/framework-context";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import packageRoles from "./data/package-roles.json";
@@ -112,6 +113,16 @@ export async function generate(
   }
 }
 
+function cloudflareResourceStem(projectName: string): string {
+  // Leave room for "-api-worker" in a 63-character resource name.
+  const maxLength = 52;
+  const normalized = projectName.replace(/_/g, "-").replace(/^-+|-+$/g, "");
+  if (normalized === projectName && normalized.length <= maxLength) return normalized;
+  const hash = createHash("sha256").update(projectName).digest("hex").slice(0, 8);
+  const stem = normalized.slice(0, maxLength - hash.length - 1).replace(/-+$/u, "") || "croco";
+  return stem + "-" + hash;
+}
+
 async function generateProject(
   targetDir: string,
   options: GeneratorOptions,
@@ -131,6 +142,7 @@ async function generateProject(
     mergeInto(join(TEMPLATES_DIR, "saas"), targetDir, {
       ...vars,
       saasCloudflare: options.saasProviderProfile === "saas-cloudflare",
+      cloudflareResourceStem: cloudflareResourceStem(options.projectName),
     });
     if (
       options.preset === "saas" &&
@@ -554,6 +566,7 @@ function writeSaasProviderPackageDependencies(
       "worker-crons.manifest.json",
       "scripts/worker-crons.ts",
       "src/workerScheduling.ts",
+      "src/workerTasks.ts",
     ]) {
       rmSync(join(targetDir, "apps", "api-server", path), { force: true });
     }

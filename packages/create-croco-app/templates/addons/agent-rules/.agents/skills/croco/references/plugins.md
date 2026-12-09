@@ -104,3 +104,15 @@ token, IAM scope and optional secret references. Local SDK/Node/Lambda tests do 
 certify AWS S3, IRSA, workload identity or deployed infrastructure. Workers isolates
 are unsupported. S3 multipart, conditional writes, ACL policy and opaque ETags must
 not be inferred from the R2 or Cloudinary adapter. See the [S3 README](https://github.com/croco-dev/framework/blob/trunk/packages/storage-s3/README.md) for limits.
+
+## Cloudflare Queues tasks
+
+Select `cloudflareQueueTasks({ env, binding, tenantId })` from `@croco/preset-cloudflare/queue`
+for the Workers application's `TaskDispatcher` slot. Bind the native queue callback to its
+owning runtime, trusted queue and tenant, application TaskRegistry and durable
+ExecutionManager. TaskRunner owns duplicate execution and recovery. The native adapter
+acknowledges completed outcomes and requests per-message retry for failed or poison
+messages. Configure a DLQ and keep its payloads protected. The generated
+`saas-cloudflare` profile includes the opt-in `task_queue` Wrangler environment.
+Local workerd evidence covers delivery and redrive with a fixture store. See the
+[Workers host documentation](https://github.com/croco-dev/framework/tree/trunk/packages/preset-cloudflare#native-task-queues).

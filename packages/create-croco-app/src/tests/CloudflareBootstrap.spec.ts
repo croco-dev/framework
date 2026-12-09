@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ModuleKind, transpileModule } from "typescript";
+import { Problem, ProblemFactory } from "@croco/problems-core";
 import { describe, expect, it, vi } from "vitest";
 import {
   createSaasProviderProfileManifest,
@@ -56,9 +57,15 @@ describe("Worker entry environment cache", () => {
   it("coalesces one environment while isolating another and redacting bootstrap failures", async () => {
     const createWorkerApplication = vi.fn(async (env: Record<string, unknown>) => {
       await Promise.resolve();
-      if (env.fail) throw new Error("private-bootstrap-cause");
+      if (env.fail) {
+        throw ProblemFactory.internalServerError(
+          "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID",
+          "private-bootstrap-cause",
+        );
+      }
       return { fetch: async () => Response.json({ owner: env.owner }) };
     });
+    const errorLog = vi.fn();
     const exports: Record<string, unknown> = {};
     const source = readFileSync(
       new URL("../../templates/saas/apps/api-server/src/worker.ts", import.meta.url),
@@ -67,7 +74,9 @@ describe("Worker entry environment cache", () => {
     const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } });
     runInNewContext(compiled.outputText, {
       exports,
+      console: { error: errorLog },
       require: (specifier: string) => {
+        if (specifier === "@croco/problems-core") return { Problem, ProblemFactory };
         if (specifier !== "./workerBootstrap") throw new Error(`Unexpected import: ${specifier}`);
         return {
           createWorkerApplication,
@@ -94,12 +103,18 @@ describe("Worker entry environment cache", () => {
       { owner: "B" },
     ]);
     expect(createWorkerApplication).toHaveBeenCalledTimes(2);
-    const failed = await worker.fetch(
-      new Request("https://worker.test/ops/health"),
-      { fail: true },
-      {},
-    );
+    const retryableEnvironment = { owner: "C", fail: true };
+    const request = new Request("https://worker.test/ops/health");
+    const failed = await worker.fetch(request, retryableEnvironment, {});
     expect(failed.status).toBe(500);
     expect(await failed.json()).toEqual({ code: "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED" });
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith("Worker application configuration failed", {
+      code: "CLOUDFLARE_TASK_QUEUE_BINDING_INVALID",
+    });
+
+    retryableEnvironment.fail = false;
+    const recovered = await worker.fetch(request, retryableEnvironment, {});
+    expect(await recovered.json()).toEqual({ owner: "C" });
+    expect(createWorkerApplication).toHaveBeenCalledTimes(4);
   });
 });

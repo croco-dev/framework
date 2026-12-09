@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "preset-cloudflare",
+      "classification": "runtime-adapter",
+      "reason": "Adds the native Workers Queue producer and consumer around the existing TaskDispatcher and TaskRunner contracts.",
+      "files": {
+        "docs/package-catalog.json": "5064fe1538a5f10a81e3acf70b35939be7f8a09833191f5fbcb482f969dd9a77",
+        "packages/preset-cloudflare/package.json": "5bf9adb96ea7acbd96ad89155e7cd7f40a6811643131fb70512c4869375daaf9",
+        "packages/preset-cloudflare/src/queue.ts": "39da4c048e14a18d555a036b765b4e03d23b011a4713228cf992a5148cd384a7",
+        "packages/preset-cloudflare/src/queue/CloudflareQueueTaskDispatcher.ts": "cf7db81cdfaf070db713e0ab5348ffee3a0b00e11372a160b5bcfb4aa4540f8e",
+        "packages/preset-cloudflare/src/queue/envelope.ts": "828afe3b049f0df4d6ccbd38013b773cde1fb25ec2ad44a3107989e05c843e78",
+        "packages/preset-cloudflare/tsup.config.ts": "b22a3041808ca1c28627dc534c24ba61a443ac16e10e47b1cec740cf2977b507"
+      },
+      "catalogRuntimes": ["cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unsupported",
+          "reason": "The adapter requires the native Worker Queue binding and callback.",
+          "providers": ["@croco/tasks-qstash", "@croco/tasks-sqs"],
+          "constraints": ["Select a Node-compatible provider for Kubernetes."],
+          "references": [
+            "packages/preset-cloudflare/src/queue.ts",
+            "packages/tasks-qstash/README.md",
+            "packages/tasks-sqs/README.md"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unsupported",
+          "reason": "The Worker queue callback does not consume Lambda event source mappings.",
+          "providers": ["@croco/tasks-sqs"],
+          "constraints": [
+            "Lambda invocation, partial failure and flush remain owned by the existing SQS adapter."
+          ],
+          "references": ["packages/preset-cloudflare/src/queue.ts", "packages/tasks-sqs/README.md"]
+        },
+        "cloudflare": {
+          "result": "supported",
+          "reason": "The local Workers host executes native Queue publishing, duplicate delivery, partial retries and DLQ redrive.",
+          "providers": [
+            "@croco/preset-cloudflare/queue",
+            "@croco/tasks-core/TaskDispatcher",
+            "@croco/tasks-core/TaskRunner"
+          ],
+          "constraints": [
+            "Worker isolate with nodejs_compat, an explicit producer binding and a matching consumer and DLQ.",
+            "The app selects a durable ExecutionManager with atomic admission and attempt transitions.",
+            "The workerd fixture uses an in-memory store and does not verify production Cloudflare or cross-isolate storage guarantees."
+          ],
+          "references": [
+            "packages/preset-cloudflare/src/queue.ts",
+            "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts",
+            "packages/preset-cloudflare/README.md"
+          ],
+          "host": "workers",
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "cloudflare-workers",
+            "path": "packages/preset-cloudflare/src/tests/CloudflareQueueWorker.spec.ts",
+            "testName": "acks completed native Queue deliveries and redrives only failed messages in workerd",
+            "sha256": "f83382397a589922856ac7bd11bd5a03023504adb95e626604173af810fdf657"
+          }
+        }
+      }
+    },
+    {
+      "package": "create-croco-app",
+      "classification": "deployment-profile",
+      "reason": "The generated Cloudflare profile declares an opt-in Wrangler queue environment and wires a native task consumer.",
+      "files": {
+        "packages/create-croco-app/src/generator.ts": "8a8842b1090a0ab966b5e0e79ef515f9362c69b36a5cc2664b5582ef9419df28",
+        "packages/create-croco-app/src/saas-provider-profiles.ts": "e0546e44670ef3ca903e25759493b7a970b5dfacae9460c1e90deb3cb290b274",
+        "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts": "8760afb01aee81794f23b6d9cca78c864c257536dd90ba50991a6e83afc0dd8e",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/worker.ts": "88b74d4595ff6c4a0deeabf565c9ddcd70f5b14f05d479096a7581f6b37665d9",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerBootstrap.ts.hbs": "a5939bd8c554faf06ac785fdaa0fbe6b54382d91cedea4eecc9a29de728527d5",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerScheduling.ts.hbs": "ae67b191803335bbdc38c2188533ecfe077a3c063188a041fcb65e082951274b",
+        "packages/create-croco-app/templates/saas/apps/api-server/src/workerTasks.ts": "d7fe6d8431b79f0bb8e793c630b156666be294667df0202225049b50cfb40f16",
+        "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs": "c8427cf78206b2332e8afc64e88f04777f2c8bcc469371546b85d784b8ea7050"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The CLI emits project files and metadata. Runtime support belongs to the generated Workers host and is reviewed under preset-cloudflare.",
+          "providers": [],
+          "constraints": [
+            "Queue deployment is opt-in. The application supplies the store and queue tenant."
+          ],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The CLI emits project files and metadata. Runtime support belongs to the generated Workers host and is reviewed under preset-cloudflare.",
+          "providers": [],
+          "constraints": [
+            "Queue deployment is opt-in. The application supplies the store and queue tenant."
+          ],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The CLI emits project files and metadata. Runtime support belongs to the generated Workers host and is reviewed under preset-cloudflare.",
+          "providers": [],
+          "constraints": [
+            "Queue deployment is opt-in. The application supplies the store and queue tenant."
+          ],
+          "references": [
+            "packages/create-croco-app/src/saas-provider-profiles.ts",
+            "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Generated Problem metadata covers the queue admission, publication and consumer failure codes.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "7a6e2192967f950b7832e47fa10218480a3f93a97ae4ca9c459453884cc21818"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated Problem metadata declares diagnostics without introducing infrastructure, storage or lifecycle behavior.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated Problem metadata declares diagnostics without introducing infrastructure, storage or lifecycle behavior.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated Problem metadata declares diagnostics without introducing infrastructure, storage or lifecycle behavior.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        }
+      }
+    },
+    {
+      "package": "tasks-core",
+      "classification": "pure-contract",
+      "reason": "The optional completion observer distinguishes a processed execution from a stored replay without altering its execution or persisted contract.",
+      "files": {
+        "packages/tasks-core/src/libs/TaskRunner.ts": "04396ab62000ddb8ebe367169c00fcb8cd81f7b96bad5f751f3e1a9651f95137",
+        "packages/tasks-core/src/libs/types.ts": "a1b19a865e99f5d29aae5d2c396f68423cb5a67182878e826da2608925b0f67d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The completion observer reports the existing task runner outcome after storage confirms success. The callback performs no host-specific I/O or lifecycle operation.",
+          "providers": [],
+          "constraints": [
+            "Existing callers keep the tracked result shape and the same durable state transitions."
+          ],
+          "references": [
+            "packages/tasks-core/src/libs/TaskRunner.ts",
+            "packages/tasks-core/src/libs/types.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

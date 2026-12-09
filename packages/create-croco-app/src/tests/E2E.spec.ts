@@ -1944,11 +1944,26 @@ describe("E2E: generate()", () => {
           },
           {
             "capability": "tasks",
-            "env": [],
-            "notes": "No verified Worker task provider selected covers tasks.",
+            "env": [
+              "CROCO_TASK_QUEUE",
+              "CROCO_TASK_QUEUE_NAME",
+              "CROCO_TASK_QUEUE_TENANT",
+            ],
+            "notes": "The generated task_queue environment declares a producer, consumer and dead-letter queue.",
+            "packageName": "@croco/preset-cloudflare",
             "productionState": "unavailable",
-            "provider": "No verified Worker task provider selected",
+            "provider": "Opt-in native Cloudflare Queues",
             "status": "unavailable",
+            "verifiedSubset": {
+              "entrypoint": "@croco/preset-cloudflare/queue",
+              "factoryExport": "cloudflareQueueTasks",
+              "limitations": [
+                "Select a Worker-compatible durable ExecutionManager with atomic admission and attempt transitions.",
+                "The configured queue and tenant are deployment authority. Keep the producer binding private to trusted publishers.",
+                "Local workerd covers the native callbacks. Live Cloudflare delivery, store durability and full SaaS are uncertified.",
+              ],
+              "verification": "pnpm --filter @croco/preset-cloudflare test",
+            },
             "zeroCredentialState": "unavailable",
           },
           {
@@ -1983,6 +1998,23 @@ describe("E2E: generate()", () => {
             "zeroCredentialState": "unavailable",
           },
         ],
+        "cloudflareTaskQueue": {
+          "binding": "CROCO_TASK_QUEUE",
+          "environment": "task_queue",
+          "plugin": {
+            "capabilities": [
+              "tasks.dispatcher",
+            ],
+            "maturity": "alpha",
+            "moduleNames": [
+              "@croco/preset-cloudflare/queue-dispatcher",
+            ],
+            "name": "cloudflare-queue-tasks",
+            "packageName": "@croco/preset-cloudflare",
+          },
+          "queueNameVariable": "CROCO_TASK_QUEUE_NAME",
+          "tenantVariable": "CROCO_TASK_QUEUE_TENANT",
+        },
         "compatibility": {
           "generatedArtifacts": {
             "envExample": ".env.example",

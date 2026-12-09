@@ -14,21 +14,24 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Readable } from "node:stream";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import type { Request as MiniflareRequest } from "miniflare";
+import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
+import { parse } from "smol-toml";
 import { expect, it } from "vitest";
+import { unstable_readConfig } from "wrangler";
 import { generate } from "../generator.js";
 import { normalizeNonInteractiveOptions } from "../options.js";
 
 const require = createRequire(import.meta.url);
 
-async function scaffold(root: string) {
+async function scaffold(root: string, projectName = "app") {
   const target = join(root, "app");
   await generate(
     target,
     normalizeNonInteractiveOptions({
-      projectName: "app",
+      projectName,
       scope: "@fixture",
       preset: "saas",
       saasProviderProfile: "saas-cloudflare",
@@ -350,6 +353,255 @@ it("keeps Worker-only bindings out of the advertised Node tooling graph", async 
       ),
     ).toEqual(["Service"]);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 90_000);
+
+it("consumes native task deliveries through the generated Worker and Wrangler queue binding", async () => {
+  const root = mkdtempSync(join(tmpdir(), "croco-worker-queues-"));
+  let mf: Miniflare | undefined;
+  try {
+    const { api, repositoryPackages } = await scaffold(root, "my_app_" + "x".repeat(56));
+    writeFileSync(
+      join(api, "src/worker/QueuedReport.ts"),
+      `
+      import { Component, Context, Inject, InjectOptional } from '@croco/framework-context';
+      import { CLOUDFLARE_ENV_TOKEN } from '@croco/preset-cloudflare/application';
+      import { Task, TASK_DISPATCHER_TOKEN } from '@croco/tasks-core';
+      import type { TaskDispatcher } from '@croco/tasks-core';
+      import { Cron } from '@croco/triggers-core';
+      @Component({ scope: 'request' })
+      export class QueuedReport {
+        constructor(
+          @Inject(CLOUDFLARE_ENV_TOKEN) private readonly env: Record<string, unknown>,
+          @InjectOptional(TASK_DISPATCHER_TOKEN) private readonly dispatcher: TaskDispatcher | undefined,
+        ) {}
+        @Task({ name: 'forward-report' })
+        forward(payload: unknown) {
+          if (!this.dispatcher) throw new Error('Generated Queue dispatcher is missing');
+          return this.dispatcher.execute('queued-report', payload);
+        }
+        @Task({ name: 'queued-report' })
+        async run(payload: unknown) {
+          await fetch('https://queue-observer.test/report', {
+            method:'POST', body: JSON.stringify({ payload, binding: this.env.CROCO_TASK_QUEUE_NAME, tenant: Context.getTenantId() }),
+          });
+        }
+        @Cron('*/5 * * * *', { name: 'cron-only', enabled: false })
+        @Task({ name: 'cron-only', timeout: 1000 })
+        async runScheduled() {
+          await fetch('https://queue-observer.test/unexpected-cron', { method: 'POST', body: '{"cronOnly":true}' });
+        }
+      }
+    `,
+    );
+    const store = resolve(
+      repositoryPackages,
+      "preset-cloudflare/src/tests/fixtures/MemoryExecutionStore.ts",
+    );
+    writeFileSync(
+      join(api, "src/workerScheduling.ts"),
+      `
+      import { ExecutionManagerImpl } from '@croco/execution-core';
+      import { MemoryExecutionStore } from ${JSON.stringify(store)};
+      export const workerApplicationId = 'fixture-app';
+      let remainingFailures = 2;
+      export const createWorkerExecutionManager = () => {
+        if (remainingFailures > 0) {
+          remainingFailures--;
+          throw new Error('private-store-bootstrap-cause');
+        }
+        return new ExecutionManagerImpl(new MemoryExecutionStore());
+      };
+    `,
+    );
+    const configPath = join(api, "wrangler.toml");
+    const initialConfig = readFileSync(configPath, "utf8");
+    const defaults = unstable_readConfig({ config: configPath, env: "" });
+    const effective = unstable_readConfig(
+      { config: configPath, env: "task_queue" },
+      { hideWarnings: true },
+    );
+    const { vars, queues } = effective;
+    const [producer] = queues.producers ?? [];
+    const [consumer] = queues.consumers ?? [];
+    if (!effective.main || !producer || !consumer)
+      throw new Error("Missing effective Worker Queue configuration");
+
+    const resourceName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+    expect(effective.name).toMatch(resourceName);
+    expect(effective.name).toBe(defaults.name);
+    expect(effective.main).toBe(defaults.main);
+    expect(effective.compatibility_flags).toContain("nodejs_compat");
+    expect(producer.queue).toMatch(resourceName);
+    expect(consumer.dead_letter_queue).toMatch(resourceName);
+    expect(defaults.queues.producers ?? []).toEqual([]);
+    expect(defaults.queues.consumers ?? []).toEqual([]);
+    expect(producer).toMatchObject({
+      binding: "CROCO_TASK_QUEUE",
+      queue: vars.CROCO_TASK_QUEUE_NAME,
+    });
+    expect(consumer.queue).toBe(producer.queue);
+    expect(consumer.dead_letter_queue).toBe(producer.queue + "-dlq");
+    expect(vars.CROCO_TASK_QUEUE_TENANT).toBe("");
+
+    const run = (...args: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--import", require.resolve("tsx"), "scripts/worker-crons.ts", ...args],
+        {
+          cwd: api,
+          env: { ...process.env, CLOUDFLARE_ENV: "task_queue" },
+          encoding: "utf8",
+          timeout: 30_000,
+        },
+      );
+    const expectConfigRejected = (substitute: string) => {
+      expect(substitute).not.toBe(initialConfig);
+      writeFileSync(configPath, substitute);
+      const result = run("--write");
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain("CLOUDFLARE_TASK_QUEUE_CONFIG_INVALID");
+    };
+    expectConfigRejected(
+      initialConfig.replace(
+        'dead_letter_queue = "' + consumer.dead_letter_queue + '"',
+        'dead_letter_queue = "' + producer.queue + '"',
+      ),
+    );
+    expectConfigRejected(
+      initialConfig.replace(
+        "[[env.task_queue.queues.consumers]]",
+        '[[env.task_queue.queues.consumers]]\ntype = "http_pull"',
+      ),
+    );
+    expectConfigRejected(
+      initialConfig.replace('main = "src/worker.ts"', 'main = "src/workerTasks.ts"'),
+    );
+    const environment = "[env.task_queue]";
+    expectConfigRejected(initialConfig.slice(0, initialConfig.indexOf(environment)));
+    for (const override of [
+      'main = "src/workerTasks.ts"',
+      "compatibility_flags = []",
+      'account_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"',
+    ]) {
+      expectConfigRejected(initialConfig.replace(environment, environment + "\n" + override));
+    }
+    writeFileSync(configPath, initialConfig);
+
+    const duplicate = join(api, "src/worker/DuplicateReport.ts");
+    writeFileSync(
+      duplicate,
+      `
+      import { Component } from '@croco/framework-context';
+      import { Task } from '@croco/tasks-core';
+      @Component()
+      export class DuplicateReport {
+        @Task({ name: 'queued-report' })
+        run() {}
+      }
+    `,
+    );
+    const duplicateRegistration = run("--write");
+    expect(duplicateRegistration.status, duplicateRegistration.stderr).toBe(1);
+    expect(duplicateRegistration.stderr).toContain("tasks-core/duplicate-task-registration");
+    rmSync(duplicate);
+    const generated = run();
+    expect(generated.status, generated.stderr).toBe(0);
+
+    const bundle = await build({
+      entryPoints: [resolve(api, effective.main)],
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "browser",
+      external: ["node:*"],
+      alias: { async_hooks: "node:async_hooks", crypto: "node:crypto" },
+      banner: {
+        js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
+      },
+      conditions: ["worker", "browser"],
+      tsconfig: join(api, "tsconfig.json"),
+    });
+    const output = bundle.outputFiles.at(0);
+    if (!output) throw new Error("Missing generated Worker bundle");
+    const observations: unknown[] = [];
+    let runtimeLogs = "";
+    const workerOptions = {
+      handleRuntimeStdio(stdout: Readable, stderr: Readable) {
+        stdout.on("data", (data: Buffer) => {
+          runtimeLogs += data.toString();
+        });
+        stderr.on("data", (data: Buffer) => {
+          runtimeLogs += data.toString();
+        });
+      },
+      modules: true,
+      script: output.text,
+      compatibilityDate: effective.compatibility_date,
+      compatibilityFlags: effective.compatibility_flags,
+      bindings: { ...vars, CROCO_TASK_QUEUE_TENANT: "tenant-a" },
+    } satisfies MiniflareOptions;
+    const missingBinding = new Miniflare({
+      ...workerOptions,
+      queueProducers: { OTHER_QUEUE: producer.queue },
+    });
+    try {
+      const unavailable = await missingBinding.dispatchFetch("https://fixture.test/ops/health");
+      expect(unavailable.status).toBe(500);
+      expect(await unavailable.json()).toMatchObject({
+        code: "CROCO_SAAS_PROFILE_BOOTSTRAP_FAILED",
+      });
+      await expect.poll(() => runtimeLogs).toContain("CLOUDFLARE_TASK_QUEUE_BINDING_INVALID");
+    } finally {
+      await missingBinding.dispose();
+    }
+
+    mf = new Miniflare({
+      ...workerOptions,
+      queueProducers: { [producer.binding]: producer.queue },
+      queueConsumers: {
+        [consumer.queue]: {
+          maxBatchSize: consumer.max_batch_size,
+          maxBatchTimeout: consumer.max_batch_timeout,
+          maxRetries: consumer.max_retries,
+          deadLetterQueue: consumer.dead_letter_queue,
+        },
+      },
+      outboundService: async (request: MiniflareRequest) => {
+        observations.push(await request.json());
+        return new Response(null, { status: 204 });
+      },
+    });
+    const worker = (await mf.getWorker()) as unknown as {
+      scheduled(options: { cron: string; scheduledTime: Date }): Promise<{ outcome: string }>;
+    };
+    await expect(
+      worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(1_800_000_000_000) }),
+    ).resolves.toMatchObject({ outcome: "exception", noRetry: false });
+    const transport = await mf.getQueueProducer<string>(producer.binding);
+    const packet = (taskId: string, payload: unknown) => ({
+      body: JSON.stringify({
+        version: 1,
+        tenantId: "tenant-a",
+        taskId,
+        dispatchId: crypto.randomUUID(),
+        payload,
+      }),
+      contentType: "text" as const,
+    });
+    await transport.sendBatch([
+      packet("forward-report", { day: "2030-01-01" }),
+      packet("cron-only", { day: "should-never-execute" }),
+    ]);
+    await expect
+      .poll(() => observations, { timeout: 20_000 })
+      .toEqual([{ payload: { day: "2030-01-01" }, binding: producer.queue, tenant: "tenant-a" }]);
+    await expect.poll(() => runtimeLogs, { timeout: 5_000 }).toMatch(/invalid:\s*1/);
+    expect(runtimeLogs).not.toContain("private-store-bootstrap-cause");
+    expect((await mf.dispatchFetch("https://fixture.test/ops/health")).status).toBe(200);
+  } finally {
+    await mf?.dispose();
     rmSync(root, { recursive: true, force: true });
   }
 }, 90_000);

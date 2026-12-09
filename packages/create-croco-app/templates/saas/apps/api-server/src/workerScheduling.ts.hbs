@@ -3,7 +3,7 @@ import type { CloudflareFetchEnv } from '@croco/preset-cloudflare';
 
 export const workerApplicationId = '{{projectName}}';
 
-/** Select a real Worker-compatible store explicitly before adding Cron services. */
+/** Select a real Worker-compatible store explicitly before enabling Cron or native task delivery. */
 export function createWorkerExecutionManager(_env: CloudflareFetchEnv): ExecutionManager | undefined {
   return undefined;
 }

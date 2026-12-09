@@ -112,6 +112,20 @@ export type SaasProviderProfileDefinition = {
   deployNotes: readonly string[];
 };
 
+const CLOUDFLARE_TASK_QUEUE_PROFILE = {
+  environment: "task_queue",
+  binding: "CROCO_TASK_QUEUE",
+  queueNameVariable: "CROCO_TASK_QUEUE_NAME",
+  tenantVariable: "CROCO_TASK_QUEUE_TENANT",
+  plugin: {
+    name: "cloudflare-queue-tasks",
+    packageName: "@croco/preset-cloudflare",
+    maturity: "alpha",
+    capabilities: ["tasks.dispatcher"],
+    moduleNames: ["@croco/preset-cloudflare/queue-dispatcher"],
+  },
+} as const;
+
 export type SaasProviderProfileManifest = {
   schemaVersion: SaasProviderProfileManifestSchemaVersion;
   schema: {
@@ -131,6 +145,7 @@ export type SaasProviderProfileManifest = {
     optional: readonly SaasProviderEnvVar[];
   };
   capabilities: readonly SaasProviderCapability[];
+  cloudflareTaskQueue?: typeof CLOUDFLARE_TASK_QUEUE_PROFILE;
   composition: {
     executable: boolean;
     scope: "saas" | "bootstrap-only" | "unavailable";
@@ -475,13 +490,31 @@ export const SAAS_PROVIDER_PROFILES = {
         undefined,
         [],
       ),
-      tasks: capability(
-        "tasks",
-        "No verified Worker task provider selected",
-        "unavailable",
-        undefined,
-        [],
-      ),
+      tasks: {
+        ...capability(
+          "tasks",
+          "Opt-in native Cloudflare Queues",
+          "unavailable",
+          "@croco/preset-cloudflare",
+          [
+            CLOUDFLARE_TASK_QUEUE_PROFILE.binding,
+            CLOUDFLARE_TASK_QUEUE_PROFILE.queueNameVariable,
+            CLOUDFLARE_TASK_QUEUE_PROFILE.tenantVariable,
+          ],
+        ),
+        notes:
+          "The generated task_queue environment declares a producer, consumer and dead-letter queue.",
+        verifiedSubset: {
+          entrypoint: "@croco/preset-cloudflare/queue",
+          factoryExport: "cloudflareQueueTasks",
+          verification: "pnpm --filter @croco/preset-cloudflare test",
+          limitations: [
+            "Select a Worker-compatible durable ExecutionManager with atomic admission and attempt transitions.",
+            "The configured queue and tenant are deployment authority. Keep the producer binding private to trusted publishers.",
+            "Local workerd covers the native callbacks. Live Cloudflare delivery, store durability and full SaaS are uncertified.",
+          ],
+        },
+      },
       telemetry: {
         ...capability(
           "telemetry",
@@ -649,6 +682,9 @@ export function createSaasProviderProfileManifest(
     capabilities: REQUIRED_SAAS_PROVIDER_CAPABILITIES.map(
       (capabilityName) => profile.capabilities[capabilityName],
     ),
+    ...(profile.name === "saas-cloudflare"
+      ? { cloudflareTaskQueue: CLOUDFLARE_TASK_QUEUE_PROFILE }
+      : {}),
     composition: {
       executable: profile.plugins.length > 0,
       scope:
