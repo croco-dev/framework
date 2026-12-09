@@ -49,7 +49,7 @@
       "reason": "The ingest function uses Web Request and application-provided authorization, admission and durable append. It requires no host-specific transport.",
       "files": {
         "packages/analytics-core/src/index.ts": "7299f82daf9f943a357a13f170f0439d460b190354155f7160ca2afb0d73b2d4",
-        "packages/analytics-core/src/libs/PagePerformanceIngest.ts": "620cad83e11e957bef4b5f747fafc67d6304d6fcb8cdbec7634a0bc86d7fb32e"
+        "packages/analytics-core/src/libs/PagePerformanceIngest.ts": "e35db33842a4c26b9c11a70b0b3c72bef9212ad7457578e8a3516f0047e3aa89"
       },
       "catalogRuntimes": [],
       "profiles": {

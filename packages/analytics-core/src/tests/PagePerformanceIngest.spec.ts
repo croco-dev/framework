@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PagePerformanceProblem } from "@croco/metrics-core";
+import { Problem } from "@croco/problems-core";
 import { createPagePerformanceIngest } from "../index";
 import type { PagePerformanceCollectionAuthority } from "../index";
 
@@ -247,6 +248,41 @@ describe("createPagePerformanceIngest", () => {
       phase: "authorize",
       code: "metrics/page-performance/invalid",
     });
+  });
+
+  it("reports only allowed adapter codes even when the asynchronous observer rejects", async () => {
+    class AdapterProblem extends Problem {
+      constructor(code: string) {
+        super(code, undefined, "private database error");
+      }
+    }
+    const commitCode = "WAREHOUSE_COMMIT_REJECTED";
+    const onFailure = vi.fn().mockRejectedValue(new Error("diagnostic sink unavailable"));
+    const append = vi
+      .fn()
+      .mockRejectedValueOnce(new AdapterProblem(commitCode))
+      .mockRejectedValueOnce(new AdapterProblem("unregistered-private-code"))
+      .mockRejectedValueOnce(
+        Object.assign(new Error("private database error"), { code: commitCode }),
+      );
+    const ingest = createPagePerformanceIngest({
+      allowedOrigins: [origin],
+      maxAgeMs: 1000,
+      maxClockSkewMs: 0,
+      clock: () => Date.parse(at),
+      authorize: async () => authority,
+      admit: async () => true,
+      append,
+      diagnosticProblemCodes: [commitCode],
+      onFailure,
+    });
+
+    for (const code of [commitCode, "unexpected", "unexpected"]) {
+      const response = await ingest(request([observation]));
+      expect(response.status).toBe(503);
+      expect(await response.text()).toBe("");
+      expect(onFailure).toHaveBeenLastCalledWith({ phase: "append", code });
+    }
   });
 });
 

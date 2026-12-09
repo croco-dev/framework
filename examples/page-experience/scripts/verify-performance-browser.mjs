@@ -485,10 +485,14 @@ try {
   let expiredSends = 0;
   await expiredPage.route("**/performance/ingest", (route) => {
     expiredSends++;
-    return route.fulfill({ status: 403 });
+    return route.continue({
+      headers: { ...route.request().headers(), "x-visit": "expired-visit" },
+    });
   });
   await expiredPage.goto(origin);
+  const deniedIngest = expiredPage.waitForResponse(`${origin}/performance/ingest`);
   await expiredPage.getByRole("button", { name: "Enable performance collection" }).click();
+  expect((await deniedIngest).status()).toBe(403);
   await expect(
     expiredPage.getByRole("button", { name: "Performance collection expired" }),
   ).toBeDisabled();

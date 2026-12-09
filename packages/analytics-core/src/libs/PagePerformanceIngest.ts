@@ -107,15 +107,18 @@ export function createPagePerformanceIngest(options: {
     rows: readonly PersistedObservation[],
     coverage: PagePerformanceBrowserCoverage,
   ) => Promise<"accepted" | "conflict" | "denied">;
+  /** Stable application and adapter Problem codes that may be included in diagnostics. */
+  diagnosticProblemCodes?: readonly string[];
   /** Observe operational failures without receiving request data or exception messages. */
   onFailure?: (failure: {
     phase: "authorize" | "admit" | "clock" | "append";
     code: string;
-  }) => void;
+  }) => void | Promise<void>;
   clock?: () => number;
 }): (request: Request) => Promise<Response> {
   const { maxAgeMs, maxClockSkewMs, onFailure } = options;
   const allowedOrigins = new Set(options.allowedOrigins);
+  const diagnosticProblemCodes = new Set(options.diagnosticProblemCodes);
   if (
     !Number.isSafeInteger(maxAgeMs) ||
     maxAgeMs < 1 ||
@@ -127,11 +130,20 @@ export function createPagePerformanceIngest(options: {
     throw new PagePerformanceProblem();
 
   type Phase = Parameters<NonNullable<typeof onFailure>>[0]["phase"];
-  function unavailable(phase: Phase, code: string) {
-    try {
-      onFailure?.({ phase, code });
-    } catch {
-      // Diagnostics must preserve the original ingest response.
+  function unavailable(phase: Phase, fallbackCode: string, error?: unknown) {
+    if (onFailure) {
+      try {
+        const problemCode = error instanceof Problem ? error.code : undefined;
+        const code =
+          problemCode &&
+          (diagnosticProblemCodes.has(problemCode) ||
+            CROCO_PROBLEM_CODE_REGISTRY.problems.some((entry) => entry.code === problemCode))
+            ? problemCode
+            : fallbackCode;
+        void Promise.resolve(onFailure({ phase, code })).catch(() => undefined);
+      } catch {
+        // Diagnostics must preserve the original ingest response.
+      }
     }
     return new Response(null, { status: 503 });
   }
@@ -255,13 +267,7 @@ export function createPagePerformanceIngest(options: {
         status: result === "accepted" ? 204 : result === "conflict" ? 409 : 403,
       });
     } catch (error) {
-      const code = error instanceof Problem ? error.code : undefined;
-      return unavailable(
-        phase,
-        code && CROCO_PROBLEM_CODE_REGISTRY.problems.some((entry) => entry.code === code)
-          ? code
-          : "unexpected",
-      );
+      return unavailable(phase, "unexpected", error);
     }
   };
 }

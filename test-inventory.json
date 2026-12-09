@@ -116,6 +116,12 @@
       "owner": "repo:examples"
     },
     {
+      "path": "examples/page-experience/src/tests/PerformanceRequestFailure.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "repo:examples"
+    },
+    {
       "path": "examples/promotion-offers/src/tests/personalized-pdp.spec.ts",
       "lane": "fast",
       "qualifiers": [],

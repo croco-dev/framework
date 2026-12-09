@@ -38,6 +38,12 @@ Coverage-only batches have no observation rows and must not create an empty ware
 
 () => `number`
 
+#### diagnosticProblemCodes?
+
+readonly `string`[]
+
+Stable application and adapter Problem codes that may be included in diagnostics.
+
 #### maxAgeMs
 
 `number`
@@ -48,7 +54,7 @@ Coverage-only batches have no observation rows and must not create an empty ware
 
 #### onFailure?
 
-(`failure`) => `void`
+(`failure`) => `void` \| `Promise`\<`void`\>
 
 Observe operational failures without receiving request data or exception messages.
 

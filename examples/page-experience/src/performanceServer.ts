@@ -11,9 +11,8 @@ import { build } from "tsup";
 import { createPagePerformanceIngest } from "@croco/analytics-core";
 import { PagePerformanceProblem, parsePagePerformanceGroupBy } from "@croco/metrics-core";
 import { postgresResource } from "@croco/testing-resources";
-import { MetricReadProblem } from "@croco/metrics-core/runtime";
-import { WarehouseContractError } from "@croco/warehouse-core";
 import { createPerformanceCoverage, performanceReportWindow } from "./performanceCoverage";
+import { performanceRequestFailure } from "./performanceRequestFailure";
 import { createPerformanceWarehouse, PERFORMANCE_REPORT_TIMEOUT_MS } from "./performanceWarehouse";
 
 async function main() {
@@ -128,6 +127,11 @@ async function main() {
       allowedOrigins: [origin],
       maxAgeMs: documentLifetime,
       maxClockSkewMs: 1000,
+      diagnosticProblemCodes: [
+        "WAREHOUSE_COMMIT_INDETERMINATE",
+        "WAREHOUSE_COMMIT_REJECTED",
+        "WAREHOUSE_WRITE_UNAVAILABLE",
+      ],
       onFailure({ phase, code }) {
         console.warn("Page performance ingest failed", { phase, code });
       },
@@ -315,16 +319,9 @@ async function main() {
         }
       })().catch((error: unknown) => {
         if (res.destroyed) return;
-        const code = safeDiagnosticCode(error);
+        const { code, status } = performanceRequestFailure(operation, error);
         console.warn("Page performance request failed", { operation, code });
-        const tooBroad =
-          operation === "report" &&
-          [
-            "metrics-core/result-budget-exceeded",
-            "WAREHOUSE_READ_LIMIT",
-            "WAREHOUSE_READ_BYTES",
-          ].includes(code);
-        if (!res.headersSent) res.writeHead(tooBroad ? 413 : 503);
+        if (!res.headersSent) res.writeHead(status);
         res.end();
       });
     });
@@ -351,16 +348,6 @@ async function main() {
       }
     }
   }
-}
-function safeDiagnosticCode(error: unknown): string {
-  if (error instanceof MetricReadProblem || error instanceof WarehouseContractError)
-    return error.code;
-  if (error instanceof Error && "code" in error && typeof error.code === "string") {
-    const code = error.code;
-    if (/^[0-9A-Z]{5}$/.test(code) || ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"].includes(code))
-      return code;
-  }
-  return "unexpected";
 }
 
 void main();
