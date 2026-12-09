@@ -5,6 +5,17 @@ import type {
   WebVitalName,
 } from "@croco/metrics-core";
 
+export function performanceReportWindow(
+  startedAt: number,
+  now: number,
+  minutes: number,
+): MetricWindow {
+  return {
+    from: new Date(Math.max(startedAt, now - minutes * 60_000)).toISOString(),
+    to: new Date(now + 1).toISOString(),
+  };
+}
+
 export function createPerformanceCoverage(retentionMs: number, clock = Date.now) {
   const reports: (PagePerformanceBrowserCoverage & { receivedAt: number })[] = [];
 

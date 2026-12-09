@@ -17,6 +17,7 @@ import {
 import type { createPagePerformanceIngest } from "@croco/analytics-core";
 import type {
   WarehouseAccess,
+  WarehouseCreateCandidateRequest,
   WarehouseQuality,
   WarehouseWriteRequest,
 } from "@croco/warehouse-core/runtime";
@@ -29,8 +30,8 @@ import type {
 type BrowserBatch = {
   key: string;
   documentId: string;
-  expectedRevision: number;
-  write: WarehouseWriteRequest;
+  create: WarehouseCreateCandidateRequest;
+  rows: WarehouseWriteRequest["rows"];
   quality: WarehouseQuality;
 };
 
@@ -39,11 +40,12 @@ const MAX_PENDING_APPENDS = 8;
 export const PERFORMANCE_REPORT_TIMEOUT_MS = 5_000;
 const limits = {
   maxWindowMs: 7 * 86_400_000,
-  maxRows: 100,
-  maxBytes: 65_536,
+  // Two templates and collection policies, with all navigation populations and missing metrics.
+  maxRows: 256,
+  maxBytes: 128_000,
   maxTimeMs: PERFORMANCE_REPORT_TIMEOUT_MS,
   maxConcurrency: 4,
-  maxCost: 100,
+  maxCost: 256,
 };
 
 export async function createPerformanceWarehouse(
@@ -150,13 +152,22 @@ export async function createPerformanceWarehouse(
       }
       return outcome;
     };
-    const { candidateId, fence, batchId } = batch.write;
-    const request = { access, candidateId, fence };
-    const audit = (reason: string) => ({
-      reason,
-      expectedRevision: batch.expectedRevision,
-      idempotencyKey: candidateId,
+    const candidate = await catalog.createCandidate(batch.create).catch((error: unknown) => {
+      if (
+        error instanceof WarehouseContractError &&
+        error.code === "WAREHOUSE_COMMIT_INDETERMINATE"
+      )
+        unconfirmed = batch;
+      throw error;
     });
+    const request = { access, candidateId: candidate.id, fence: candidate.fence };
+    const write = {
+      ...request,
+      batchId: "observations",
+      attempt: recovering ? 2 : 1,
+      rows: batch.rows,
+    };
+    const audit = (reason: string) => ({ ...batch.create.audit, reason });
     try {
       if (recovering) {
         const prior = await catalog.getCandidate(request);
@@ -164,11 +175,11 @@ export async function createPerformanceWarehouse(
           return finish(eligible(batch.documentId) ? "accepted" : "denied");
       }
       await assertEligible();
-      let receipt = recovering ? await writer.reconcileReceipt(batch.write) : null;
-      receipt ??= await writer.write({ ...batch.write, attempt: recovering ? 2 : 1 });
+      let receipt = recovering ? await writer.reconcileReceipt(write) : null;
+      receipt ??= await writer.write(write);
       if (receipt.state === "indeterminate") {
         unconfirmed = batch;
-        receipt = await writer.reconcileReceipt(batch.write);
+        receipt = await writer.reconcileReceipt(write);
       }
       if (receipt?.state !== "durable")
         throw new WarehouseContractError("WAREHOUSE_WRITE_UNAVAILABLE");
@@ -176,7 +187,7 @@ export async function createPerformanceWarehouse(
       unconfirmed = batch;
       await catalog.sealCandidate({
         ...request,
-        expectedBatchIds: [batchId],
+        expectedBatchIds: [write.batchId],
         audit: audit("Seal accepted browser batch"),
         quality: batch.quality,
       });
@@ -236,7 +247,7 @@ export async function createPerformanceWarehouse(
       const expectedRevision = current?.revision ?? 0;
       const receivedBatch = `received-browser-batch:${randomUUID()}`;
       const canonical = rows.map((row) => validateRow(descriptor, row));
-      const { fence } = await catalog.createCandidate({
+      const create: WarehouseCreateCandidateRequest = {
         access,
         id: candidateId,
         transformHash: descriptor.semanticHash,
@@ -248,7 +259,7 @@ export async function createPerformanceWarehouse(
           expectedRevision,
           idempotencyKey: candidateId,
         },
-      });
+      };
       const now = new Date().toISOString();
       const newestEventAt = rows.reduce<string | null>(
         (latest, row) => (latest === null || row.startedAt > latest ? row.startedAt : latest),
@@ -257,8 +268,8 @@ export async function createPerformanceWarehouse(
       const batch: BrowserBatch = {
         key,
         documentId,
-        expectedRevision,
-        write: { access, candidateId, fence, batchId: "observations", attempt: 1, rows: canonical },
+        create,
+        rows: canonical,
         // Completeness applies to the submitted batch. The query reports partial browser coverage.
         quality: {
           freshness: { observedAt: now, newestEventAt },

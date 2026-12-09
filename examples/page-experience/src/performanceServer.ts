@@ -11,7 +11,9 @@ import { build } from "tsup";
 import { createPagePerformanceIngest } from "@croco/analytics-core";
 import { PagePerformanceProblem, parsePagePerformanceGroupBy } from "@croco/metrics-core";
 import { postgresResource } from "@croco/testing-resources";
-import { createPerformanceCoverage } from "./performanceCoverage";
+import { MetricReadProblem } from "@croco/metrics-core/runtime";
+import { WarehouseContractError } from "@croco/warehouse-core";
+import { createPerformanceCoverage, performanceReportWindow } from "./performanceCoverage";
 import { createPerformanceWarehouse, PERFORMANCE_REPORT_TIMEOUT_MS } from "./performanceWarehouse";
 
 async function main() {
@@ -126,6 +128,9 @@ async function main() {
       allowedOrigins: [origin],
       maxAgeMs: documentLifetime,
       maxClockSkewMs: 1000,
+      onFailure({ phase, code }) {
+        console.warn("Page performance ingest failed", { phase, code });
+      },
       async authorize(request) {
         const visitProof = request.headers.get("x-visit") ?? "";
         const context = documents.get(visitProof);
@@ -176,6 +181,7 @@ async function main() {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Referrer-Policy", "origin");
+      let operation: "request" | "report" | "ingest" = "request";
       void (async () => {
         let url: URL;
         try {
@@ -211,6 +217,7 @@ async function main() {
           visit.consent = true;
           res.writeHead(204).end();
         } else if (url.pathname === "/performance/ingest") {
+          operation = "ingest";
           const headers = new Headers();
           for (let index = 0; index < req.rawHeaders.length; index += 2)
             headers.append(req.rawHeaders[index], req.rawHeaders[index + 1]);
@@ -233,6 +240,7 @@ async function main() {
           if (!req.complete) res.setHeader("Connection", "close");
           res.writeHead(response.status, Object.fromEntries(response.headers)).end();
         } else if (url.pathname === "/performance/report") {
+          operation = "report";
           if (req.headers.authorization !== `Bearer ${fixtureToken}`) {
             res.writeHead(403).end();
             return;
@@ -252,11 +260,7 @@ async function main() {
             res.writeHead(400).end();
             return;
           }
-          const now = Date.now();
-          const window = {
-            from: new Date(Math.max(startedAt, now - Number(minutes) * 60_000)).toISOString(),
-            to: new Date(now + 1).toISOString(),
-          };
+          const window = performanceReportWindow(startedAt, Date.now(), Number(minutes));
           const disconnected = new AbortController();
           const abort = () => disconnected.abort();
           res.once("close", abort);
@@ -309,9 +313,18 @@ async function main() {
         } else {
           res.writeHead(404).end();
         }
-      })().catch(() => {
+      })().catch((error: unknown) => {
         if (res.destroyed) return;
-        if (!res.headersSent) res.writeHead(503);
+        const code = safeDiagnosticCode(error);
+        console.warn("Page performance request failed", { operation, code });
+        const tooBroad =
+          operation === "report" &&
+          [
+            "metrics-core/result-budget-exceeded",
+            "WAREHOUSE_READ_LIMIT",
+            "WAREHOUSE_READ_BYTES",
+          ].includes(code);
+        if (!res.headersSent) res.writeHead(tooBroad ? 413 : 503);
         res.end();
       });
     });
@@ -339,4 +352,15 @@ async function main() {
     }
   }
 }
+function safeDiagnosticCode(error: unknown): string {
+  if (error instanceof MetricReadProblem || error instanceof WarehouseContractError)
+    return error.code;
+  if (error instanceof Error && "code" in error && typeof error.code === "string") {
+    const code = error.code;
+    if (/^[0-9A-Z]{5}$/.test(code) || ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"].includes(code))
+      return code;
+  }
+  return "unexpected";
+}
+
 void main();

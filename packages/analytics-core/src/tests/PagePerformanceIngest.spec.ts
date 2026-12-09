@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PagePerformanceProblem } from "@croco/metrics-core";
 import { createPagePerformanceIngest } from "../index";
 import type { PagePerformanceCollectionAuthority } from "../index";
 
@@ -223,6 +224,7 @@ describe("createPagePerformanceIngest", () => {
       .fn()
       .mockResolvedValueOnce("conflict")
       .mockRejectedValue(new Error("fixture failure"));
+    const onFailure = vi.fn();
     const ingest = createPagePerformanceIngest({
       allowedOrigins: [origin],
       maxAgeMs: 1000,
@@ -231,10 +233,20 @@ describe("createPagePerformanceIngest", () => {
       authorize,
       admit,
       append,
+      onFailure,
     });
     for (const status of [403, 429, 409, 503])
       expect((await ingest(request([observation]))).status).toBe(status);
     expect(append).toHaveBeenCalledTimes(2);
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({ phase: "append", code: "unexpected" });
+    authorize.mockRejectedValueOnce(new PagePerformanceProblem());
+    const response = await ingest(request([observation]));
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("");
+    expect(onFailure).toHaveBeenLastCalledWith({
+      phase: "authorize",
+      code: "metrics/page-performance/invalid",
+    });
   });
 });
 

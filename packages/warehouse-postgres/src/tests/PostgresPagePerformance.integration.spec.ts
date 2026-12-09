@@ -24,6 +24,8 @@ import {
   installPostgresWarehouseSchema,
 } from "../facts";
 
+import type { WarehousePostgresConnection } from "../facts/client";
+
 const sourceRef = "browser-vitals";
 const window = { from: "2026-03-01T00:00:00.000Z", to: "2026-03-02T00:00:00.000Z" };
 const at = "2026-03-01T01:00:00.000Z";
@@ -142,7 +144,7 @@ async function sendInFreshProcess(input: unknown): Promise<unknown> {
     process.execPath,
     ["--import", "tsx", "--input-type=commonjs", "--eval", ingestProcess],
     {
-      cwd: fileURLToPath(new URL("../../../../examples/page-experience", import.meta.url)),
+      cwd: fileURLToPath(new URL("../../", import.meta.url)),
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 15_000,
     },
@@ -160,6 +162,7 @@ async function sendInFreshProcess(input: unknown): Promise<unknown> {
 
 describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page performance", () => {
   it("aggregates latest visible revisions natively under snapshot, permission and deletion fences", async () => {
+    const descriptor = await compileFact(PAGE_PERFORMANCE_FACT);
     const testId = randomUUID();
     const resource = await postgresResource({
       id: "page-performance-native",
@@ -169,34 +172,54 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page pe
       testId,
       workerId: testId,
     });
-    const { pool, connectionString } = resource.connection;
-    const cancellation = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 5_000 });
-    const descriptor = await compileFact(PAGE_PERFORMANCE_FACT);
-    let access: WarehouseAccess = {
-      scope: { application: "shop", environment: "test", tenant: "tenant-a" },
-      actor: "operator",
-      roles: ["read", "import", "publish", "drop"],
-      columns: Object.keys(descriptor.columns),
-      permissionEpoch: 0,
-      privacyEpoch: 0,
-    };
-    const catalog = new PostgresWarehouseCatalog(pool, descriptor, () => access);
-    const writer = new PostgresWarehouseWriter(pool, descriptor, () => access);
-    const readAccess = (): WarehouseAccess => ({
-      ...access,
-      roles: ["read"],
-      columns: PAGE_PERFORMANCE_QUERY_FIELDS,
-    });
-    const makeReader = (connection: Pool) =>
-      new PostgresWarehouseReader(connection, descriptor, readAccess, randomUUID(), cancellation);
-    const canonical = (row: PagePerformanceSample) =>
-      validateRow(descriptor, {
-        ...row,
-        value: String(row.value),
-        revision: String(row.revision),
-        subjectRef: subjectForVisit(row.pageInstance),
-      });
+    let cancellation: Pool | undefined;
     try {
+      const { pool, connectionString } = resource.connection;
+      const cancellationPool = new Pool({
+        connectionString,
+        max: 2,
+        connectionTimeoutMillis: 5_000,
+      });
+      cancellation = cancellationPool;
+      let access: WarehouseAccess = {
+        scope: { application: "shop", environment: "test", tenant: "tenant-a" },
+        actor: "operator",
+        roles: ["read", "import", "publish", "drop"],
+        columns: Object.keys(descriptor.columns),
+        permissionEpoch: 0,
+        privacyEpoch: 0,
+      };
+      const leaveTransactionAborted = async (connection: WarehousePostgresConnection) => {
+        await connection.query("SELECT 1 / 0").catch(() => undefined);
+      };
+      const abortedWriter = new PostgresWarehouseWriter(
+        pool,
+        descriptor,
+        () => access,
+        leaveTransactionAborted,
+      );
+      const catalog = new PostgresWarehouseCatalog(pool, descriptor, () => access);
+      const writer = new PostgresWarehouseWriter(pool, descriptor, () => access);
+      const readAccess = (): WarehouseAccess => ({
+        ...access,
+        roles: ["read"],
+        columns: PAGE_PERFORMANCE_QUERY_FIELDS,
+      });
+      const makeReader = (connection: Pool) =>
+        new PostgresWarehouseReader(
+          connection,
+          descriptor,
+          readAccess,
+          randomUUID(),
+          cancellationPool,
+        );
+      const canonical = (row: PagePerformanceSample) =>
+        validateRow(descriptor, {
+          ...row,
+          value: String(row.value),
+          revision: String(row.revision),
+          subjectRef: subjectForVisit(row.pageInstance),
+        });
       await installPostgresWarehouseSchema(pool);
       await installPostgresFactSchema(pool, descriptor);
       await pool.query(
@@ -292,8 +315,23 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page pe
             );
           }
         }
+        if (verifyFences) {
+          await expect(abortedWriter.write(write)).rejects.toMatchObject({
+            code: "WAREHOUSE_COMMIT_REJECTED",
+          });
+          expect(await writer.reconcileReceipt(write)).toBeNull();
+        }
         const receipt = await batchWriter.write(write);
         expect(receipt.state).toBe("durable");
+        if (verifyFences) {
+          await expect(abortedWriter.write(write)).rejects.toMatchObject({
+            code: "WAREHOUSE_COMMIT_REJECTED",
+          });
+          await expect(abortedWriter.reconcileReceipt(write)).rejects.toMatchObject({
+            code: "WAREHOUSE_COMMIT_REJECTED",
+          });
+          expect(await writer.reconcileReceipt(write)).toEqual(receipt);
+        }
         await catalog.sealCandidate({
           ...request,
           expectedBatchIds: verifyFences ? ["browser", "browser-restart"] : ["browser"],
@@ -387,24 +425,24 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page pe
         descriptor,
         readAccess,
         randomUUID(),
-        cancellation,
+        cancellationPool,
         1,
       );
       const heldConnections = [];
       const controller = new AbortController();
       try {
-        heldConnections.push(await cancellation.connect());
-        heldConnections.push(await cancellation.connect());
+        heldConnections.push(await cancellationPool.connect());
+        heldConnections.push(await cancellationPool.connect());
         const stopped = boundedReader
           .readPagePerformance({ ...request, signal: controller.signal })
           .catch((error: unknown) => error);
-        await vi.waitFor(() => expect(cancellation.waitingCount).toBe(1));
+        await vi.waitFor(() => expect(cancellationPool.waitingCount).toBe(1));
         controller.abort();
         expect(await stopped).toMatchObject({ code: "WAREHOUSE_READ_CANCELLED" });
         await expect(boundedReader.readPagePerformance(request)).rejects.toMatchObject({
           code: "WAREHOUSE_READ_CONCURRENCY",
         });
-        expect(cancellation.waitingCount).toBe(1);
+        expect(cancellationPool.waitingCount).toBe(1);
       } finally {
         controller.abort();
         for (const connection of heldConnections) connection.release();
@@ -552,7 +590,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page pe
         descriptor,
         () => beforeDelete,
         randomUUID(),
-        cancellation,
+        cancellationPool,
       );
       await expect(
         releaseReader.readPagePerformance({ ...request, access: beforeDelete }),
@@ -584,8 +622,11 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")("Postgres page pe
         ),
       ).toEqual(byPopulation(summarizePagePerformance([...rows.slice(1), extra], [])));
     } finally {
-      await cancellation.end();
-      await resource.dispose?.();
+      try {
+        await cancellation?.end();
+      } finally {
+        await resource.dispose?.();
+      }
     }
   }, 180000);
 });

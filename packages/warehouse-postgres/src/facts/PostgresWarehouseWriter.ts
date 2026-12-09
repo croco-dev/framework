@@ -105,7 +105,8 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
       );
       const receipt = result.rows[0]?.receipt ?? null;
       if (receipt) await this.writeParticipant?.(db);
-      await db.query("COMMIT");
+      const { command } = await db.query("COMMIT");
+      assertCommitCompleted(command);
       return receipt;
     } catch (error) {
       discard = await rollbackFailed(db);
@@ -182,7 +183,9 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
           throw new WarehouseContractError("WAREHOUSE_BATCH_CONFLICT");
         await this.writeParticipant?.(db);
         committing = true;
-        await db.query("COMMIT");
+        const { command } = await db.query("COMMIT");
+        committing = false;
+        assertCommitCompleted(command);
         return previous.rows[0].receipt;
       }
       if (candidate.state !== "open")
@@ -268,7 +271,9 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
       );
       await this.writeParticipant?.(db);
       committing = true;
-      await db.query("COMMIT");
+      const { command } = await db.query("COMMIT");
+      committing = false;
+      assertCommitCompleted(command);
       return durable;
     } catch (error) {
       if (committing) {
@@ -281,6 +286,11 @@ export class PostgresWarehouseWriter implements WarehouseWriter {
       db.release(discard || undefined);
     }
   }
+}
+
+function assertCommitCompleted(command: string | undefined): void {
+  if (command !== undefined && command !== "COMMIT")
+    throw new WarehouseContractError("WAREHOUSE_COMMIT_REJECTED");
 }
 
 async function rollbackFailed(db: WarehousePostgresConnection): Promise<boolean> {

@@ -19,8 +19,13 @@ if (root && documentId && visitProof && enableCollection) {
     typeof globalThis.PerformanceSoftNavigation?.prototype.getLargestInteractionContentfulPaint ===
       "function";
   let telemetry: ReturnType<typeof createFrontendTelemetryBridge> | undefined;
+  const expireCollection = () => {
+    root.dataset.consent = "false";
+    enableCollection.textContent = "Performance collection expired";
+    showConsentStatus("This visit has expired. Reload the page to enable collection.");
+  };
   const startCollection = (): void => {
-    const collector = collectWebVitals({
+    const collector: ReturnType<typeof collectWebVitals> = collectWebVitals({
       document,
       documentId,
       enabled: () => root.dataset.consent === "true",
@@ -57,6 +62,11 @@ if (root && documentId && visitProof && enableCollection) {
           referrerPolicy: "origin",
         });
         if (result.ok) return "accepted";
+        if (result.status === 403) {
+          expireCollection();
+          collector?.stop();
+          return "discard";
+        }
         return result.status === 408 || result.status === 429 || result.status >= 500
           ? "retry"
           : "discard";
@@ -96,7 +106,7 @@ if (root && documentId && visitProof && enableCollection) {
         },
       });
       if (response.status === 403) {
-        showConsentStatus("This visit has expired. Reload the page to enable collection.");
+        expireCollection();
         return;
       }
       if (!response.ok) {
@@ -162,6 +172,7 @@ function App() {
             : {}),
         });
         if (response.status === 403) update({ kind: "denied" });
+        else if (response.status === 413) update({ kind: "unavailable", reason: "budget" });
         else if (!response.ok) update({ kind: "unavailable" });
         else update((await response.json()) as PagePerformancePanelState);
       } catch {
@@ -174,7 +185,7 @@ function App() {
   return createElement(
     "main",
     null,
-    state.kind === "denied" || (state.kind === "unavailable" && query.reportToken)
+    state.kind === "denied" || (state.kind === "unavailable" && !state.reason && query.reportToken)
       ? createElement(
           "form",
           {

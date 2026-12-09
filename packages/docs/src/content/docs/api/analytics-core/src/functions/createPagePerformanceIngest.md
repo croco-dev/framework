@@ -46,6 +46,12 @@ Coverage-only batches have no observation rows and must not create an empty ware
 
 `number`
 
+#### onFailure?
+
+(`failure`) => `void`
+
+Observe operational failures without receiving request data or exception messages.
+
 ## Returns
 
 (`request`) => `Promise`\<`Response`\>

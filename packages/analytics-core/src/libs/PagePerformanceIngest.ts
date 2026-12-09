@@ -7,6 +7,7 @@ import {
   parsePagePerformanceBrowserCoverage,
   parsePagePerformanceObservation,
 } from "@croco/metrics-core";
+import { CROCO_PROBLEM_CODE_REGISTRY, Problem } from "@croco/problems-core";
 import type { PagePerformanceBrowserCoverage, PagePerformanceSample } from "@croco/metrics-core";
 
 const MAX_BYTES = 16_384;
@@ -106,9 +107,14 @@ export function createPagePerformanceIngest(options: {
     rows: readonly PersistedObservation[],
     coverage: PagePerformanceBrowserCoverage,
   ) => Promise<"accepted" | "conflict" | "denied">;
+  /** Observe operational failures without receiving request data or exception messages. */
+  onFailure?: (failure: {
+    phase: "authorize" | "admit" | "clock" | "append";
+    code: string;
+  }) => void;
   clock?: () => number;
 }): (request: Request) => Promise<Response> {
-  const { maxAgeMs, maxClockSkewMs } = options;
+  const { maxAgeMs, maxClockSkewMs, onFailure } = options;
   const allowedOrigins = new Set(options.allowedOrigins);
   if (
     !Number.isSafeInteger(maxAgeMs) ||
@@ -120,14 +126,26 @@ export function createPagePerformanceIngest(options: {
   )
     throw new PagePerformanceProblem();
 
+  type Phase = Parameters<NonNullable<typeof onFailure>>[0]["phase"];
+  function unavailable(phase: Phase, code: string) {
+    try {
+      onFailure?.({ phase, code });
+    } catch {
+      // Diagnostics must preserve the original ingest response.
+    }
+    return new Response(null, { status: 503 });
+  }
+
   return async (request) => {
     if (request.method !== "POST")
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const origin = request.headers.get("origin");
     if (!origin || !allowedOrigins.has(origin)) return new Response(null, { status: 403 });
+    let phase: Phase = "authorize";
     try {
       const authority = structuredClone(await options.authorize(request));
       if (!authority || !authority.consent) return new Response(null, { status: 403 });
+      phase = "admit";
       if (!(await options.admit(authority))) return new Response(null, { status: 429 });
       let batch: Awaited<ReturnType<typeof readBatch>>;
       const deadline = new AbortController();
@@ -140,6 +158,7 @@ export function createPagePerformanceIngest(options: {
       } finally {
         clearTimeout(timeout);
       }
+      phase = "authorize";
       const current = structuredClone(await options.authorize(request));
       if (
         !current ||
@@ -177,9 +196,10 @@ export function createPagePerformanceIngest(options: {
         subjectRef === documentId ||
         subjectRef.startsWith(documentId + ":")
       )
-        return new Response(null, { status: 503 });
+        return unavailable("authorize", "invalid-authority");
+      phase = "clock";
       const now = (options.clock ?? Date.now)();
-      if (!Number.isSafeInteger(now) || now < 0) return new Response(null, { status: 503 });
+      if (!Number.isSafeInteger(now) || now < 0) return unavailable("clock", "invalid-clock");
       let rows: PersistedObservation[];
       try {
         rows = batch.observations.map((entry) => {
@@ -229,12 +249,19 @@ export function createPagePerformanceIngest(options: {
       } catch {
         return new Response(null, { status: 400 });
       }
+      phase = "append";
       const result = await options.append(current, rows, batch.coverage);
       return new Response(null, {
         status: result === "accepted" ? 204 : result === "conflict" ? 409 : 403,
       });
-    } catch {
-      return new Response(null, { status: 503 });
+    } catch (error) {
+      const code = error instanceof Problem ? error.code : undefined;
+      return unavailable(
+        phase,
+        code && CROCO_PROBLEM_CODE_REGISTRY.problems.some((entry) => entry.code === code)
+          ? code
+          : "unexpected",
+      );
     }
   };
 }

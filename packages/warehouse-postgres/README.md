@@ -61,8 +61,10 @@ const reader = new PostgresWarehouseReader(
 The application supplies a transaction pool and a separate cancellation pool with reserved capacity.
 Use the same PostgreSQL database for metadata and facts; the pool and database credentials are explicit application
 configuration. Set a finite connection acquisition timeout on both pools, such as
-`connectionTimeoutMillis` with `pg.Pool`. A read returns when its deadline expires and keeps its
-concurrency slot until any queued connection requests settle. A separate pool controls concurrency
+`connectionTimeoutMillis` with `pg.Pool`. The read deadline starts cancellation. An active
+statement can delay the caller's error until PostgreSQL acknowledges cancellation or its own
+cancellation deadline expires. The reader keeps its concurrency slot until any queued connection
+requests settle. A separate pool controls concurrency
 but does not isolate PostgreSQL CPU or I/O.
 The resolver must read the current server-authenticated scope, actor, roles, permitted columns,
 permission epoch, and privacy epoch for each operation. Untrusted rows, filters, and cursors cannot

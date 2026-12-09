@@ -119,7 +119,9 @@ try {
   await expect(
     visitor.getByText("This visit has expired. Reload the page to enable collection."),
   ).toBeVisible();
-  await expect(visitorConsent).toBeDisabled();
+  await expect(
+    visitor.getByRole("button", { name: "Performance collection expired" }),
+  ).toBeDisabled();
   await visitor.unroute("**/performance/consent");
 
   const shortPeriodResponse = visitor.waitForResponse((response) => {
@@ -479,6 +481,24 @@ try {
   ).toHaveText(/^[1-9][0-9]*$/);
   await dropPage.close();
 
+  const expiredPage = await browser.newPage();
+  let expiredSends = 0;
+  await expiredPage.route("**/performance/ingest", (route) => {
+    expiredSends++;
+    return route.fulfill({ status: 403 });
+  });
+  await expiredPage.goto(origin);
+  await expiredPage.getByRole("button", { name: "Enable performance collection" }).click();
+  await expect(
+    expiredPage.getByRole("button", { name: "Performance collection expired" }),
+  ).toBeDisabled();
+  await expect(
+    expiredPage.getByText("This visit has expired. Reload the page to enable collection."),
+  ).toBeVisible();
+  await expiredPage.evaluate(() => window.performanceFixture.flush());
+  expect(expiredSends).toBe(1);
+  await expiredPage.close();
+
   const concurrent = await browser.newPage();
   await concurrent.goto(origin);
   await concurrent.getByRole("button", { name: "Enable performance collection" }).click();
@@ -651,6 +671,13 @@ try {
   );
   await expect(operator.getByRole("table")).toHaveCount(0);
   await expect(refresh).toHaveAttribute("aria-disabled", "false");
+  await operator.unroute(reportRoute);
+
+  await operator.route(reportRoute, (route) => route.fulfill({ status: 413 }));
+  await refresh.click();
+  await expect(operator.getByRole("alert")).toHaveText(
+    "The report exceeds its limits. Choose a shorter period or fewer groups.",
+  );
   await operator.unroute(reportRoute);
 
   expect(errors).toEqual([]);

@@ -15,7 +15,8 @@ const dimensionLabels = {
 } satisfies Record<PagePerformanceDimension, string>;
 
 export type PagePerformancePanelState =
-  | { kind: "loading" | "denied" | "unavailable" }
+  | { kind: "loading" | "denied" }
+  | { kind: "unavailable"; reason?: "budget" }
   | { kind: "empty"; coverage?: PagePerformanceCoverage; window?: MetricWindow }
   | {
       kind: "ready" | "partial";
@@ -308,7 +309,9 @@ export function PagePerformancePanel({
       : createElement(
           "p",
           { role: state.kind === "denied" || state.kind === "unavailable" ? "alert" : "status" },
-          states[state.kind as keyof typeof states],
+          state.kind === "unavailable" && state.reason === "budget"
+            ? "The report exceeds its limits. Choose a shorter period or fewer groups."
+            : states[state.kind as keyof typeof states],
         ),
   );
 }

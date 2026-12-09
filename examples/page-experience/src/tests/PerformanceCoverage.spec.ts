@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createPerformanceCoverage } from "../performanceCoverage";
+import { createPerformanceCoverage, performanceReportWindow } from "../performanceCoverage";
 
 const hour = 60 * 60 * 1000;
 const minute = 60 * 1000;
@@ -7,6 +7,20 @@ const reference = Date.parse("2026-03-01T01:00:00.000Z");
 const window = (from: number, to: number) => ({
   from: new Date(reference + from * minute).toISOString(),
   to: new Date(reference + to * minute).toISOString(),
+});
+
+it("uses the selected report period after the fixture has enough history", () => {
+  const start = reference - 30 * minute;
+  expect(performanceReportWindow(start, reference, 15)).toEqual({
+    from: window(-15, 0).from,
+    to: new Date(reference + 1).toISOString(),
+  });
+  expect(performanceReportWindow(start, reference, 60).from).toBe(window(-30, 0).from);
+
+  const recentStart = reference - 5 * minute;
+  expect(performanceReportWindow(recentStart, reference, 15)).toEqual(
+    performanceReportWindow(recentStart, reference, 60),
+  );
 });
 
 it("counts newly reported loss by receipt instead of document start or cumulative retries", () => {
