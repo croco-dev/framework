@@ -19,3 +19,5 @@ export type {
   PostgresMetricReadResult,
 } from "./facts/PostgresWarehouseReader";
 export { compilePostgresMetric, decodePostgresMetricResult } from "./facts/compilePostgresMetric";
+
+export type { PostgresPagePerformanceRequest } from "./facts/PostgresWarehouseReader";

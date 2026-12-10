@@ -84,3 +84,9 @@ export {
   parseSeoReport,
 } from "./libs/seo/SeoSources";
 export type { SeoColumnBinding } from "./libs/seo/SeoSources";
+
+export { PAGE_PERFORMANCE_FACT, PAGE_PERFORMANCE_QUERY_FIELDS } from "./libs/PagePerformanceSource";
+export {
+  parsePagePerformanceDistributions,
+  registerPagePerformanceQuery,
+} from "./libs/PagePerformanceSource";

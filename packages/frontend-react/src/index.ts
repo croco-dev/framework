@@ -171,3 +171,5 @@ export type {
   PageExperienceObservation,
   PageExperienceCollector,
 } from "./libs/pageExperienceCollector";
+
+export { collectWebVitals } from "./libs/collectWebVitals";

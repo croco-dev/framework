@@ -1488,16 +1488,37 @@ importers:
       '@croco/metrics-core':
         specifier: workspace:*
         version: link:../../packages/metrics-core
+      '@croco/telemetry-api':
+        specifier: workspace:*
+        version: link:../../packages/telemetry-api
+      '@croco/testing-resources':
+        specifier: workspace:*
+        version: link:../../packages/testing-resources
+      '@croco/warehouse-core':
+        specifier: workspace:*
+        version: link:../../packages/warehouse-core
+      '@croco/warehouse-postgres':
+        specifier: workspace:*
+        version: link:../../packages/warehouse-postgres
+      pg:
+        specifier: 8.22.0
+        version: 8.22.0
       react:
         specifier: 19.2.5
         version: 19.2.5
       react-dom:
         specifier: 19.2.5
         version: 19.2.5(react@19.2.5)
+      web-vitals:
+        specifier: 6.2.3
+        version: 6.2.3
     devDependencies:
       '@types/node':
         specifier: ^24
         version: 24.13.2
+      '@types/pg':
+        specifier: 8.20.0
+        version: 8.20.0
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.14
@@ -4484,6 +4505,9 @@ importers:
       '@croco/meta-vite':
         specifier: workspace:*
         version: link:../meta-vite
+      '@croco/metrics-core':
+        specifier: workspace:*
+        version: link:../metrics-core
       '@croco/onboarding-core':
         specifier: workspace:*
         version: link:../onboarding-core
@@ -7016,6 +7040,9 @@ importers:
       tsup:
         specifier: ^8.4.0
         version: 8.5.1(patch_hash=ce9dbc714c187cea78868f1e68c1a0e5097ddbceb7e976a564d94f2291b5bcb9)(@swc/core@1.15.43)(jiti@2.6.1)(postcss@8.5.18)(supports-color@10.2.2)(tsx@4.21.0)(typescript@6.0.3)(yaml@2.9.0)
+      tsx:
+        specifier: ^4.21.0
+        version: 4.21.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -15261,6 +15288,9 @@ packages:
   web-streams-polyfill@3.3.3:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
+
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webidl-conversions@3.0.1:
     resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
@@ -24517,6 +24547,8 @@ snapshots:
   web-namespaces@2.0.1: {}
 
   web-streams-polyfill@3.3.3: {}
+
+  web-vitals@6.2.3: {}
 
   webidl-conversions@3.0.1: {}
 

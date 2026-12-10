@@ -493,6 +493,7 @@ RFC 7807 Problem Details를 표현하는 기본 추상 에러 클래스입니다
 - [`MRRTotalOverflowProblem`](/api/metrics-core/src/classes/mrrtotaloverflowproblem/)
 - [`OutcomeProblem`](/api/metrics-core/src/classes/outcomeproblem/)
 - [`PageExperienceProblem`](/api/metrics-core/src/classes/pageexperienceproblem/)
+- [`PagePerformanceProblem`](/api/metrics-core/src/classes/pageperformanceproblem/)
 - [`PolicyReplayProblem`](/api/metrics-core/src/classes/policyreplayproblem/)
 - [`RetentionMetricsUnavailableProblem`](/api/metrics-core/src/classes/retentionmetricsunavailableproblem/)
 - [`SeoComparisonProblem`](/api/metrics-core/src/classes/seocomparisonproblem/)

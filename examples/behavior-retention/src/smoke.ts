@@ -41,12 +41,13 @@ async function main() {
     testId: randomUUID(),
     workerId: "behavior-retention",
   });
-  const cancellationPool = new Pool({
+  const connectionOptions = {
     connectionString: started.connection.connectionString,
-    max: 1,
-  });
+    connectionTimeoutMillis: 5000,
+  };
+  const pool = new Pool({ ...connectionOptions, max: 8 });
+  const cancellationPool = new Pool({ ...connectionOptions, max: 1 });
   try {
-    const pool = started.connection.pool;
     const descriptor = await compileFact(
       defineFact("behavior_events", {
         version: 1,
@@ -284,8 +285,11 @@ async function main() {
       "Real PostgreSQL paged retention matches normalized 40/100, cohort, count3/day1; cursor scope, limits and cancellation verified.",
     );
   } finally {
-    await cancellationPool.end();
-    await started.dispose?.();
+    try {
+      await Promise.all([pool.end(), cancellationPool.end()]);
+    } finally {
+      await started.dispose?.();
+    }
   }
 }
 void main();

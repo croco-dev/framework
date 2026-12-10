@@ -1,11 +1,22 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-import { WarehouseContractError } from "@croco/warehouse-core";
+import { WarehouseContractError, compileFact } from "@croco/warehouse-core";
 
 import { compilePostgresMetric, decodePostgresMetricResult } from "./compilePostgresMetric";
+import {
+  compilePostgresPagePerformance,
+  decodePostgresPagePerformance,
+} from "./compilePostgresPagePerformance";
+import { PAGE_PERFORMANCE_FACT } from "@croco/metrics-core/runtime";
 
 import { defineMetric } from "@croco/metrics-core";
-import type { MetricDefinition, MetricEvaluation, MetricWindow } from "@croco/metrics-core";
+import type {
+  MetricDefinition,
+  MetricEvaluation,
+  MetricWindow,
+  PagePerformanceDimension,
+  PagePerformanceDistribution,
+} from "@croco/metrics-core";
 
 import { factColumnName, factTableName, quoteIdentifier, scopeKey } from "./schema";
 
@@ -107,6 +118,12 @@ export type PostgresMetricReadResult = {
   readonly exactness: "exact";
 };
 
+export type PostgresPagePerformanceRequest = Omit<PostgresMetricReadRequest, "definition"> & {
+  readonly groupBy: readonly PagePerformanceDimension[];
+};
+
+type AggregateReadRequest = Omit<PostgresMetricReadRequest, "definition" | "window">;
+
 export class PostgresWarehouseReader implements WarehouseReader {
   private activeReads = 0;
   private readonly cursorKey: Buffer;
@@ -129,89 +146,111 @@ export class PostgresWarehouseReader implements WarehouseReader {
     this.cursorKey = createHash("sha256").update(cursorSecret).digest();
   }
 
-  async read(request: WarehouseReadRequest): Promise<WarehousePage> {
-    if (this.activeReads >= this.maxConcurrent)
-      throw new WarehouseContractError("WAREHOUSE_READ_CONCURRENCY");
-    this.activeReads++;
-    try {
-      return await this.readLocked(request);
-    } finally {
-      this.activeReads--;
-    }
-  }
-
   async readMetric(request: PostgresMetricReadRequest): Promise<PostgresMetricReadResult> {
     request = {
       ...request,
       definition: defineMetric(request.definition.id, request.definition),
       window: { ...request.window },
     };
-    if (this.activeReads >= this.maxConcurrent)
-      throw new WarehouseContractError("WAREHOUSE_READ_CONCURRENCY");
-    this.activeReads++;
-    try {
-      const access = structuredClone(this.resolveAccess());
-      assertAccess(request.access, access, this.descriptor);
-      if (!access.roles.includes("read")) throw new WarehouseContractError("WAREHOUSE_READ_DENIED");
-      if (
-        !Number.isSafeInteger(request.maxRows) ||
-        request.maxRows < 1 ||
-        request.maxRows > 1000 ||
-        !Number.isSafeInteger(request.maxBytes) ||
-        request.maxBytes < 1 ||
-        request.maxBytes > 1_048_576 ||
-        !Number.isSafeInteger(request.timeoutMs) ||
-        request.timeoutMs < 1 ||
-        request.timeoutMs > 30_000 ||
-        request.signal?.aborted
-      )
-        throw new WarehouseContractError("WAREHOUSE_READ_LIMIT");
-      const compiled = compilePostgresMetric(
-        this.descriptor,
-        request.definition,
-        request.window,
-        scopeKey(access.scope),
-        0,
-        request.maxRows,
-        request.maxBytes,
-      );
-      for (const key of compiled.requiredColumns) {
-        if (!access.columns.includes(key))
-          throw new WarehouseContractError("WAREHOUSE_COLUMN_DENIED", key);
-      }
-      return await this.withSnapshot(
-        request,
-        access,
-        async (db, snapshot) => {
-          const query = compilePostgresMetric(
-            this.descriptor,
-            request.definition,
-            request.window,
-            scopeKey(access.scope),
-            snapshot.revision,
-            request.maxRows,
-            request.maxBytes,
-          );
-          const result = await db.query(query.sql, query.params);
-          const data = decodePostgresMetricResult(request.definition, result.rows[0]);
-          if (Buffer.byteLength(JSON.stringify(data)) > request.maxBytes)
-            throw new WarehouseContractError("WAREHOUSE_READ_BYTES");
-          return {
-            data,
-            snapshot,
-            permissionEpoch: access.permissionEpoch,
-            privacyEpoch: access.privacyEpoch,
-            exactness: "exact" as const,
-          };
-        },
-        true,
-      );
-    } finally {
-      this.activeReads--;
-    }
+    const definition = request.definition;
+    return this.readAggregate(
+      request,
+      (scope, revision) =>
+        compilePostgresMetric(
+          this.descriptor,
+          definition,
+          request.window,
+          scope,
+          revision,
+          request.maxRows,
+          request.maxBytes,
+        ),
+      (row) => decodePostgresMetricResult(definition, row),
+    );
   }
 
-  private async readLocked(request: WarehouseReadRequest): Promise<WarehousePage> {
+  async readPagePerformance(request: PostgresPagePerformanceRequest) {
+    const query = {
+      ...request,
+      access: structuredClone(request.access),
+      groupBy: [...request.groupBy],
+      window: { ...request.window },
+    };
+    const expected = await compileFact(PAGE_PERFORMANCE_FACT);
+    if (expected.semanticHash !== this.descriptor.semanticHash)
+      throw new WarehouseContractError("WAREHOUSE_PAGE_PERFORMANCE_DESCRIPTOR");
+    return this.readAggregate(
+      query,
+      (scope, revision) =>
+        compilePostgresPagePerformance(
+          this.descriptor,
+          query.groupBy,
+          query.window,
+          scope,
+          revision,
+          query.maxRows,
+          query.maxBytes,
+        ),
+      (row: Parameters<typeof decodePostgresPagePerformance>[0]) =>
+        decodePostgresPagePerformance(row) satisfies readonly PagePerformanceDistribution[],
+    );
+  }
+
+  private async readAggregate<Row, Data>(
+    request: AggregateReadRequest,
+    compile: (
+      scope: string,
+      revision: number,
+    ) => {
+      sql: string;
+      params: unknown[];
+      requiredColumns: readonly string[];
+    },
+    decode: (row: Row | undefined) => Data,
+  ) {
+    const access = structuredClone(this.resolveAccess());
+    assertAccess(request.access, access, this.descriptor);
+    if (!access.roles.includes("read")) throw new WarehouseContractError("WAREHOUSE_READ_DENIED");
+    if (
+      !Number.isSafeInteger(request.maxRows) ||
+      request.maxRows < 1 ||
+      request.maxRows > 1000 ||
+      !Number.isSafeInteger(request.maxBytes) ||
+      request.maxBytes < 1 ||
+      request.maxBytes > MAX_PAGE_BYTES ||
+      !Number.isSafeInteger(request.timeoutMs) ||
+      request.timeoutMs < 1 ||
+      request.timeoutMs > 30_000 ||
+      request.signal?.aborted
+    )
+      throw new WarehouseContractError("WAREHOUSE_READ_LIMIT");
+    const scope = scopeKey(access.scope);
+    for (const key of compile(scope, 0).requiredColumns) {
+      if (!access.columns.includes(key))
+        throw new WarehouseContractError("WAREHOUSE_COLUMN_DENIED", key);
+    }
+    return this.withSnapshot(
+      request,
+      access,
+      async (db, snapshot) => {
+        const query = compile(scope, snapshot.revision);
+        const result = await db.query<Row>(query.sql, query.params);
+        const data = decode(result.rows[0]);
+        if (Buffer.byteLength(JSON.stringify(data)) > request.maxBytes)
+          throw new WarehouseContractError("WAREHOUSE_READ_BYTES");
+        return {
+          data,
+          snapshot,
+          permissionEpoch: access.permissionEpoch,
+          privacyEpoch: access.privacyEpoch,
+          exactness: "exact" as const,
+        };
+      },
+      true,
+    );
+  }
+
+  async read(request: WarehouseReadRequest): Promise<WarehousePage> {
     const access = this.resolveAccess();
     assertAccess(request.access, access, this.descriptor);
     if (!access.roles.includes("read")) throw new WarehouseContractError("WAREHOUSE_READ_DENIED");
@@ -294,7 +333,10 @@ export class PostgresWarehouseReader implements WarehouseReader {
     execute: (db: WarehousePostgresClient, snapshot: WarehouseSnapshot) => Promise<T>,
     readOnly = false,
   ): Promise<T> {
+    if (this.activeReads >= this.maxConcurrent)
+      throw new WarehouseContractError("WAREHOUSE_READ_CONCURRENCY");
     const scope = scopeKey(access.scope);
+    const pendingConnections: Promise<void>[] = [];
     let db: WarehousePostgresConnection | undefined;
     let released = false;
     let finished = false;
@@ -351,6 +393,7 @@ export class PostgresWarehouseReader implements WarehouseReader {
       if (!db) throw new WarehouseContractError("WAREHOUSE_CONNECTION_UNAVAILABLE");
       return await Promise.race([db.query<T>(sql, params), interrupted]);
     };
+    this.activeReads++;
     try {
       const acquiring = this.pool.connect().then((connection) => {
         if (stopped || finished) {
@@ -359,6 +402,7 @@ export class PostgresWarehouseReader implements WarehouseReader {
         }
         db = connection;
       });
+      pendingConnections.push(acquiring);
       const acquiringCancellation = this.cancellationPool.connect().then((connection) => {
         if (stopped || finished) {
           connection.release(true);
@@ -366,8 +410,10 @@ export class PostgresWarehouseReader implements WarehouseReader {
         }
         cancellation = connection;
       });
+      pendingConnections.push(acquiringCancellation);
       if (request.signal?.aborted) abortHandler();
-      await Promise.race([Promise.all([acquiring, acquiringCancellation]), interrupted]);
+      await Promise.race([Promise.all(pendingConnections), interrupted]);
+      pendingConnections.length = 0;
       const backend = await query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
       backendPid = backend.rows[0]?.pid;
       if (!Number.isSafeInteger(backendPid))
@@ -403,24 +449,25 @@ export class PostgresWarehouseReader implements WarehouseReader {
       assertAccess(access, this.resolveAccess(), this.descriptor);
       await query("COMMIT");
       if (readOnly) {
-        const current = await query<HeadRow>(
-          "SELECT permission_epoch,privacy_epoch FROM warehouse_heads WHERE scope_key=$1 AND model_version=$2",
-          [scope, this.descriptor.semanticHash],
+        const {
+          rows: [current],
+        } = await query<HeadRow & Pick<SnapshotRow, "expires_at"> & { snapshot_id: string | null }>(
+          `SELECT h.permission_epoch,h.privacy_epoch,s.id AS snapshot_id,s.expires_at
+           FROM warehouse_heads h
+           LEFT JOIN warehouse_snapshots s
+             ON s.scope_key=h.scope_key AND s.model_version=h.model_version AND s.id=$3
+           WHERE h.scope_key=$1 AND h.model_version=$2`,
+          [scope, this.descriptor.semanticHash, request.snapshotId],
         );
         if (
-          !current.rows[0] ||
-          Number(current.rows[0].permission_epoch) !== access.permissionEpoch ||
-          Number(current.rows[0].privacy_epoch) !== access.privacyEpoch
+          !current ||
+          Number(current.permission_epoch) !== access.permissionEpoch ||
+          Number(current.privacy_epoch) !== access.privacyEpoch
         )
           throw new WarehouseContractError("WAREHOUSE_EPOCH_CHANGED");
-        const retained = await query<SnapshotRow>(
-          "SELECT data,expires_at FROM warehouse_snapshots WHERE id=$1 AND scope_key=$2 AND model_version=$3",
-          [request.snapshotId, scope, this.descriptor.semanticHash],
-        );
         if (
-          !retained.rows[0] ||
-          (retained.rows[0].expires_at &&
-            new Date(retained.rows[0].expires_at).getTime() <= Date.now())
+          !current.snapshot_id ||
+          (current.expires_at && new Date(current.expires_at).getTime() <= Date.now())
         )
           throw new WarehouseContractError("WAREHOUSE_SNAPSHOT_UNAVAILABLE");
       }
@@ -442,6 +489,14 @@ export class PostgresWarehouseReader implements WarehouseReader {
       throw stopped ?? error;
     } finally {
       finished = true;
+      if (pendingConnections.length) {
+        // Pool connect() can still be queued after the caller receives a timeout or abort.
+        void Promise.allSettled(pendingConnections).then(() => {
+          this.activeReads--;
+        });
+      } else {
+        this.activeReads--;
+      }
       clearTimeout(timer);
       cancellation?.release(cancellationFailed || undefined);
       request.signal?.removeEventListener("abort", abortHandler);

@@ -36,6 +36,17 @@ function fixture(executionDescriptor = descriptor) {
     if (sql.startsWith("SELECT pg_backend_pid")) return { rows: [{ pid: 42 }] };
     if (sql.startsWith("SELECT permission"))
       return { rows: [{ permission_epoch: epoch, privacy_epoch: 0 }] };
+    if (sql.includes("LEFT JOIN warehouse_snapshots"))
+      return {
+        rows: [
+          {
+            permission_epoch: epoch,
+            privacy_epoch: 0,
+            snapshot_id: "pinned",
+            expires_at: null,
+          },
+        ],
+      };
     if (sql.startsWith("SELECT data"))
       return {
         rows: [
@@ -145,10 +156,12 @@ describe("native metric read boundary", () => {
     const result = await test.reader.readMetric(test.request);
     expect(result.data).toEqual([{ group: {}, value: "9007199254740993" }]);
     expect(result.snapshot.id).toBe("pinned");
-    expect(test.query.mock.calls.map(([sql]) => sql)).toContain("BEGIN READ ONLY");
-    expect(
-      test.query.mock.calls.filter(([sql]) => sql.startsWith("SELECT permission")),
-    ).toHaveLength(2);
+    const statements = test.query.mock.calls.map(([sql]) => sql);
+    expect(statements).toContain("BEGIN READ ONLY");
+    expect(statements.filter((sql) => sql.startsWith("SELECT permission"))).toHaveLength(1);
+    expect(statements.slice(statements.indexOf("COMMIT") + 1)).toEqual([
+      expect.stringContaining("LEFT JOIN warehouse_snapshots"),
+    ]);
     expect(test.release).toHaveBeenCalledOnce();
   });
   it("denies an unauthorized measure before connecting", async () => {

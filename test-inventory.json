@@ -110,6 +110,18 @@
       "owner": "repo:examples"
     },
     {
+      "path": "examples/page-experience/src/tests/PerformanceCoverage.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "repo:examples"
+    },
+    {
+      "path": "examples/page-experience/src/tests/PerformanceRequestFailure.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "repo:examples"
+    },
+    {
       "path": "examples/promotion-offers/src/tests/personalized-pdp.spec.ts",
       "lane": "fast",
       "qualifiers": [],
@@ -885,6 +897,12 @@
     },
     {
       "path": "packages/analytics-core/src/tests/PageExperienceCollection.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/analytics-core"
+    },
+    {
+      "path": "packages/analytics-core/src/tests/PagePerformanceIngest.spec.ts",
       "lane": "fast",
       "qualifiers": [],
       "owner": "@croco/analytics-core"
@@ -3432,6 +3450,12 @@
       "owner": "@croco/frontend-react"
     },
     {
+      "path": "packages/frontend-react/src/tests/collectWebVitals.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/frontend-react"
+    },
+    {
       "path": "packages/frontend-react/src/tests/createCrocoPages.spec.ts",
       "lane": "fast",
       "qualifiers": [],
@@ -4405,6 +4429,12 @@
     },
     {
       "path": "packages/metrics-core/src/tests/PageExperienceSourceQuality.spec.ts",
+      "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/metrics-core"
+    },
+    {
+      "path": "packages/metrics-core/src/tests/PagePerformance.spec.ts",
       "lane": "fast",
       "qualifiers": [],
       "owner": "@croco/metrics-core"
@@ -6842,6 +6872,12 @@
     {
       "path": "packages/warehouse-postgres/src/tests/PostgresMetricsStore.spec.ts",
       "lane": "fast",
+      "qualifiers": [],
+      "owner": "@croco/warehouse-postgres"
+    },
+    {
+      "path": "packages/warehouse-postgres/src/tests/PostgresPagePerformance.integration.spec.ts",
+      "lane": "integration",
       "qualifiers": [],
       "owner": "@croco/warehouse-postgres"
     },

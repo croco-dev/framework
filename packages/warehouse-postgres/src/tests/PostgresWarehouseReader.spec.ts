@@ -37,14 +37,21 @@ const request = (): WarehouseReadRequest => ({
   maxBytes: 1024,
   timeoutMs: 1000,
 });
-const reader = (pool: WarehousePostgresPool, resolveAccess = () => access) =>
-  new PostgresWarehouseReader(pool, descriptor, resolveAccess, "a".repeat(32), {
-    query: async <T>() => ({ rows: [] as T[] }),
-    connect: async () => ({
+const reader = (pool: WarehousePostgresPool, resolveAccess = () => access, maxConcurrent = 8) =>
+  new PostgresWarehouseReader(
+    pool,
+    descriptor,
+    resolveAccess,
+    "a".repeat(32),
+    {
       query: async <T>() => ({ rows: [] as T[] }),
-      release: () => undefined,
-    }),
-  });
+      connect: async () => ({
+        query: async <T>() => ({ rows: [] as T[] }),
+        release: () => undefined,
+      }),
+    },
+    maxConcurrent,
+  );
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
   const promise = new Promise<T>((done) => {
@@ -251,15 +258,22 @@ describe("warehouse reader bounded lifetime", () => {
     const test = fixture();
     const pending = deferred<WarehousePostgresConnection>();
     const controller = new AbortController();
-    const result = reader({ ...test.pool, connect: () => pending.promise }).read({
+    test.pool.connect.mockImplementationOnce(() => pending.promise);
+    const warehouse = reader(test.pool, () => access, 1);
+    const result = warehouse.read({
       ...request(),
       signal: controller.signal,
     });
     controller.abort();
     await expect(result).rejects.toThrow("WAREHOUSE_READ_CANCELLED");
+    await expect(warehouse.read(request())).rejects.toThrow("WAREHOUSE_READ_CONCURRENCY");
+    expect(test.pool.connect).toHaveBeenCalledTimes(1);
     pending.resolve(test.connection);
-    await Promise.resolve();
+    await new Promise<void>((done) => setImmediate(done));
     expect(test.release).toHaveBeenCalledExactlyOnceWith(true);
+    expect(test.query).not.toHaveBeenCalled();
+    await expect(warehouse.read(request())).resolves.toMatchObject({ rows: [] });
+    expect(test.pool.connect).toHaveBeenCalledTimes(2);
   });
   it.each(["SELECT permission", "WITH picked"])(
     "destroys active work at %s without issuing delayed PID cancellation",

@@ -149,3 +149,6 @@ export type {
   PageExperienceBrowserObservation,
   PageExperienceCollectionContext,
 } from "./libs/PageExperienceCollection";
+
+export { createPagePerformanceIngest } from "./libs/PagePerformanceIngest";
+export type { PagePerformanceCollectionAuthority } from "./libs/PagePerformanceIngest";

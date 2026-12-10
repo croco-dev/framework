@@ -22,12 +22,13 @@ async function main() {
     testId: randomUUID(),
     workerId: "activation-candidates",
   });
-  const cancellationPool = new Pool({
+  const connectionOptions = {
     connectionString: started.connection.connectionString,
-    max: 1,
-  });
+    connectionTimeoutMillis: 5000,
+  };
+  const pool = new Pool({ ...connectionOptions, max: 8 });
+  const cancellationPool = new Pool({ ...connectionOptions, max: 1 });
   try {
-    const pool = started.connection.pool;
     const descriptor = await compileFact(
       defineFact("activation_subjects", {
         version: 1,
@@ -242,8 +243,11 @@ async function main() {
       "Native PostgreSQL publication, pinned pagination, denominator parity and privacy cursor denial passed.",
     );
   } finally {
-    await cancellationPool.end();
-    await started.dispose();
+    try {
+      await Promise.all([pool.end(), cancellationPool.end()]);
+    } finally {
+      await started.dispose();
+    }
   }
 }
 void main().catch((error) => {

@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-react",
+      "classification": "protocol-render",
+      "reason": "The aggregate report renders in the browser and accepts authorized data from the application.",
+      "files": {
+        "packages/admin-react/src/index.ts": "ce601aa823a60de98d36797aaa5875d2b0112e7268e8ef969a5a18430b63bbdd",
+        "packages/admin-react/src/libs/PagePerformancePanel.tsx": "b90f46789d1258ff7dab7758e48910369e3590028699f47ed6454ab8b50d1625"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The aggregate report renders in the browser and accepts authorized data from the application.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/admin-react/src/libs/PagePerformancePanel.tsx"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The aggregate report renders in the browser and accepts authorized data from the application.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/admin-react/src/libs/PagePerformancePanel.tsx"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The aggregate report renders in the browser and accepts authorized data from the application.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/admin-react/src/libs/PagePerformancePanel.tsx"
+          ]
+        }
+      }
+    },
+    {
+      "package": "analytics-core",
+      "classification": "pure-contract",
+      "reason": "The ingest function uses Web Request and application-provided authorization, admission and durable append. It requires no host-specific transport.",
+      "files": {
+        "packages/analytics-core/src/index.ts": "7299f82daf9f943a357a13f170f0439d460b190354155f7160ca2afb0d73b2d4",
+        "packages/analytics-core/src/libs/PagePerformanceIngest.ts": "1d149cb18b1cba2aa75e1d03aedf7e2c90a2f33ce2ef0f0f6c5bdda998012355"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The ingest function uses Web Request and application-provided authorization, admission and durable append. It requires no host-specific transport.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/analytics-core/src/libs/PagePerformanceIngest.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The ingest function uses Web Request and application-provided authorization, admission and durable append. It requires no host-specific transport.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/analytics-core/src/libs/PagePerformanceIngest.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The ingest function uses Web Request and application-provided authorization, admission and durable append. It requires no host-specific transport.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/analytics-core/src/libs/PagePerformanceIngest.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "frontend-react",
+      "classification": "protocol-render",
+      "reason": "Collection depends on browser APIs and explicit consent. The collector does not execute inside a server Host.",
+      "files": {
+        "packages/frontend-react/package.json": "56feb0d3604ba27777fabc194b368efce775d467d73d7ce6e4f745126af511ce",
+        "packages/frontend-react/src/index.ts": "9675e673ae11c18790d035ff2044856b241218198a623a4f6bdadb31cba38b44",
+        "packages/frontend-react/src/libs/collectWebVitals.ts": "21fa4051cec3feeee728ed51b6936ecf26e719e592f551606e11a61355fddb36"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Collection depends on browser APIs and explicit consent. The collector does not execute inside a server Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/frontend-react/src/libs/collectWebVitals.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Collection depends on browser APIs and explicit consent. The collector does not execute inside a server Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/frontend-react/src/libs/collectWebVitals.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Collection depends on browser APIs and explicit consent. The collector does not execute inside a server Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/frontend-react/src/libs/collectWebVitals.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "metrics-core",
+      "classification": "pure-contract",
+      "reason": "The metric contract defines browser samples, fact grain and registered report semantics independently of a database or Host.",
+      "files": {
+        "packages/metrics-core/src/index.ts": "767e44ae77b4d4ea51c7e22143e1ee9eba056154fa4c03b17cd7ace63c18ed17",
+        "packages/metrics-core/src/runtime.ts": "1364e9085612638dbf8bee073499bba2a14dda54b7aeb6560ecc6283793aa5e1",
+        "packages/metrics-core/src/libs/PagePerformance.ts": "7fd28a3c5de86f7d25457aac6b1d8e432c7eb1160a878828569418b757fb32ea",
+        "packages/metrics-core/src/libs/PagePerformanceSource.ts": "916d5f6c21b6990a42a38be9b815fe9ab0a2fb1fb743684ad92374139bf97f33"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The metric contract defines browser samples, fact grain and registered report semantics independently of a database or Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/metrics-core/src/libs/PagePerformanceSource.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The metric contract defines browser samples, fact grain and registered report semantics independently of a database or Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/metrics-core/src/libs/PagePerformanceSource.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The metric contract defines browser samples, fact grain and registered report semantics independently of a database or Host.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/metrics-core/src/libs/PagePerformanceSource.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "Generated Problem identifiers record the declared validation contract without adding a runtime adapter.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "98407210eb1b9cf4336af1299bbfbd39b4b60a24a0941e6de2235135ca2b7881"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Generated Problem identifiers record the declared validation contract without adding a runtime adapter.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/problems-core/src/generated/problem-code-registry.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Generated Problem identifiers record the declared validation contract without adding a runtime adapter.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/problems-core/src/generated/problem-code-registry.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Generated Problem identifiers record the declared validation contract without adding a runtime adapter.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/problems-core/src/generated/problem-code-registry.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "warehouse-postgres",
+      "classification": "durable-provider",
+      "reason": "The provider reads pinned PostgreSQL snapshots and computes latest-revision aggregates in PostgreSQL.",
+      "files": {
+        "packages/warehouse-postgres/package.json": "7b03f2abbe53e04450f10d061da6a9fc26adaa1b0c24f4b6e4aa86f68dc1ae21",
+        "packages/warehouse-postgres/src/facts.ts": "0759ff19890d2cae455cbf26daa05d14c807899bcde1f4a4a98bd89c9f7fb311",
+        "packages/warehouse-postgres/src/facts/PostgresWarehouseReader.ts": "dce7e7b045b6ff8973d9f1ac04a47a2c9049afed67c790b01063d2699442f9d1",
+        "packages/warehouse-postgres/src/facts/PostgresWarehouseWriter.ts": "9233ea60aab8746db4d69b24bf9acc82e9dd433d0d7642476b4e4203629ccbd8",
+        "packages/warehouse-postgres/src/facts/client.ts": "2a0b132057771c1784275f5a1f934b454e46b29f96d372a6f14b6388d948099c",
+        "packages/warehouse-postgres/src/facts/compilePostgresPagePerformance.ts": "c7d2fe872734c6a393a6fc0e12e81b75c96e0cb93bd821b0b508140692a963e0"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "The Node Host requires a PostgreSQL binding and a role that can cancel its warehouse queries.",
+          "providers": ["@croco/warehouse-postgres/facts"],
+          "constraints": [
+            "The application owns authorization, retention and the publication lifecycle.",
+            "The provider needs separate query and cancellation pools with finite connection acquisition deadlines.",
+            "Local runtime evidence does not establish Kubernetes deployment certification."
+          ],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/warehouse-postgres/src/facts/PostgresWarehouseReader.ts",
+            "packages/warehouse-postgres/src/tests/PostgresPagePerformance.integration.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda Host can use the existing PostgreSQL provider with configured connectivity and invocation-bounded cancellation.",
+          "providers": ["@croco/warehouse-postgres/facts"],
+          "constraints": [
+            "The application owns authorization, retention and the publication lifecycle.",
+            "The provider needs separate query and cancellation pools with finite connection acquisition deadlines.",
+            "The Lambda invocation route has not been exercised for this feature."
+          ],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/warehouse-postgres/src/facts/PostgresWarehouseReader.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "reason": "This PostgreSQL reader uses the existing Node PostgreSQL and cancellation connections. There is no verified Workers isolate adapter.",
+          "providers": ["@croco/warehouse-postgres/facts"],
+          "constraints": [
+            "The application owns authorization, retention and the publication lifecycle.",
+            "The provider needs separate query and cancellation pools with finite connection acquisition deadlines."
+          ],
+          "references": [
+            "examples/page-experience/README.md",
+            "packages/warehouse-postgres/src/facts/PostgresWarehouseReader.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
