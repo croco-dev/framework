@@ -250,14 +250,19 @@ describe("createPagePerformanceIngest", () => {
     });
   });
 
-  it("reports only allowed adapter codes even when the asynchronous observer rejects", async () => {
+  it("reports only allowed adapter codes even when the observer throws or rejects", async () => {
     class AdapterProblem extends Problem {
       constructor(code: string) {
         super(code, undefined, "private database error");
       }
     }
     const commitCode = "WAREHOUSE_COMMIT_REJECTED";
-    const onFailure = vi.fn().mockRejectedValue(new Error("diagnostic sink unavailable"));
+    const onFailure = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error("diagnostic sink failed synchronously");
+      })
+      .mockRejectedValue(new Error("diagnostic sink failed asynchronously"));
     const append = vi
       .fn()
       .mockRejectedValueOnce(new AdapterProblem(commitCode))

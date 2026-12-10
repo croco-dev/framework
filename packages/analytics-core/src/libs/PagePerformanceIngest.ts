@@ -132,18 +132,19 @@ export function createPagePerformanceIngest(options: {
   type Phase = Parameters<NonNullable<typeof onFailure>>[0]["phase"];
   function unavailable(phase: Phase, fallbackCode: string, error?: unknown) {
     if (onFailure) {
-      try {
-        const problemCode = error instanceof Problem ? error.code : undefined;
-        const code =
-          problemCode &&
-          (diagnosticProblemCodes.has(problemCode) ||
-            CROCO_PROBLEM_CODE_REGISTRY.problems.some((entry) => entry.code === problemCode))
-            ? problemCode
-            : fallbackCode;
-        void Promise.resolve(onFailure({ phase, code })).catch(() => undefined);
-      } catch {
-        // Diagnostics must preserve the original ingest response.
-      }
+      // Diagnostics must preserve the original ingest response, even if the observer fails.
+      void Promise.resolve()
+        .then(() => {
+          const problemCode = error instanceof Problem ? error.code : undefined;
+          const code =
+            problemCode &&
+            (diagnosticProblemCodes.has(problemCode) ||
+              CROCO_PROBLEM_CODE_REGISTRY.problems.some((entry) => entry.code === problemCode))
+              ? problemCode
+              : fallbackCode;
+          return onFailure({ phase, code });
+        })
+        .catch(() => undefined);
     }
     return new Response(null, { status: 503 });
   }
