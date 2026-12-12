@@ -69,12 +69,15 @@ export type NotificationTemplatePreviewRequest = NotificationTemplateRenderReque
 
 export type NotificationTemplatePreviewResult = NotificationTemplateRenderResult;
 
-function copyTemplate(template: NotificationTemplate): NotificationTemplate {
-  const { id, version, locale, content, variableEscaping, variablesSchema: schema } = template;
+function copyTemplate(
+  template: NotificationTemplate,
+  ref: NotificationTemplateRef,
+): NotificationTemplate {
+  const { content, variableEscaping, variablesSchema: schema } = template;
   const common = {
-    id,
-    version,
-    locale,
+    id: ref.id,
+    version: ref.version,
+    locale: ref.locale,
     content,
     ...(variableEscaping === undefined ? {} : { variableEscaping }),
     ...(schema === undefined
@@ -117,13 +120,19 @@ export class NotificationTemplateRegistry {
   private readonly templates = new Map<string, NotificationTemplate>();
 
   registerTemplate(template: NotificationTemplate): void {
-    const key = createNotificationTemplateKey(template);
+    const { id, version, locale } = template;
+    const ref = { id, version, locale };
+    const key = createNotificationTemplateKey(ref);
 
     if (this.templates.has(key)) {
-      throw new NotificationTemplateAlreadyRegisteredProblem(template);
+      throw new NotificationTemplateAlreadyRegisteredProblem(ref);
     }
 
-    const snapshot = copyTemplate(template);
+    const snapshot = copyTemplate(template, ref);
+    // A getter may have registered this reference while we copied the template.
+    if (this.templates.has(key)) {
+      throw new NotificationTemplateAlreadyRegisteredProblem(ref);
+    }
     if (snapshot.channel === NotificationChannel.PUSH) {
       validatePushTemplateText(snapshot, snapshot.subject, snapshot.content);
     }
@@ -132,7 +141,7 @@ export class NotificationTemplateRegistry {
 
   getTemplate(ref: NotificationTemplateRef): NotificationTemplate | undefined {
     const template = this.templates.get(createNotificationTemplateKey(ref));
-    return template === undefined ? undefined : copyTemplate(template);
+    return template === undefined ? undefined : copyTemplate(template, template);
   }
 
   render(request: NotificationTemplateRenderRequest): NotificationTemplateRenderResult {

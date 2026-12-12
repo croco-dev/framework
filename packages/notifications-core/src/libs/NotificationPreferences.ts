@@ -40,7 +40,8 @@ export class NotificationPreferenceEvaluator {
   }
 
   registerRule(rule: NotificationPreferenceRule): void {
-    this.rules = sortPreferenceRules([...this.rules, copyPreferenceRule(rule)]);
+    const snapshot = copyPreferenceRule(rule);
+    this.rules = sortPreferenceRules([...this.rules, snapshot]);
   }
 
   evaluate(context: NotificationPreferenceContext): NotificationPreferenceDecision {

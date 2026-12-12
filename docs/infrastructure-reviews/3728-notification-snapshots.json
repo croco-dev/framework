@@ -6,8 +6,8 @@
       "classification": "pure-contract",
       "reason": "Keep registered preference rules and versioned notification templates independent of subsequent caller mutations.",
       "files": {
-        "packages/notifications-core/src/libs/NotificationPreferences.ts": "31b2b40a9792a3054d6ee1d2e5f936008378fe25072847f1e4dfec9777340d88",
-        "packages/notifications-core/src/libs/NotificationTemplates.ts": "6369b25e0851f9c86f2aee25fd7527c9b1f1a6deab7ae3de41d11f3114532265"
+        "packages/notifications-core/src/libs/NotificationPreferences.ts": "077f73e11ee33316a3ec4b6e294117012869137087b63dcd70f1e2c3bc616f13",
+        "packages/notifications-core/src/libs/NotificationTemplates.ts": "9d12d99c1ec0ac2c7f4ecf9311120dfae008e2b44d83fe32f286d0feb9897e54"
       },
       "catalogRuntimes": [],
       "profiles": {

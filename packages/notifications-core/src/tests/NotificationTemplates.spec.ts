@@ -13,6 +13,39 @@ import type { NotificationTemplate } from "../libs/NotificationTemplates";
 import { NotificationChannel } from "../libs/types";
 
 describe("NotificationTemplateRegistry", () => {
+  it("does not replace a template registered while reading the same ref", () => {
+    const registry = new NotificationTemplateRegistry();
+    const original = createNotificationTemplateFixture();
+    const outer = {
+      ...original,
+      get content() {
+        registry.registerTemplate(original);
+        return "replacement";
+      },
+    };
+    expect(() => registry.registerTemplate(outer)).toThrow(
+      NotificationTemplateAlreadyRegisteredProblem,
+    );
+    expect(registry.getTemplate(original)?.content).toBe("Hello {{name}}");
+  });
+
+  it("uses the same reference for storage and rendering even when a getter changes", () => {
+    const registry = new NotificationTemplateRegistry();
+    const original = createNotificationTemplateFixture();
+    let id = original.id;
+    registry.registerTemplate({
+      ...original,
+      get id() {
+        const current = id;
+        id = "changed";
+        return current;
+      },
+    });
+    expect(registry.render({ ...original, variables: { name: "Ada" } }).template.id).toBe(
+      original.id,
+    );
+  });
+
   it("captures template and variable definition getters at registration", () => {
     const registry = new NotificationTemplateRegistry();
     let greeting = "Welcome";
