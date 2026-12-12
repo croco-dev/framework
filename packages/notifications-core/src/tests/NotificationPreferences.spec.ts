@@ -14,6 +14,21 @@ const context = {
 };
 
 describe("NotificationPreferenceEvaluator", () => {
+  it.each(["constructor", "registerRule"])("snapshots rules supplied through %s", (source) => {
+    const rule = { id: "opt-out", enabled: false, userId: context.userId };
+    const evaluator = new NotificationPreferenceEvaluator({
+      rules: source === "constructor" ? [rule] : [],
+    });
+    if (source === "registerRule") evaluator.registerRule(rule);
+
+    rule.enabled = true;
+    rule.userId = "another-user";
+    evaluator.registerRule({ id: "tenant", tenantId: context.tenantId, enabled: true });
+
+    expect(evaluator.evaluate(context)).toMatchObject({ allowed: false, ruleId: "opt-out" });
+    expect(evaluator.evaluate({ ...context, userId: "another-user" }).ruleId).toBe("tenant");
+  });
+
   it("should produce a deterministic default allow decision", () => {
     const evaluator = new NotificationPreferenceEvaluator();
 

@@ -69,6 +69,24 @@ export type NotificationTemplatePreviewRequest = NotificationTemplateRenderReque
 
 export type NotificationTemplatePreviewResult = NotificationTemplateRenderResult;
 
+function copyTemplate(template: NotificationTemplate): NotificationTemplate {
+  const copy = { ...template };
+  const schema = copy.variablesSchema;
+  if (schema !== undefined) {
+    copy.variablesSchema = {
+      ...schema,
+      properties: Object.fromEntries(
+        Object.entries(schema.properties).map(([name, definition]) => [name, { ...definition }]),
+      ),
+    };
+  }
+  if (copy.channel === NotificationChannel.PUSH && copy.push !== undefined) {
+    const { data } = copy.push;
+    copy.push = { ...copy.push, ...(data === undefined ? {} : { data: { ...data } }) };
+  }
+  return copy;
+}
+
 export class NotificationTemplateRegistry {
   private readonly templates = new Map<string, NotificationTemplate>();
 
@@ -82,11 +100,12 @@ export class NotificationTemplateRegistry {
     if (template.channel === NotificationChannel.PUSH) {
       validatePushTemplateText(template, template.subject, template.content);
     }
-    this.templates.set(key, template);
+    this.templates.set(key, copyTemplate(template));
   }
 
   getTemplate(ref: NotificationTemplateRef): NotificationTemplate | undefined {
-    return this.templates.get(createNotificationTemplateKey(ref));
+    const template = this.templates.get(createNotificationTemplateKey(ref));
+    return template === undefined ? undefined : copyTemplate(template);
   }
 
   render(request: NotificationTemplateRenderRequest): NotificationTemplateRenderResult {
