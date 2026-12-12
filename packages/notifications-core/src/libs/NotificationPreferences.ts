@@ -36,7 +36,7 @@ export class NotificationPreferenceEvaluator {
 
   constructor(options: NotificationPreferenceEvaluatorOptions = {}) {
     this.defaultAllowed = options.defaultAllowed ?? true;
-    this.rules = sortPreferenceRules((options.rules ?? []).map(copyPreferenceRule));
+    this.rules = sortPreferenceRules(Array.from(options.rules ?? [], copyPreferenceRule));
   }
 
   registerRule(rule: NotificationPreferenceRule): void {
