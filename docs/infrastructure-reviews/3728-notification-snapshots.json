@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "notifications-core",
+      "classification": "pure-contract",
+      "reason": "Keep registered preference rules and versioned notification templates independent of subsequent caller mutations.",
+      "files": {
+        "packages/notifications-core/src/libs/NotificationPreferences.ts": "7c8484e13efa4822db70e8b59151929ab7214f1f7974f9109d6418f97557954a",
+        "packages/notifications-core/src/libs/NotificationTemplates.ts": "9d12d99c1ec0ac2c7f4ecf9311120dfae008e2b44d83fe32f286d0feb9897e54"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Copying in-memory rule and template values is independent of the Kubernetes Node host. It requires no storage, provider or lifecycle changes.",
+          "providers": [],
+          "constraints": ["No live notification delivery or provider certification is claimed."],
+          "references": [
+            "packages/notifications-core/src/libs/NotificationPreferences.ts",
+            "packages/notifications-core/src/libs/NotificationTemplates.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Copying in-memory rule and template values is independent of Lambda invocation boundaries. It requires no storage, provider or lifecycle changes.",
+          "providers": [],
+          "constraints": ["No live notification delivery or provider certification is claimed."],
+          "references": [
+            "packages/notifications-core/src/libs/NotificationPreferences.ts",
+            "packages/notifications-core/src/libs/NotificationTemplates.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Copying in-memory rule and template values is independent of the Workers isolate. It requires no storage, provider or lifecycle changes.",
+          "providers": [],
+          "constraints": ["No live notification delivery or provider certification is claimed."],
+          "references": [
+            "packages/notifications-core/src/libs/NotificationPreferences.ts",
+            "packages/notifications-core/src/libs/NotificationTemplates.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

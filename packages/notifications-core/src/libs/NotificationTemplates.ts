@@ -69,24 +69,79 @@ export type NotificationTemplatePreviewRequest = NotificationTemplateRenderReque
 
 export type NotificationTemplatePreviewResult = NotificationTemplateRenderResult;
 
+function copyTemplate(
+  template: NotificationTemplate,
+  ref: NotificationTemplateRef,
+): NotificationTemplate {
+  const { content, variableEscaping, variablesSchema: schema } = template;
+  const common = {
+    id: ref.id,
+    version: ref.version,
+    locale: ref.locale,
+    content,
+    ...(variableEscaping === undefined ? {} : { variableEscaping }),
+    ...(schema === undefined
+      ? {}
+      : {
+          variablesSchema: {
+            additionalProperties: schema.additionalProperties,
+            properties: Object.fromEntries(
+              Object.entries(schema.properties).map(([name, { type, required }]) => [
+                name,
+                { type, required },
+              ]),
+            ),
+          },
+        }),
+  };
+  const { channel, subject, push } = template;
+  if (channel !== NotificationChannel.PUSH) {
+    return { ...common, channel, ...(subject === undefined ? {} : { subject }) };
+  }
+  if (push === undefined) return { ...common, channel, subject };
+
+  const { deepLink, imageUrl, collapseKey, ttlSeconds, priority, data } = push;
+  return {
+    ...common,
+    channel,
+    subject,
+    push: {
+      ...(deepLink === undefined ? {} : { deepLink }),
+      ...(imageUrl === undefined ? {} : { imageUrl }),
+      ...(collapseKey === undefined ? {} : { collapseKey }),
+      ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
+      ...(priority === undefined ? {} : { priority }),
+      ...(data === undefined ? {} : { data: { ...data } }),
+    },
+  };
+}
+
 export class NotificationTemplateRegistry {
   private readonly templates = new Map<string, NotificationTemplate>();
 
   registerTemplate(template: NotificationTemplate): void {
-    const key = createNotificationTemplateKey(template);
+    const { id, version, locale } = template;
+    const ref = { id, version, locale };
+    const key = createNotificationTemplateKey(ref);
 
     if (this.templates.has(key)) {
-      throw new NotificationTemplateAlreadyRegisteredProblem(template);
+      throw new NotificationTemplateAlreadyRegisteredProblem(ref);
     }
 
-    if (template.channel === NotificationChannel.PUSH) {
-      validatePushTemplateText(template, template.subject, template.content);
+    const snapshot = copyTemplate(template, ref);
+    // A getter may have registered this reference while we copied the template.
+    if (this.templates.has(key)) {
+      throw new NotificationTemplateAlreadyRegisteredProblem(ref);
     }
-    this.templates.set(key, template);
+    if (snapshot.channel === NotificationChannel.PUSH) {
+      validatePushTemplateText(snapshot, snapshot.subject, snapshot.content);
+    }
+    this.templates.set(key, snapshot);
   }
 
   getTemplate(ref: NotificationTemplateRef): NotificationTemplate | undefined {
-    return this.templates.get(createNotificationTemplateKey(ref));
+    const template = this.templates.get(createNotificationTemplateKey(ref));
+    return template === undefined ? undefined : copyTemplate(template, template);
   }
 
   render(request: NotificationTemplateRenderRequest): NotificationTemplateRenderResult {

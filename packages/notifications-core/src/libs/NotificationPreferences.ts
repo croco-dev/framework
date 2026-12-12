@@ -36,11 +36,12 @@ export class NotificationPreferenceEvaluator {
 
   constructor(options: NotificationPreferenceEvaluatorOptions = {}) {
     this.defaultAllowed = options.defaultAllowed ?? true;
-    this.rules = sortPreferenceRules(options.rules ?? []);
+    this.rules = sortPreferenceRules(Array.from(options.rules ?? [], copyPreferenceRule));
   }
 
   registerRule(rule: NotificationPreferenceRule): void {
-    this.rules = sortPreferenceRules([...this.rules, rule]);
+    const snapshot = copyPreferenceRule(rule);
+    this.rules = sortPreferenceRules([...this.rules, snapshot]);
   }
 
   evaluate(context: NotificationPreferenceContext): NotificationPreferenceDecision {
@@ -93,10 +94,13 @@ export function createNotificationPreferenceContextFixture(
   };
 }
 
-function sortPreferenceRules(
-  rules: readonly NotificationPreferenceRule[],
-): NotificationPreferenceRule[] {
-  return [...rules].sort((left, right) => {
+function copyPreferenceRule(rule: NotificationPreferenceRule): NotificationPreferenceRule {
+  const { id, enabled, tenantId, userId, channel, topic, reason } = rule;
+  return { id, enabled, tenantId, userId, channel, topic, reason };
+}
+
+function sortPreferenceRules(rules: NotificationPreferenceRule[]): NotificationPreferenceRule[] {
+  return rules.sort((left, right) => {
     const specificity = getPreferenceRuleSpecificity(right) - getPreferenceRuleSpecificity(left);
 
     if (specificity !== 0) {
