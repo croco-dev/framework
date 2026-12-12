@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "warehouse-tooling",
+      "classification": "pure-contract",
+      "reason": "Reserve the schema barrel path when compiling owned models. No deployment or provider behavior changes.",
+      "files": {
+        "packages/warehouse-tooling/src/libs/compiler.ts": "ab45ea795298e83d871cc76ed017b84404cd7fb6a4cfa8bc49784571aa66b237"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The compiler compares output paths in memory before any Node host or database access.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/compiler.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Path validation runs during compilation without Lambda invocation or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/compiler.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The check needs no Worker binding, container or runtime filesystem.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/warehouse-tooling/src/libs/compiler.ts",
+            "packages/warehouse-tooling/src/tests/DataCompiler.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -28,8 +28,8 @@ const table = pgTable("payments", {
   id: text("id").notNull(),
   at: timestamp("occurred_at", { withTimezone: true }).notNull(),
 });
-const fact = (description = "Payments") =>
-  defineFact("payments", {
+const fact = (description = "Payments", name = "payments") =>
+  defineFact(name, {
     version: 1,
     kind: "transaction",
     scope: "tenant",
@@ -157,6 +157,32 @@ describe("data declaration compiler", () => {
     const overlay = await compileDataConfig(fixture(), { environment: "production" });
     expect(overlay.manifest.nodes).toEqual((await compileDataConfig(fixture())).manifest.nodes);
     expect(overlay.manifest.connections[0].env).toBe("PRODUCTION_DATABASE_URL");
+  });
+  it.each(["index", "InDeX"])("reserves the schema barrel for owned model %s", async (name) => {
+    const input = fixture();
+    const model = postgresModel(fact("Orders", name), { connection: "primary", location });
+    await expect(
+      compileDataConfig({ ...input, models: [...input.models, model] }),
+    ).rejects.toMatchObject({
+      code: "warehouse-tooling/invalid-config",
+      reason: "reserved-schema-path",
+      location,
+    });
+  });
+  it("allows an external index model without re-exporting the schema barrel", async () => {
+    const input = fixture();
+    const model = externalModel(fact("Orders", "index"), {
+      connection: "primary",
+      schema: "reporting",
+      table: "orders",
+      location,
+    });
+    const original = await compileDataConfig(input);
+    const result = await compileDataConfig({ ...input, models: [...input.models, model] });
+    expect(result.files["descriptors/index.json"]).toBeDefined();
+    expect(result.files["schema/index.ts"]).toContain('"./payments.ts"');
+    expect(result.files["schema/index.ts"]).not.toContain('"./index.ts"');
+    expect(result.manifest.artifacts).toMatchObject(original.manifest.artifacts);
   });
   it("emits no DDL for read-only external bindings and rejects pipeline writes to them", async () => {
     const input = fixture();

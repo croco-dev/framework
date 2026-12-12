@@ -13,6 +13,7 @@ import { canonical, hash, hashText } from "./artifactHash";
 import { DataConfigProblem } from "./DataConfigProblem";
 import type { CompiledDataConfig, DataConfig, DataNode, SourceLocation } from "./types";
 
+const SCHEMA_BARREL = "schema/index.ts";
 const METADATA_TABLES = [
   "warehouse_candidates",
   "warehouse_heads",
@@ -264,6 +265,12 @@ export async function compileDataConfig(
           ),
       };
       if (generated) {
+        const schemaPath = `schema/${descriptor.name}.ts`;
+        assert(
+          schemaPath.toLowerCase() !== SCHEMA_BARREL,
+          "reserved-schema-path",
+          `Model '${descriptor.name}' conflicts with ${SCHEMA_BARREL}. Rename the owned model.`,
+        );
         ownedConnections.add(model.connection);
         assert(
           ownedConnections.size === 1,
@@ -285,7 +292,7 @@ export async function compileDataConfig(
         );
         owners.add(owner);
         statements.push(generated.sql);
-        files[`schema/${descriptor.name}.ts`] =
+        files[schemaPath] =
           `import { generatePostgresFactSchema } from "@croco/warehouse-postgres/facts";\nimport type { FactDescriptor } from "@croco/warehouse-core";\nexport const descriptor = ${serializeDescriptor(descriptor)} as const satisfies FactDescriptor;\nexport const schema = generatePostgresFactSchema(descriptor);\n`;
       }
       files[`descriptors/${descriptor.name}.json`] = `${serializeDescriptor(descriptor)}\n`;
@@ -534,7 +541,7 @@ export async function compileDataConfig(
     if (statements.length)
       files["migrations/candidate.sql"] =
         `${generatePostgresWarehouseSchema()}\n${statements.sort().join("\n")}\n`;
-    files["schema/index.ts"] =
+    files[SCHEMA_BARREL] =
       Object.keys(files)
         .filter((path) => path.startsWith("schema/"))
         .sort()
