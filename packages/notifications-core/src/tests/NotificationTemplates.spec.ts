@@ -13,6 +13,42 @@ import type { NotificationTemplate } from "../libs/NotificationTemplates";
 import { NotificationChannel } from "../libs/types";
 
 describe("NotificationTemplateRegistry", () => {
+  it("captures template and variable definition getters at registration", () => {
+    const registry = new NotificationTemplateRegistry();
+    let greeting = "Welcome";
+    class Greeting {
+      readonly id = "greeting";
+      readonly version = "v1";
+      readonly locale = "en";
+      readonly channel = NotificationChannel.EMAIL;
+      get content() {
+        return greeting + " {{name}}";
+      }
+      get variablesSchema() {
+        return { properties: { name: new RequiredString() } };
+      }
+    }
+    class RequiredString {
+      get type() {
+        return "string" as const;
+      }
+      get required() {
+        return true;
+      }
+    }
+    const template = new Greeting();
+    registry.registerTemplate(template);
+    greeting = "Changed";
+
+    expect(registry.render({ ...template, variables: { name: "Ada" } }).content).toBe(
+      "Welcome Ada",
+    );
+    expect(() => registry.render({ ...template, variables: { name: 1 } })).toThrow(
+      NotificationTemplateVariablesInvalidProblem,
+    );
+    expect(() => registry.render(template)).toThrow(NotificationTemplateVariablesInvalidProblem);
+  });
+
   it.each(["input", "lookup"])(
     "isolates template content, schema and PUSH data from %s mutations",
     (source) => {

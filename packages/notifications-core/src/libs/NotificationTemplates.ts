@@ -70,21 +70,47 @@ export type NotificationTemplatePreviewRequest = NotificationTemplateRenderReque
 export type NotificationTemplatePreviewResult = NotificationTemplateRenderResult;
 
 function copyTemplate(template: NotificationTemplate): NotificationTemplate {
-  const copy = { ...template };
-  const schema = copy.variablesSchema;
-  if (schema !== undefined) {
-    copy.variablesSchema = {
-      ...schema,
-      properties: Object.fromEntries(
-        Object.entries(schema.properties).map(([name, definition]) => [name, { ...definition }]),
-      ),
-    };
+  const { id, version, locale, content, variableEscaping, variablesSchema: schema } = template;
+  const common = {
+    id,
+    version,
+    locale,
+    content,
+    ...(variableEscaping === undefined ? {} : { variableEscaping }),
+    ...(schema === undefined
+      ? {}
+      : {
+          variablesSchema: {
+            additionalProperties: schema.additionalProperties,
+            properties: Object.fromEntries(
+              Object.entries(schema.properties).map(([name, { type, required }]) => [
+                name,
+                { type, required },
+              ]),
+            ),
+          },
+        }),
+  };
+  const { channel, subject, push } = template;
+  if (channel !== NotificationChannel.PUSH) {
+    return { ...common, channel, ...(subject === undefined ? {} : { subject }) };
   }
-  if (copy.channel === NotificationChannel.PUSH && copy.push !== undefined) {
-    const { data } = copy.push;
-    copy.push = { ...copy.push, ...(data === undefined ? {} : { data: { ...data } }) };
-  }
-  return copy;
+  if (push === undefined) return { ...common, channel, subject };
+
+  const { deepLink, imageUrl, collapseKey, ttlSeconds, priority, data } = push;
+  return {
+    ...common,
+    channel,
+    subject,
+    push: {
+      ...(deepLink === undefined ? {} : { deepLink }),
+      ...(imageUrl === undefined ? {} : { imageUrl }),
+      ...(collapseKey === undefined ? {} : { collapseKey }),
+      ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
+      ...(priority === undefined ? {} : { priority }),
+      ...(data === undefined ? {} : { data: { ...data } }),
+    },
+  };
 }
 
 export class NotificationTemplateRegistry {
@@ -97,10 +123,11 @@ export class NotificationTemplateRegistry {
       throw new NotificationTemplateAlreadyRegisteredProblem(template);
     }
 
-    if (template.channel === NotificationChannel.PUSH) {
-      validatePushTemplateText(template, template.subject, template.content);
+    const snapshot = copyTemplate(template);
+    if (snapshot.channel === NotificationChannel.PUSH) {
+      validatePushTemplateText(snapshot, snapshot.subject, snapshot.content);
     }
-    this.templates.set(key, copyTemplate(template));
+    this.templates.set(key, snapshot);
   }
 
   getTemplate(ref: NotificationTemplateRef): NotificationTemplate | undefined {

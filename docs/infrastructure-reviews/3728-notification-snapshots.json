@@ -7,7 +7,7 @@
       "reason": "Keep registered preference rules and versioned notification templates independent of subsequent caller mutations.",
       "files": {
         "packages/notifications-core/src/libs/NotificationPreferences.ts": "31b2b40a9792a3054d6ee1d2e5f936008378fe25072847f1e4dfec9777340d88",
-        "packages/notifications-core/src/libs/NotificationTemplates.ts": "6efd062103adcda5dbd8cfe62e4623d1d92a0f09e8f0296cb1d2c3311fe1a19f"
+        "packages/notifications-core/src/libs/NotificationTemplates.ts": "6369b25e0851f9c86f2aee25fd7527c9b1f1a6deab7ae3de41d11f3114532265"
       },
       "catalogRuntimes": [],
       "profiles": {
