@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "features-core",
+      "classification": "pure-contract",
+      "reason": "Scheduled trigger retries use the requested revision and existing publication receipt without changing the store contract.",
+      "files": {
+        "packages/features-core/src/libs/PolicyReleaseService.ts": "cae1ec7229cd48d251af80debc563acc0701063b9a7f1532c9f2f99be1be1fd8"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Revision and receipt matching uses the policy store interface and requires no Kubernetes Node host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": [
+            "Replay across processes requires a shared store retaining revisions and receipts."
+          ],
+          "references": [
+            "packages/features-core/src/libs/PolicyReleaseService.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Revision and receipt matching uses the policy store interface and requires no Lambda host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": [
+            "Replay across processes requires a shared store retaining revisions and receipts."
+          ],
+          "references": [
+            "packages/features-core/src/libs/PolicyReleaseService.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Revision and receipt matching uses the policy store interface and requires no Workers host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": [
+            "Replay across processes requires a shared store retaining revisions and receipts."
+          ],
+          "references": [
+            "packages/features-core/src/libs/PolicyReleaseService.ts",
+            "packages/features-core/src/tests/PolicyReleaseService.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

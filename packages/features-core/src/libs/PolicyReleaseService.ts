@@ -492,14 +492,31 @@ export class PolicyReleaseService {
     command: TriggerScheduledPolicyCommand,
   ): Promise<PolicyRevision<TValue>> {
     const scope = this.scope(command.scope);
-    const current = await this.requireLatest<TValue>(command.policyId, scope);
-    if (current.state !== "scheduled") {
-      throw new PolicyInvalidTransitionProblem(command.policyId, current.state, "published");
+    const scheduled = await this.store.getRevision(
+      scope,
+      command.policyId,
+      command.expectedRevision,
+    );
+    if (scheduled?.state !== "scheduled") {
+      await this.authorize({
+        action: "publish",
+        policyId: command.policyId,
+        scope,
+        actor: this.actor(command.actor),
+        reason: this.reason(command.reason),
+        expectedRevision: command.expectedRevision,
+      });
+      if (await this.store.findCommandReceipt(scope, command.policyId, command.idempotencyKey)) {
+        throw new PolicyIdempotencyConflictProblem(command.policyId, command.idempotencyKey);
+      }
+      if (!scheduled)
+        throw new PolicyRevisionNotFoundProblem(command.policyId, command.expectedRevision);
+      throw new PolicyInvalidTransitionProblem(command.policyId, scheduled.state, "published");
     }
     return this.publish({
       ...command,
-      reviewHash: command.reviewHash ?? current.review?.reviewedHash ?? current.hash,
-      effectiveAt: current.scheduledFor,
+      reviewHash: command.reviewHash ?? scheduled.review?.reviewedHash ?? scheduled.hash,
+      effectiveAt: scheduled.scheduledFor,
     });
   }
 

@@ -425,6 +425,70 @@ describe("PolicyReleaseService", () => {
       reason: "Incident",
     });
   });
+  it("replays the original scheduled publication after reconnecting and creating a later draft", async () => {
+    const { service, store, advance } = setup();
+    const review = await reviewed(service);
+    const effectiveAt = "2026-01-01T00:30:00.000Z";
+    const scheduled = await service.schedule({
+      ...target,
+      expectedRevision: review.revision,
+      reviewHash: review.hash,
+      effectiveAt,
+      idempotencyKey: "schedule",
+    });
+    advance();
+    const command = {
+      ...target,
+      expectedRevision: scheduled.revision,
+      idempotencyKey: "schedule:publish",
+    };
+    const published = await service.triggerScheduled(command);
+    expect(published).toMatchObject({
+      state: "published",
+      publication: { effectiveAt, reviewHash: review.hash },
+    });
+    const publication = vi.spyOn(store, "recordPublication");
+    const appendAudit = vi.fn();
+    const reconnected = new PolicyReleaseService({ store: Object.assign(store, { appendAudit }) });
+    reconnected.registerPolicy(policy);
+    await expect(reconnected.triggerScheduled(command)).resolves.toEqual(published);
+    expect(appendAudit).not.toHaveBeenCalled();
+    const denied = new PolicyReleaseService({
+      store,
+      authorization: { authorize: ({ action }) => action !== "publish" },
+    });
+    denied.registerPolicy(policy);
+    await expect(denied.triggerScheduled(command)).rejects.toBeInstanceOf(
+      PolicyAuthorizationProblem,
+    );
+    await reconnected.createDraft({ ...target, value: 200 });
+    const revisions = await store.list(scope, "limit");
+    appendAudit.mockClear();
+    await expect(reconnected.triggerScheduled(command)).resolves.toEqual(published);
+    for (const change of [
+      { reason: "changed" },
+      { reviewHash: "other" },
+      { expectedRevision: review.revision },
+    ]) {
+      await expect(reconnected.triggerScheduled({ ...command, ...change })).rejects.toBeInstanceOf(
+        PolicyIdempotencyConflictProblem,
+      );
+    }
+    expect(await store.list(scope, "limit")).toEqual(revisions);
+    expect(publication).not.toHaveBeenCalled();
+    expect(appendAudit).not.toHaveBeenCalled();
+  });
+  it("rejects a first trigger for a reviewed policy without a schedule", async () => {
+    const { service } = setup();
+    const review = await reviewed(service);
+    await expect(
+      service.triggerScheduled({
+        ...target,
+        expectedRevision: review.revision,
+        idempotencyKey: "unscheduled",
+      }),
+    ).rejects.toBeInstanceOf(PolicyInvalidTransitionProblem);
+  });
   it("schedules reviewed values, publishes when due and rolls back to an immutable version", async () => {
     const { service, store, advance } = setup();
     const review = await reviewed(service);
