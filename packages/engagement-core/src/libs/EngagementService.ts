@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-import { z } from "zod";
 import {
   NotificationChannel,
   NotificationPreferenceDeniedProblem,
@@ -30,6 +28,7 @@ import {
   MessageRendererMissingProblem,
   RENDER_PARSED_MESSAGE,
   parseMessageData,
+  registeredMessage,
   type AnyMessage,
   type MessageChannel,
   type MessageContent,
@@ -89,18 +88,6 @@ type ParsedEngagementSendCommand<TMessage extends AnyMessage> = Readonly<{
   campaignId?: string;
   policy?: EngagementDeliveryPolicy;
 }>;
-
-const replayOrigins = new WeakMap<AnyMessage, AnyMessage>();
-
-/** @internal Accept only the verified snapshot value, keeping the registered renderer binding. */
-export function campaignReplayMessage(message: AnyMessage, expected: unknown): AnyMessage {
-  const replay = Object.freeze({
-    ...message,
-    data: z.custom((value) => isDeepStrictEqual(value, expected)),
-  });
-  replayOrigins.set(replay, message);
-  return replay;
-}
 
 export type EngagementChannelResult =
   | Readonly<{
@@ -318,7 +305,7 @@ export class EngagementService {
     command: EngagementSendCommand<TMessage>,
   ): Promise<EngagementSendResult> {
     assertCommand(command);
-    const message = replayOrigins.get(definition) ?? definition;
+    const message = registeredMessage(definition);
     const normalizedCommand: ParsedEngagementSendCommand<typeof message> = {
       ...command,
       data: parseMessageData(definition, command.data),

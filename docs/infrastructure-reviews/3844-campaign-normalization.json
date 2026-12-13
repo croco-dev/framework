@@ -7,9 +7,10 @@
       "reason": "Store schema output once and verify the encoded payload against the campaign descriptor before replay.",
       "files": {
         "packages/engagement-core/src/libs/CampaignContracts.ts": "c78d735bcad168ef7356923eeca83e5f7ef36fd4482093eec23f2ffacbaecc27",
-        "packages/engagement-core/src/libs/CampaignServices.ts": "18defa402e43c3d0efd43d412063f903c5615a37c5342952eb51d1552510bce8",
+        "packages/engagement-core/src/libs/CampaignServices.ts": "a8335882c861bb599d1148ed6982761b7ee5851b7af9b10b2d29981347f53b6f",
         "packages/engagement-core/src/libs/CampaignStore.ts": "c4e964aee5f04a0a229c7476abb7a5ff2b18ba4ff37c3635a69a0df01756157a",
-        "packages/engagement-core/src/libs/EngagementService.ts": "8f59af1d8ffb1506fd4cf0a5ba32a40644da0c7994e23fc31e27652a96f7ae9a"
+        "packages/engagement-core/src/libs/EngagementService.ts": "8383e40fe9fbf379d763c897f03b815f4f4c95dbd7866ce951b61a414f85d578",
+        "packages/engagement-core/src/libs/MessageContracts.ts": "032d9b2171142c9cd651e1a842b6cc1e54f04cf0078a7a0592c74c222b659d15"
       },
       "catalogRuntimes": [],
       "profiles": {

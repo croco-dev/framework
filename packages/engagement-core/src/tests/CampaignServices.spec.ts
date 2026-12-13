@@ -568,9 +568,20 @@ describe("CampaignServices", () => {
           fixture.store,
           fixture.executionManager,
           {
-            send: (definition, command) => {
+            send: async (definition, command) => {
               expect(definition.data.parse(command.data)).toEqual(expected);
-              return sender.send(definition, { ...command });
+              const direct = await registry.render(
+                definition,
+                resolver.resolve(definition),
+                "email",
+                command.data,
+              );
+              expect(direct.subject).toBe("8");
+              const pending = sender.send(definition, { ...command });
+              if (typeof command.data === "object" && command.data !== null) {
+                Object.assign(command.data, { name: 41 });
+              }
+              return pending;
             },
           },
           undefined,
@@ -586,7 +597,7 @@ describe("CampaignServices", () => {
       await expect(restart().execute(execution.id)).resolves.toMatchObject({
         progress: { queued: 1 },
       });
-      expect(rendered).toEqual([expected, expected]);
+      expect(rendered).toEqual([expected, expected, expected, expected]);
       expect(defaults).toBe(1);
     },
   );
