@@ -56,6 +56,27 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
+  it("captures plain validation settings without exposing them in metadata", async () => {
+    const schema = {
+      version: "1",
+      ceiling: 100,
+      validate(value: unknown) {
+        return typeof value === "number" && value <= this.ceiling;
+      },
+    };
+    const service = new PolicyReleaseService();
+    const definition = service.registerPolicy({ ...policy, schema });
+    schema.ceiling = 200;
+    expect(definition.schema).not.toHaveProperty("ceiling");
+    expect(definition.schema.validate(100)).toBe(true);
+    await expect(service.createDraft({ ...target, value: 101 })).rejects.toBeInstanceOf(
+      PolicyValidationFailedProblem,
+    );
+    await expect(service.createDraft({ ...target, value: 100 })).resolves.toMatchObject({
+      value: 100,
+    });
+  });
+
   it("retains the receiver of a registered class method when the caller replaces it", async () => {
     class LimitSchema {
       readonly version = "1";

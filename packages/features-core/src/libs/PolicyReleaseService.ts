@@ -1175,13 +1175,14 @@ function validateRegistration<TValue, TContext extends PolicyContext, TResult>(
   }
 }
 
-function captureCallback<Args extends unknown[], Result>(
-  owner: object,
-  callback: (...args: Args) => Result,
-): (...args: Args) => Result {
-  // Plain methods run on the snapshot. Class methods may need private slots on their original instance.
+function callbackReceiver(owner: object, metadata: object = {}): object {
+  // Class methods may need private slots. Keep extra plain-object settings off the public definition.
   const prototype = Object.getPrototypeOf(owner);
-  return prototype === Object.prototype || prototype === null ? callback : callback.bind(owner);
+  if (prototype !== Object.prototype && prototype !== null) return owner;
+  return Object.create(prototype, {
+    ...Object.getOwnPropertyDescriptors(owner),
+    ...Object.getOwnPropertyDescriptors(metadata),
+  });
 }
 
 function copyDefinition<TValue>(
@@ -1193,20 +1194,24 @@ function copyDefinition<TValue>(
     schemaVersion: definition.schemaVersion,
     schema: {
       version: definition.schema.version,
-      validate: captureCallback(definition.schema, definition.schema.validate),
+      validate: definition.schema.validate.bind(callbackReceiver(definition.schema)),
     },
-    fieldDescriptors: definition.fieldDescriptors.map((field) => ({
-      id: field.id,
-      label: field.label,
-      input: field.input,
-      description: field.description,
-      min: field.min,
-      max: field.max,
-      sensitive: field.sensitive,
-      read: captureCallback(field, field.read),
-      write: captureCallback(field, field.write),
-      options: field.options?.map(({ value, label }) => ({ value, label })),
-    })),
+    fieldDescriptors: definition.fieldDescriptors.map((field) => {
+      const options = field.options?.map(({ value, label }) => ({ value, label }));
+      const receiver = callbackReceiver(field, { options });
+      return {
+        id: field.id,
+        label: field.label,
+        input: field.input,
+        description: field.description,
+        min: field.min,
+        max: field.max,
+        sensitive: field.sensitive,
+        read: field.read.bind(receiver),
+        write: field.write.bind(receiver),
+        options,
+      };
+    }),
     codeRegistrationId: definition.codeRegistrationId,
     registrationFingerprint,
     reviewRequirements: definition.reviewRequirements && {
@@ -1221,18 +1226,20 @@ function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
   fingerprint: string,
 ): ErasedPolicy {
   const definition = copyDefinition(policy, fingerprint);
+  const fallback = policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {};
+  const receiver = callbackReceiver(policy, { ...definition, ...fallback });
   const snapshot: ParameterizedPolicy<TValue, TContext, TResult> = {
     ...definition,
-    validate: policy.validate && captureCallback(policy, policy.validate),
-    semanticDiff: policy.semanticDiff && captureCallback(policy, policy.semanticDiff),
-    evaluate: captureCallback(policy, policy.evaluate),
-    ...(policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {}),
+    ...fallback,
+    validate: policy.validate?.bind(receiver),
+    semanticDiff: policy.semanticDiff?.bind(receiver),
+    evaluate: policy.evaluate.bind(receiver),
   };
   const erased = definition as unknown as PolicyDefinition<unknown>;
   return {
     ...erased,
     definition: erased,
-    ...(snapshot.fallback !== undefined ? { fallback: snapshot.fallback } : {}),
+    ...fallback,
     validate: (value) => validatePolicyValue(snapshot, value),
     semanticDiff: (before, after) =>
       policySemanticDiff(snapshot, before as TValue | null, after as TValue),
