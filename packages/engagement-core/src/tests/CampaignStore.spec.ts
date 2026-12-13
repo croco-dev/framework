@@ -64,6 +64,8 @@ describe("CampaignStore", () => {
       trialEndsAt: new Date("2026-09-30T00:00:00.000Z"),
       flags: [true, 3, null],
     });
+    const legacy = decodeCampaignSnapshotData(encodeCampaignSnapshotData({ z: 1, a: 2 }));
+    expect(Object.keys(legacy as object)).toEqual(["a", "z"]);
     expect(() => encodeCampaignSnapshotData(Number.POSITIVE_INFINITY)).toThrow(
       CampaignSnapshotPayloadProblem,
     );

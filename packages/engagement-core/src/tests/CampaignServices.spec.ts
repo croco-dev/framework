@@ -495,8 +495,8 @@ describe("CampaignServices", () => {
         topic: "billing",
         channels: ["email"],
         data: z.object({
-          name: z.string().transform((name) => name.length),
           sequence: z.number().default(() => ++defaults),
+          name: z.string().transform((name) => name.length),
         }),
       });
       const mapperData = (name: string): z.input<typeof message.data> => {
@@ -525,7 +525,7 @@ describe("CampaignServices", () => {
       const member = members[0];
       expect(member?.state).toBe("ready");
       if (member?.state !== "ready") return;
-      const expected = { name: 8, sequence: 1 };
+      const expected = { sequence: 1, name: 8 };
       expect(decodeCampaignSnapshotData(member.data)).toEqual(expected);
       const persisted =
         format === "legacy"
@@ -539,7 +539,7 @@ describe("CampaignServices", () => {
       class WelcomeRenderer implements MessageRenderer<typeof message> {
         email({ data }: { data: typeof expected }) {
           rendered.push(data);
-          return { subject: String(data.name), html: "<p>Hi</p>", text: "Hi" };
+          return { subject: Object.values(data).join(","), html: "<p>Hi</p>", text: "Hi" };
         }
       }
       const dispatch = vi
@@ -579,7 +579,7 @@ describe("CampaignServices", () => {
                 "email",
                 command.data,
               );
-              expect(direct.subject).toBe("8");
+              expect(direct.subject).toBe("1,8");
               const pending = sender.send(definition, { ...command });
               if (typeof command.data === "object" && command.data !== null) {
                 Object.assign(command.data, { name: 41 });
@@ -664,7 +664,13 @@ describe("CampaignServices", () => {
   });
 
   it("rejects lossy nested schema output but preserves dense arrays", async () => {
-    const fixture = createFixture(trialMembers(7));
+    class Names extends Array<string> {
+      first() {
+        return this[0];
+      }
+    }
+    class StartDate extends Date {}
+    const fixture = createFixture(trialMembers(10));
     const campaign = defineCampaign({
       id: "lossless",
       version: "1",
@@ -684,6 +690,9 @@ describe("CampaignServices", () => {
           if (name === "Member 3") return { items: { [Symbol("label")]: name } };
           if (name === "Member 4") return { items: Object.assign(new Date(0), { label: name }) };
           if (name === "Member 5") return { items: [Math.trunc(-0.1)] };
+          if (name === "Member 6") return { items: new Names(name) };
+          if (name === "Member 7") return { items: new StartDate(0) };
+          if (name === "Member 8") return { items: Object.create(null) };
           return { items: [0, null, { label: name }] };
         }),
       }),
@@ -695,23 +704,19 @@ describe("CampaignServices", () => {
     });
     const { snapshot } = await fixture.snapshots.createSnapshot(campaign, { tenantId: "tenant-1" });
     const { members } = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, {
-      limit: 7,
+      limit: 10,
     });
     const failure = {
       state: "mapping-failed",
       failureCode: "engagement-core/campaign-snapshot-payload-invalid",
     };
-    expect.soft(members[0]).toMatchObject(failure);
-    expect.soft(members[1]).toMatchObject(failure);
-    expect.soft(members[2]).toMatchObject(failure);
-    expect.soft(members[3]).toMatchObject(failure);
-    expect.soft(members[4]).toMatchObject(failure);
-    expect.soft(members[5]).toMatchObject(failure);
-    const dense = members[6];
+    expect(members).toHaveLength(10);
+    for (const invalid of members.slice(0, 9)) expect.soft(invalid).toMatchObject(failure);
+    const dense = members[9];
     expect(dense?.state).toBe("ready");
     if (dense?.state === "ready") {
       expect(decodeCampaignSnapshotData(JSON.parse(JSON.stringify(dense.data)))).toStrictEqual({
-        items: [0, null, { label: "Member 6" }],
+        items: [0, null, { label: "Member 9" }],
       });
     }
   });

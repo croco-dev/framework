@@ -498,10 +498,14 @@ function encodeSnapshotValue(
   }
   ancestors.add(value);
   try {
+    const prototype = Object.getPrototypeOf(value);
     if (value instanceof Date) {
-      if (mode === "parsed" && Reflect.ownKeys(value).length !== 0) {
+      if (
+        mode === "parsed" &&
+        (prototype !== Date.prototype || Reflect.ownKeys(value).length !== 0)
+      ) {
         throw new CampaignSnapshotPayloadProblem(
-          "Snapshot dates cannot carry additional properties",
+          "Snapshot dates must be plain dates without additional properties",
         );
       }
       if (Number.isNaN(value.getTime())) {
@@ -512,9 +516,13 @@ function encodeSnapshotValue(
     if (Array.isArray(value)) {
       if (mode === "parsed") {
         const keys = Reflect.ownKeys(value);
-        if (keys.length !== value.length + 1 || keys[value.length] !== "length") {
+        if (
+          prototype !== Array.prototype ||
+          keys.length !== value.length + 1 ||
+          keys[value.length] !== "length"
+        ) {
           throw new CampaignSnapshotPayloadProblem(
-            "Snapshot arrays must be dense and have no additional properties",
+            "Snapshot arrays must be plain dense arrays without additional properties",
           );
         }
       }
@@ -523,8 +531,7 @@ function encodeSnapshotValue(
         value: Object.freeze(value.map((entry) => encodeSnapshotValue(entry, ancestors, mode))),
       });
     }
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
+    if (prototype !== Object.prototype && !(mode === "legacy" && prototype === null)) {
       throw new CampaignSnapshotPayloadProblem(
         "Snapshot data must contain only arrays, dates, and plain objects",
       );
@@ -534,12 +541,11 @@ function encodeSnapshotValue(
     if (mode === "parsed" && Reflect.ownKeys(record).length !== keys.length) {
       throw new CampaignSnapshotPayloadProblem("Snapshot objects require enumerable string keys");
     }
-    const entries = keys
-      .filter((key) => mode === "parsed" || record[key] !== undefined)
-      .sort()
-      .map((key) =>
-        Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors, mode) }),
-      );
+    const storedKeys =
+      mode === "legacy" ? keys.filter((key) => record[key] !== undefined).sort() : keys;
+    const entries = storedKeys.map((key) =>
+      Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors, mode) }),
+    );
     return Object.freeze({ type: "object", value: Object.freeze(entries) });
   } finally {
     ancestors.delete(value);
