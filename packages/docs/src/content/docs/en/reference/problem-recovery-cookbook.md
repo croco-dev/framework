@@ -9797,7 +9797,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignStore.ts:447:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignStore.ts:452:5` (problem-constructor)
 
 <a id="engagement-core-campaign-snapshot-not-found"></a>
 
@@ -9815,7 +9815,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignStore.ts:436:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignStore.ts:441:5` (problem-constructor)
 
 <a id="engagement-core-campaign-snapshot-payload-invalid"></a>
 
@@ -9833,7 +9833,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignStore.ts:458:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignStore.ts:463:5` (problem-constructor)
 
 <a id="engagement-core-campaign-store-conflict"></a>
 
@@ -9851,7 +9851,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignStore.ts:425:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignStore.ts:430:5` (problem-constructor)
 
 <a id="engagement-core-campaign-store-invalid"></a>
 
@@ -9869,7 +9869,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignStore.ts:417:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignStore.ts:422:5` (problem-constructor)
 
 <a id="engagement-core-contact-policy-acceptance-unknown"></a>
 

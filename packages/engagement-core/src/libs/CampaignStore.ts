@@ -345,7 +345,12 @@ export class InMemoryCampaignStore implements CampaignStore {
 }
 
 export function encodeCampaignSnapshotData(value: unknown): CampaignSnapshotValue {
-  return encodeSnapshotValue(value, new WeakSet());
+  return encodeSnapshotValue(value, new WeakSet(), "legacy");
+}
+
+/** @internal Parsed data must round-trip without dropping fields or filling array holes. */
+export function encodeParsedCampaignData(value: unknown): CampaignSnapshotValue {
+  return encodeSnapshotValue(value, new WeakSet(), "parsed");
 }
 
 export function decodeCampaignSnapshotData(value: CampaignSnapshotValue): unknown {
@@ -466,7 +471,11 @@ export class CampaignSnapshotPayloadProblem extends Problem {
   }
 }
 
-function encodeSnapshotValue(value: unknown, ancestors: WeakSet<object>): CampaignSnapshotValue {
+function encodeSnapshotValue(
+  value: unknown,
+  ancestors: WeakSet<object>,
+  mode: "legacy" | "parsed",
+): CampaignSnapshotValue {
   if (value === null) return Object.freeze({ type: "null" });
   if (typeof value === "boolean") return Object.freeze({ type: "boolean", value });
   if (typeof value === "string") return Object.freeze({ type: "string", value });
@@ -493,9 +502,16 @@ function encodeSnapshotValue(value: unknown, ancestors: WeakSet<object>): Campai
       return Object.freeze({ type: "date", value: value.toISOString() });
     }
     if (Array.isArray(value)) {
+      if (mode === "parsed") {
+        for (let index = 0; index < value.length; index++) {
+          if (!Object.hasOwn(value, index)) {
+            throw new CampaignSnapshotPayloadProblem("Snapshot arrays cannot contain empty slots");
+          }
+        }
+      }
       return Object.freeze({
         type: "array",
-        value: Object.freeze(value.map((entry) => encodeSnapshotValue(entry, ancestors))),
+        value: Object.freeze(value.map((entry) => encodeSnapshotValue(entry, ancestors, mode))),
       });
     }
     const prototype = Object.getPrototypeOf(value);
@@ -506,9 +522,11 @@ function encodeSnapshotValue(value: unknown, ancestors: WeakSet<object>): Campai
     }
     const record = value as Record<string, unknown>;
     const entries = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
+      .filter((key) => mode === "parsed" || record[key] !== undefined)
       .sort()
-      .map((key) => Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors) }));
+      .map((key) =>
+        Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors, mode) }),
+      );
     return Object.freeze({ type: "object", value: Object.freeze(entries) });
   } finally {
     ancestors.delete(value);

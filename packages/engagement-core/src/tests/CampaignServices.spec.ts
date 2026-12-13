@@ -663,6 +663,51 @@ describe("CampaignServices", () => {
     });
   });
 
+  it("rejects lossy nested schema output but preserves dense arrays", async () => {
+    const fixture = createFixture(trialMembers(3));
+    const campaign = defineCampaign({
+      id: "lossless",
+      version: "1",
+      audience: InactiveTrials,
+      message: defineMessage({
+        id: "items",
+        topic: "billing",
+        channels: ["email"],
+        data: z.string().transform((name) => {
+          if (name === "Member 0") {
+            const items: string[] = [];
+            items[1] = name;
+            return { items };
+          }
+          if (name === "Member 1") return { items: [{ label: undefined }] };
+          return { items: [null, { label: name }] };
+        }),
+      }),
+      map: (member) => ({
+        recipient: member.recipient,
+        key: member.subscriptionId,
+        data: member.firstName,
+      }),
+    });
+    const { snapshot } = await fixture.snapshots.createSnapshot(campaign, { tenantId: "tenant-1" });
+    const { members } = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, {
+      limit: 3,
+    });
+    const failure = {
+      state: "mapping-failed",
+      failureCode: "engagement-core/campaign-snapshot-payload-invalid",
+    };
+    expect.soft(members[0]).toMatchObject(failure);
+    expect.soft(members[1]).toMatchObject(failure);
+    const dense = members[2];
+    expect(dense?.state).toBe("ready");
+    if (dense?.state === "ready") {
+      expect(decodeCampaignSnapshotData(JSON.parse(JSON.stringify(dense.data)))).toStrictEqual({
+        items: [null, { label: "Member 2" }],
+      });
+    }
+  });
+
   it("records a mapping failure when the schema produces unsupported snapshot data", async () => {
     const fixture = createFixture(trialMembers(1));
     const campaign = defineCampaign({

@@ -292,7 +292,7 @@ const result = await broadcasts.broadcast(
 );
 ```
 
-The snapshot stores the message schema’s output. Defaults and transforms run once during mapping. Invalid input or unsupported output (such as a `Map`) produces a `mapping-failed` member. Bump the campaign version whenever validation rules, defaults or transforms change. The descriptor cannot detect every refinement or regular expression. Workers trust parsed values from the same version and reject snapshots from earlier versions.
+The snapshot stores the message schema’s output. Defaults and transforms run once during mapping. Invalid input or unsupported output (including a `Map`, sparse array or explicit `undefined` field) produces a `mapping-failed` member. Bump the campaign version whenever validation rules, defaults or transforms change. The descriptor cannot detect every refinement or regular expression. Workers trust parsed values from the same version and reject snapshots from earlier versions.
 
 Upgrade broadcast workers before snapshot writers. Older workers would parse normalized values again. Drain new snapshots before rolling workers back. Existing unmarked snapshots still pass through schema validation on send. Custom stores must preserve the entire encoded value, including `parsedFingerprint`. The checksum detects corruption and assumes trusted storage. Restrict writes to the snapshot service. For normalized snapshots, custom senders receive a message whose schema accepts only the stored result. Forward that message to `EngagementService.send` to retain the registered renderer binding.
 

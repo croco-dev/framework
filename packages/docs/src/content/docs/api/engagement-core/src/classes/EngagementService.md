@@ -53,7 +53,7 @@ title: "EngagementService"
 
 ### send()
 
-> **send**\<`TMessage`\>(`message`, `command`): `Promise`\<[`EngagementSendResult`](/api/engagement-core/src/type-aliases/engagementsendresult/)\>
+> **send**\<`TMessage`\>(`definition`, `command`): `Promise`\<[`EngagementSendResult`](/api/engagement-core/src/type-aliases/engagementsendresult/)\>
 
 #### Type Parameters
 
@@ -63,7 +63,7 @@ title: "EngagementService"
 
 #### Parameters
 
-##### message
+##### definition
 
 `TMessage`
 

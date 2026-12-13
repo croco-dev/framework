@@ -20,7 +20,7 @@ import {
   campaignScopeForTenant,
   campaignScopeKey,
   decodeCampaignSnapshotData,
-  encodeCampaignSnapshotData,
+  encodeParsedCampaignData,
   type CampaignProgress,
   type CampaignScopeRef,
   type CampaignSnapshot,
@@ -685,7 +685,7 @@ function mapSnapshotMember<
   }
   try {
     const parsed = parseMessageData(campaign.message, command.data);
-    const encoded = encodeCampaignSnapshotData(parsed);
+    const encoded = encodeParsedCampaignData(parsed);
     const data = Object.freeze({
       ...encoded,
       parsedFingerprint: parsedPayloadFingerprint(campaign.descriptor.hash, encoded),
