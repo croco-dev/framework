@@ -6,6 +6,7 @@ import {
   PolicyIdempotencyConflictProblem,
   PolicyInvalidTransitionProblem,
   PolicyRegistrationMissingProblem,
+  PolicyRegistrationConflictProblem,
   PolicyRevisionConflictProblem,
   PolicyStaleReviewProblem,
   PolicyValidationFailedProblem,
@@ -55,6 +56,98 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
+  it("keeps both registered validators and the semantic diff", async () => {
+    const service = new PolicyReleaseService();
+    const input = {
+      ...policy,
+      schema: { ...policy.schema },
+      validate: (value: unknown) => value !== 101,
+      semanticDiff: () => [{ field: "limit", before: null, after: 100 }],
+    };
+    service.registerPolicy(input);
+    input.schema.validate = () => true;
+    input.validate = () => true;
+    input.semanticDiff = () => [];
+    for (const value of ["100", 101]) {
+      await expect(service.createDraft({ ...target, value })).rejects.toBeInstanceOf(
+        PolicyValidationFailedProblem,
+      );
+    }
+    expect((await reviewed(service)).review?.semanticDiff).toEqual([
+      { field: "limit", before: null, after: 100 },
+    ]);
+  });
+
+  it("keeps the evaluator of an already published revision", async () => {
+    const service = new PolicyReleaseService();
+    const input = { ...policy };
+    const definition = service.registerPolicy(input);
+    const review = await reviewed(service);
+    const published = await service.publish({
+      ...target,
+      expectedRevision: review.revision,
+      reviewHash: review.hash,
+      idempotencyKey: "publish-limit",
+    });
+    input.evaluate = () => true;
+    expect(service.registerPolicy(input).registrationFingerprint).toBe(
+      definition.registrationFingerprint,
+    );
+    expect(await service.evaluate({ ...target, context: { amount: 150 } })).toMatchObject({
+      status: "active",
+      version: published.version,
+      value: false,
+    });
+    expect(() => service.registerPolicy({ ...input, codeRegistrationId: "different" })).toThrow(
+      PolicyRegistrationConflictProblem,
+    );
+  });
+
+  it.each(["input", "return", "lookup"])(
+    "isolates nested registration metadata from %s",
+    async (source) => {
+      const service = new PolicyReleaseService();
+      const input = {
+        ...policy,
+        schema: { ...policy.schema },
+        fieldDescriptors: policy.fieldDescriptors.map((field) => ({
+          ...field,
+          options: [{ value: "100", label: "One hundred" }],
+        })),
+        reviewRequirements: { risk: "low" as const, independentReviewer: false },
+      };
+      const definition = service.registerPolicy(input);
+      const fingerprint = definition.registrationFingerprint;
+      const exposed =
+        source === "input"
+          ? input
+          : source === "return"
+            ? definition
+            : service.getRegistration<number>("limit");
+      assert(exposed);
+      const field = exposed.fieldDescriptors[0];
+      assert(field?.options && exposed.reviewRequirements);
+      Object.assign(field.options[0], { value: "999" });
+      Object.assign(field, { label: "Changed", write: () => 999 });
+      Object.assign(exposed.schema, { validate: () => false });
+      Object.assign(exposed.reviewRequirements, { independentReviewer: true });
+      expect(service.getRegistration("limit", "1")).toMatchObject({
+        registrationFingerprint: fingerprint,
+        fieldDescriptors: [{ label: "Limit", options: [{ value: "100" }] }],
+        reviewRequirements: { independentReviewer: false },
+      });
+      const draft = await service.createDraft({ ...target, value: 100 });
+      expect(
+        await service.updateDraftField({
+          ...target,
+          expectedRevision: draft.revision,
+          descriptorId: "limit",
+          value: 200,
+        }),
+      ).toMatchObject({ value: 200, registrationFingerprint: fingerprint });
+    },
+  );
+
   it("registers and evaluates a policy with a typed context and result", async () => {
     const service = new PolicyReleaseService();
     const definition = service.registerPolicy(typedPolicy);
