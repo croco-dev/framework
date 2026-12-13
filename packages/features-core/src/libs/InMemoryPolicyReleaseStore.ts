@@ -16,6 +16,15 @@ import {
   PolicyScheduleProblem,
 } from "./problems/PolicyProblems";
 
+function isScheduleDue(record: PolicyScheduleRecord, now: Date): boolean {
+  return (
+    Date.parse(record.effectiveAt) <= now.getTime() &&
+    (record.state === "pending" ||
+      record.state === "failed" ||
+      (record.state === "claimed" && Date.parse(record.leaseUntil ?? "") <= now.getTime()))
+  );
+}
+
 export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicyScheduleLookup<TValue> {
   private readonly revisions = new Map<string, PolicyRevision<TValue>[]>();
   private readonly receipts = new Map<string, PolicyCommandReceipt>();
@@ -236,15 +245,7 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
   }
   async listDueSchedules(now: Date, limit = 100): Promise<readonly PolicyScheduleRecord[]> {
     return structuredClone(
-      [...this.schedules.values()]
-        .filter(
-          (record) =>
-            (record.state === "pending" ||
-              (record.state === "claimed" &&
-                Date.parse(record.leaseUntil ?? "") <= now.getTime())) &&
-            Date.parse(record.effectiveAt) <= now.getTime(),
-        )
-        .slice(0, limit),
+      [...this.schedules.values()].filter((record) => isScheduleDue(record, now)).slice(0, limit),
     );
   }
   async claimSchedule(
@@ -254,13 +255,7 @@ export class InMemoryPolicyReleaseStore<TValue = unknown> implements PolicySched
     leaseMs: number,
   ): Promise<PolicyScheduleRecord | null> {
     const record = this.schedules.get(id);
-    if (
-      !record ||
-      Date.parse(record.effectiveAt) > now.getTime() ||
-      (record.state !== "pending" &&
-        !(record.state === "claimed" && Date.parse(record.leaseUntil ?? "") <= now.getTime()))
-    )
-      return null;
+    if (!record || !isScheduleDue(record, now)) return null;
     return this.updateSchedule(id, {
       state: "claimed",
       claimedBy: workerId,
