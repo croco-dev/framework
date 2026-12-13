@@ -127,15 +127,38 @@ describe("PolicyReleaseService", () => {
     });
   });
 
-  it("retains the receiver of a registered class method when the caller replaces it", async () => {
-    class LimitSchema {
-      readonly version = "1";
+  it("validates against the registered class schema version", async () => {
+    class VersionedSchema {
+      version = "1";
+      validate(value: unknown) {
+        return value === Number(this.version);
+      }
+    }
+    const service = new PolicyReleaseService();
+    const schema = new VersionedSchema();
+    service.registerPolicy({ ...policy, schema });
+    schema.version = "2";
+    await expect(service.createDraft({ ...target, value: 2 })).rejects.toBeInstanceOf(
+      PolicyValidationFailedProblem,
+    );
+    await expect(service.createDraft({ ...target, value: 1 })).resolves.toMatchObject({ value: 1 });
+  });
+
+  it("keeps private validation logic in a separate helper when the caller replaces the schema method", async () => {
+    class LimitCheck {
       readonly #ceiling = 100;
       validate(value: unknown) {
         return typeof value === "number" && value <= this.#ceiling;
       }
     }
     const service = new PolicyReleaseService();
+    class LimitSchema {
+      readonly version = "1";
+      readonly check = new LimitCheck();
+      validate(value: unknown) {
+        return this.check.validate(value);
+      }
+    }
     const schema = new LimitSchema();
     service.registerPolicy({ ...policy, schema });
     schema.validate = () => true;

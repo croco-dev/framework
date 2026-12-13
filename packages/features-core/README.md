@@ -116,14 +116,13 @@ field descriptors. Each lookup returns a separate copy of the metadata. Changing
 option after registration does not change which values the registered field can read
 or write. Use a new schema version and code registration ID to change the policy.
 
-**Migrating class-based policies and fields.** Policy and field methods receive a
+**Migrating class-based policies, schemas and fields.** Their methods receive a
 copy of their declared metadata as `this`, including the registered options. Use ordinary
 `read` and `write` methods that consult `this.options`. If they access JavaScript
-`#private` members on the policy or descriptor, move that logic into a separate helper and
+`#private` members on the policy, schema or descriptor, move that logic into a separate helper and
 call it from the methods. The copy lacks the original instance's private fields.
 Arrow functions, bound methods and closures retain their own references. Keep those
-references immutable and avoid capturing the original options array. Class-based
-schema validators retain their instance so they can still use private fields.
+references immutable and avoid capturing the original options array.
 
 Each policy is isolated by `{ app, environment, tenantId }`. Inject a
 `PolicyAuthorizationPolicy` to authorize each operation for that scope. `tenantId` must

@@ -1212,14 +1212,8 @@ function captureDefinition<TValue>(
   registrationFingerprint: string,
 ): () => PolicyDefinition<TValue> {
   const { id, schemaVersion, codeRegistrationId, schema, reviewRequirements } = policy;
-  const version = schema.version;
-  const prototype = Object.getPrototypeOf(schema);
-  // Schema classes can use private fields. Only the validator reference is captured for those instances.
-  const schemaReceiver =
-    prototype === Object.prototype || prototype === null
-      ? captureReceiver(schema)({ version, validate: schema.validate })
-      : schema;
-  const validate = schema.validate.bind(schemaReceiver);
+  const { version, validate } = schema;
+  const createSchemaReceiver = captureReceiver(schema);
   const fields = policy.fieldDescriptors.map(captureField);
   const requirements = reviewRequirements && {
     risk: reviewRequirements.risk,
@@ -1230,7 +1224,7 @@ function captureDefinition<TValue>(
     schemaVersion,
     codeRegistrationId,
     registrationFingerprint,
-    schema: { version, validate },
+    schema: { version, validate: validate.bind(createSchemaReceiver({ version, validate })) },
     fieldDescriptors: fields.map((createField) => createField()),
     reviewRequirements: requirements && { ...requirements },
   });
