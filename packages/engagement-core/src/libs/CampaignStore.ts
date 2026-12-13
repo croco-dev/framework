@@ -496,6 +496,11 @@ function encodeSnapshotValue(
   ancestors.add(value);
   try {
     if (value instanceof Date) {
+      if (mode === "parsed" && Reflect.ownKeys(value).length !== 0) {
+        throw new CampaignSnapshotPayloadProblem(
+          "Snapshot dates cannot carry additional properties",
+        );
+      }
       if (Number.isNaN(value.getTime())) {
         throw new CampaignSnapshotPayloadProblem("Snapshot data cannot contain invalid dates");
       }
@@ -503,10 +508,11 @@ function encodeSnapshotValue(
     }
     if (Array.isArray(value)) {
       if (mode === "parsed") {
-        for (let index = 0; index < value.length; index++) {
-          if (!Object.hasOwn(value, index)) {
-            throw new CampaignSnapshotPayloadProblem("Snapshot arrays cannot contain empty slots");
-          }
+        const keys = Reflect.ownKeys(value);
+        if (keys.length !== value.length + 1 || keys[value.length] !== "length") {
+          throw new CampaignSnapshotPayloadProblem(
+            "Snapshot arrays must be dense and have no additional properties",
+          );
         }
       }
       return Object.freeze({
@@ -521,7 +527,11 @@ function encodeSnapshotValue(
       );
     }
     const record = value as Record<string, unknown>;
-    const entries = Object.keys(record)
+    const keys = Object.keys(record);
+    if (mode === "parsed" && Reflect.ownKeys(record).length !== keys.length) {
+      throw new CampaignSnapshotPayloadProblem("Snapshot objects require enumerable string keys");
+    }
+    const entries = keys
       .filter((key) => mode === "parsed" || record[key] !== undefined)
       .sort()
       .map((key) =>
