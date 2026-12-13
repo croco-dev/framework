@@ -292,6 +292,10 @@ const result = await broadcasts.broadcast(
 );
 ```
 
+The snapshot stores the message schema’s output. Defaults and transforms run once during mapping. Invalid input or unsupported output (such as a `Map`) produces a `mapping-failed` member. Change the campaign version whenever the meaning of a transform changes.
+
+Upgrade broadcast workers before snapshot writers. Older workers would parse normalized values again. Drain new snapshots before rolling workers back. Existing unmarked snapshots still pass through schema validation on send. Custom stores must preserve the entire encoded value, including `parsedFingerprint`. The checksum detects corruption and assumes trusted storage. Restrict writes to the snapshot service. Custom senders that delegate to `EngagementService.send` must forward the original message and command objects unchanged.
+
 Snapshot creation streams the audience into an immutable, descriptor-pinned member set before any provider dispatch. Re-running the broadcast resumes from stored member outcomes and does not re-query the audience or create a second logical send for an already completed member.
 
 For one absolute future run, inject a `CampaignExecutionPublisher` into `CampaignBroadcastService` and call `schedule()` with `scheduledFor`. The publisher receives the persisted execution ID and idempotency key, and must invoke `execute()` at the requested time. Recurring schedules and recipient-local-time fan-out are intentionally outside this contract.

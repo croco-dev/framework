@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "engagement-core",
+      "classification": "pure-contract",
+      "reason": "Store schema output once and verify the encoded payload against the campaign descriptor before replay.",
+      "files": {
+        "packages/engagement-core/src/libs/CampaignContracts.ts": "c78d735bcad168ef7356923eeca83e5f7ef36fd4482093eec23f2ffacbaecc27",
+        "packages/engagement-core/src/libs/CampaignServices.ts": "96bc6a726134af4f7fa9d9ab114378f2604942b0a35169e250185e721645df66",
+        "packages/engagement-core/src/libs/CampaignStore.ts": "c4e964aee5f04a0a229c7476abb7a5ff2b18ba4ff37c3635a69a0df01756157a",
+        "packages/engagement-core/src/libs/EngagementService.ts": "a391483a194817c8894a4401e2bf95161f88716e748bbdce533b63b403694a66"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No Kubernetes Node lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The existing descriptor implementation requires node:crypto."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No AWS Lambda lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The existing descriptor implementation requires node:crypto."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No Cloudflare Workers lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The existing descriptor implementation requires node:crypto."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

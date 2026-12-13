@@ -23,6 +23,8 @@ import {
 } from "../libs/CampaignContracts";
 import {
   InMemoryCampaignStore,
+  decodeCampaignSnapshotData,
+  encodeCampaignSnapshotData,
   campaignScopeForTenant,
   type AppendCampaignSnapshotMembersInput,
   type CampaignMemberOutcome,
@@ -483,6 +485,157 @@ describe("CampaignServices", () => {
       }
     },
   );
+
+  it.each(["normalized", "legacy"] as const)(
+    "replays %s data through a fresh sender after a failed dispatch",
+    async (format) => {
+      let defaults = 0;
+      const message = defineMessage({
+        id: "welcome",
+        topic: "billing",
+        channels: ["email"],
+        data: z.object({
+          name: z.string().transform((name) => name + "!"),
+          sequence: z.number().default(() => ++defaults),
+        }),
+      });
+      const mapperData = (name: string): z.input<typeof message.data> => {
+        const raw = { name, scratch: new Map(), privateNote: "omit" };
+        return raw;
+      };
+      const campaign = defineCampaign({
+        id: "welcome-campaign",
+        version: "1",
+        audience: InactiveTrials,
+        message,
+        map: (member) => ({
+          recipient: member.recipient,
+          key: member.subscriptionId,
+          data: mapperData(member.firstName),
+        }),
+      });
+      const fixture = createFixture(trialMembers(1));
+      fixture.campaigns.register(campaign);
+      const { snapshot } = await fixture.snapshots.createSnapshot(campaign, {
+        tenantId: "tenant-1",
+      });
+      const { members } = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, {
+        limit: 1,
+      });
+      const member = members[0];
+      expect(member?.state).toBe("ready");
+      if (member?.state !== "ready") return;
+      const expected = { name: "Member 0!", sequence: 1 };
+      expect(decodeCampaignSnapshotData(member.data)).toEqual(expected);
+      const persisted =
+        format === "legacy"
+          ? encodeCampaignSnapshotData({ name: "Member 0", sequence: 1 })
+          : JSON.parse(JSON.stringify(member.data));
+      vi.spyOn(fixture.store, "listSnapshotMembers").mockResolvedValue({
+        members: [{ ...member, data: persisted }],
+      });
+      const rendered: unknown[] = [];
+      @Renders(message)
+      class WelcomeRenderer implements MessageRenderer<typeof message> {
+        email({ data }: { data: typeof expected }) {
+          rendered.push(data);
+          return { subject: data.name, html: "<p>Hi</p>", text: "Hi" };
+        }
+      }
+      const dispatch = vi
+        .fn(async () => ({ executionId: "sent" }))
+        .mockRejectedValueOnce(new CampaignDependencyProblem(true));
+      const restart = () => {
+        const registry = new MessageRendererRegistry();
+        registry.registerMessage(message);
+        registry.registerRenderer(WelcomeRenderer);
+        registry.bootstrap();
+        const resolver = new InMemoryMessageRendererResolver();
+        resolver.register(message, new WelcomeRenderer());
+        const sender = new EngagementService(
+          new InMemoryRecipientDirectory([
+            {
+              recipient: member.recipient,
+              email: { id: "email", address: "member@example.com" },
+              push: [],
+            },
+          ]),
+          new RegistryEngagementMessageRenderer(registry, resolver),
+          { prepareDispatch: () => ({ dispatch }) },
+        );
+        return new CampaignBroadcastService(
+          fixture.campaigns,
+          fixture.store,
+          fixture.executionManager,
+          sender,
+          undefined,
+          fixture.clock,
+        );
+      };
+      const execution = await restart().createExecution(campaign, TENANT_SCOPE, snapshot.id, {
+        maxAttempts: 2,
+      });
+      await expect(restart().execute(execution.id)).rejects.toMatchObject({
+        extensions: { retryable: true },
+      });
+      await expect(restart().execute(execution.id)).resolves.toMatchObject({
+        progress: { queued: 1 },
+      });
+      expect(rendered).toEqual([expected, expected]);
+      expect(defaults).toBe(1);
+    },
+  );
+
+  it("rejects altered parsed data before sending", async () => {
+    const fixture = createFixture(trialMembers(1));
+    const { snapshot } = await fixture.snapshots.createSnapshot(TrialReminder, {
+      tenantId: "tenant-1",
+    });
+    const { members } = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, {
+      limit: 1,
+    });
+    const member = members[0];
+    expect(member?.state).toBe("ready");
+    if (member?.state !== "ready") return;
+    vi.spyOn(fixture.store, "listSnapshotMembers").mockResolvedValue({
+      members: [{ ...member, data: { ...member.data, type: "string", value: "altered" } }],
+    });
+    await fixture.broadcasts.broadcast(TrialReminder, TENANT_SCOPE, snapshot.id);
+    expect(fixture.sender.commands).toEqual([]);
+    await expect(
+      fixture.store.getMemberOutcome(TENANT_SCOPE, snapshot.id, member.memberKey),
+    ).resolves.toMatchObject({
+      status: "failed",
+      failureCode: "engagement-core/campaign-snapshot-payload-invalid",
+      retryable: false,
+    });
+  });
+
+  it("records a mapping failure when the schema produces unsupported snapshot data", async () => {
+    const fixture = createFixture(trialMembers(1));
+    const campaign = defineCampaign({
+      id: "unsupported",
+      version: "1",
+      audience: InactiveTrials,
+      message: defineMessage({
+        id: "map",
+        topic: "billing",
+        channels: ["email"],
+        data: z.string().transform((value) => new Map([["name", value]])),
+      }),
+      map: (member) => ({
+        recipient: member.recipient,
+        key: member.subscriptionId,
+        data: member.firstName,
+      }),
+    });
+    const { snapshot } = await fixture.snapshots.createSnapshot(campaign, { tenantId: "tenant-1" });
+    const page = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, { limit: 1 });
+    expect(page.members[0]).toMatchObject({
+      state: "mapping-failed",
+      failureCode: "engagement-core/campaign-snapshot-payload-invalid",
+    });
+  });
 
   it("streams a complete immutable snapshot in bounded chunks and preserves invalid mappings", async () => {
     const members = [...trialMembers(6)];

@@ -88,6 +88,17 @@ type ParsedEngagementSendCommand<TMessage extends AnyMessage> = Readonly<{
   policy?: EngagementDeliveryPolicy;
 }>;
 
+const parsedCampaignCommands = new WeakMap<object, AnyMessage>();
+
+/** @internal Only descriptor-checked campaign snapshots carry parsed data. */
+export function parsedCampaignCommand(
+  message: AnyMessage,
+  command: ParsedEngagementSendCommand<AnyMessage>,
+): EngagementSendCommand<AnyMessage> {
+  parsedCampaignCommands.set(Object.freeze(command), message);
+  return command;
+}
+
 export type EngagementChannelResult =
   | Readonly<{
       channel: MessageChannel;
@@ -306,7 +317,10 @@ export class EngagementService {
     assertCommand(command);
     const normalizedCommand: ParsedEngagementSendCommand<TMessage> = {
       ...command,
-      data: parseMessageData(message, command.data),
+      data:
+        parsedCampaignCommands.get(command) === message
+          ? (command.data as MessageData<TMessage>)
+          : parseMessageData(message, command.data),
     };
     const completedReplay = await this.replayCompletedSend(message, normalizedCommand);
     if (completedReplay !== undefined) return completedReplay;

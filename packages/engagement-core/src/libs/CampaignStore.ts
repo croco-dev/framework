@@ -48,7 +48,7 @@ export type CampaignSnapshotMember =
       Readonly<{
         state: "ready";
         recipient: RecipientRef;
-        data: CampaignSnapshotValue;
+        data: CampaignSnapshotValue & { readonly parsedFingerprint?: `parsed-v1:${string}` };
         policy?: EngagementDeliveryPolicy;
       }>)
   | (CampaignSnapshotMemberIdentity &
@@ -640,13 +640,13 @@ function cloneMember(member: CampaignSnapshotMember): CampaignSnapshotMember {
 function cloneSnapshotValue(value: CampaignSnapshotValue): CampaignSnapshotValue {
   if (value.type === "array") {
     return Object.freeze({
-      type: "array",
+      ...value,
       value: Object.freeze(value.value.map(cloneSnapshotValue)),
     });
   }
   if (value.type === "object") {
     return Object.freeze({
-      type: "object",
+      ...value,
       value: Object.freeze(
         value.value.map((entry) =>
           Object.freeze({ key: entry.key, value: cloneSnapshotValue(entry.value) }),
