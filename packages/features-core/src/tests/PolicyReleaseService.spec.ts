@@ -170,6 +170,66 @@ describe("PolicyReleaseService", () => {
     ]);
   });
 
+  it("isolates class policy evaluation from input and returned review metadata", async () => {
+    class LimitPolicy {
+      readonly id = policy.id;
+      readonly schemaVersion = policy.schemaVersion;
+      readonly codeRegistrationId = policy.codeRegistrationId;
+      readonly schema = { ...policy.schema };
+      readonly reviewRequirements = { risk: "financial" as const, independentReviewer: false };
+      readonly options = [{ value: "100", label: "One hundred" }];
+      readonly fieldDescriptors = policy.fieldDescriptors.map((field) => ({
+        ...field,
+        options: this.options,
+      }));
+      evaluate(value: number) {
+        return {
+          allowed: this.fieldDescriptors.some((field) =>
+            field.options.some((option) => option.value === String(value)),
+          ),
+          requirements: this.reviewRequirements,
+        };
+      }
+    }
+    const service = new PolicyReleaseService();
+    const input = new LimitPolicy();
+    service.registerPolicy(input);
+    const draft = await service.createDraft({ ...target, value: 100 });
+    const review = await service.review({
+      ...target,
+      actor: "reviewer",
+      expectedRevision: draft.revision,
+    });
+    await service.publish({
+      ...target,
+      expectedRevision: review.revision,
+      reviewHash: review.hash,
+      idempotencyKey: "initial",
+    });
+    const evaluate = () =>
+      service.evaluate<Record<string, unknown>, ReturnType<LimitPolicy["evaluate"]>>({
+        ...target,
+        context: {},
+      });
+    const first = await evaluate();
+    assert(first.value);
+    Object.assign(first.value.requirements, { risk: "low" });
+    input.options.splice(0, 1, { value: "999", label: "Replacement" });
+    expect((await evaluate()).value).toEqual({
+      allowed: true,
+      requirements: { risk: "financial", independentReviewer: false },
+    });
+    const next = await reviewed(service);
+    await expect(
+      service.publish({
+        ...target,
+        expectedRevision: next.revision,
+        reviewHash: next.hash,
+        idempotencyKey: "self",
+      }),
+    ).rejects.toBeInstanceOf(PolicyAuthorizationProblem);
+  });
+
   it("keeps the evaluator of an already published revision", async () => {
     const service = new PolicyReleaseService();
     const input = { ...policy };

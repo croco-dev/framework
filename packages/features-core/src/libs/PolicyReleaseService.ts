@@ -1168,14 +1168,14 @@ function validateRegistration<TValue, TContext extends PolicyContext, TResult>(
   }
 }
 
-function callbackReceiver(owner: object, metadata: object = {}): object {
-  // Class methods may need private slots. Keep extra plain-object settings off the public definition.
+function captureReceiver(owner: object): (metadata: object) => object {
   const prototype = Object.getPrototypeOf(owner);
-  if (prototype !== Object.prototype && prototype !== null) return owner;
-  return Object.create(prototype, {
-    ...Object.getOwnPropertyDescriptors(owner),
-    ...Object.getOwnPropertyDescriptors(metadata),
-  });
+  const settings = Object.getOwnPropertyDescriptors(owner);
+  return (metadata) =>
+    Object.create(prototype, {
+      ...settings,
+      ...Object.getOwnPropertyDescriptors(metadata),
+    });
 }
 
 function captureField<TValue>(
@@ -1188,14 +1188,10 @@ function captureField<TValue>(
   const optionIndexes =
     sourceOptions &&
     new Map<unknown, number>(sourceOptions.map((option, index) => [option, index]));
-  const prototype = Object.getPrototypeOf(field);
-  const settings = Object.getOwnPropertyDescriptors(field);
+  const createReceiver = captureReceiver(field);
   return () => {
     const options = choices?.map((option) => ({ ...option }));
-    const receiver: object = Object.create(prototype, {
-      ...settings,
-      ...Object.getOwnPropertyDescriptors({ ...metadata, options, read, write }),
-    });
+    const receiver = createReceiver({ ...metadata, options, read, write });
     return {
       ...metadata,
       options,
@@ -1217,7 +1213,13 @@ function captureDefinition<TValue>(
 ): () => PolicyDefinition<TValue> {
   const { id, schemaVersion, codeRegistrationId, schema, reviewRequirements } = policy;
   const version = schema.version;
-  const validate = schema.validate.bind(callbackReceiver(schema));
+  const prototype = Object.getPrototypeOf(schema);
+  // Schema classes can use private fields. Only the validator reference is captured for those instances.
+  const schemaReceiver =
+    prototype === Object.prototype || prototype === null
+      ? captureReceiver(schema)({ version, validate: schema.validate })
+      : schema;
+  const validate = schema.validate.bind(schemaReceiver);
   const fields = policy.fieldDescriptors.map(captureField);
   const requirements = reviewRequirements && {
     risk: reviewRequirements.risk,
@@ -1240,25 +1242,27 @@ function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
 ): ErasedPolicy {
   const copyDefinition = captureDefinition(policy, fingerprint);
   const definition = copyDefinition();
-  const fallback = policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {};
-  const receiver = callbackReceiver(policy, { ...definition, ...fallback });
-  const snapshot: ParameterizedPolicy<TValue, TContext, TResult> = {
-    ...definition,
-    ...fallback,
-    validate: policy.validate?.bind(receiver),
-    semanticDiff: policy.semanticDiff?.bind(receiver),
-    evaluate: policy.evaluate.bind(receiver),
-  };
+  const fallback = policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : undefined;
+  const createReceiver = captureReceiver(policy);
+  const { validate, semanticDiff, evaluate } = policy;
+  const snapshot = (): ParameterizedPolicy<TValue, TContext, TResult> =>
+    createReceiver({
+      ...copyDefinition(),
+      ...(fallback && clone(fallback)),
+      validate,
+      semanticDiff,
+      evaluate,
+    }) as ParameterizedPolicy<TValue, TContext, TResult>;
   const erased = definition as unknown as PolicyDefinition<unknown>;
   return {
     ...erased,
     definition: erased,
     copyDefinition: copyDefinition as unknown as () => PolicyDefinition<unknown>,
     ...fallback,
-    validate: (value) => validatePolicyValue(snapshot, value),
+    validate: (value) => validatePolicyValue(snapshot(), value),
     semanticDiff: (before, after) =>
-      policySemanticDiff(snapshot, before as TValue | null, after as TValue),
-    evaluate: (value, context) => snapshot.evaluate(value as TValue, context as TContext),
+      policySemanticDiff(snapshot(), before as TValue | null, after as TValue),
+    evaluate: (value, context) => snapshot().evaluate(value as TValue, context as TContext),
   };
 }
 
