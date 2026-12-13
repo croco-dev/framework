@@ -480,6 +480,9 @@ function encodeSnapshotValue(
   if (typeof value === "boolean") return Object.freeze({ type: "boolean", value });
   if (typeof value === "string") return Object.freeze({ type: "string", value });
   if (typeof value === "number") {
+    if (mode === "parsed" && Object.is(value, -0)) {
+      throw new CampaignSnapshotPayloadProblem("Snapshot JSON cannot preserve negative zero");
+    }
     if (!Number.isFinite(value)) {
       throw new CampaignSnapshotPayloadProblem("Snapshot numbers must be finite");
     }

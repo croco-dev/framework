@@ -664,7 +664,7 @@ describe("CampaignServices", () => {
   });
 
   it("rejects lossy nested schema output but preserves dense arrays", async () => {
-    const fixture = createFixture(trialMembers(6));
+    const fixture = createFixture(trialMembers(7));
     const campaign = defineCampaign({
       id: "lossless",
       version: "1",
@@ -683,7 +683,8 @@ describe("CampaignServices", () => {
           if (name === "Member 2") return { items: /(\w+)/.exec(name) };
           if (name === "Member 3") return { items: { [Symbol("label")]: name } };
           if (name === "Member 4") return { items: Object.assign(new Date(0), { label: name }) };
-          return { items: [null, { label: name }] };
+          if (name === "Member 5") return { items: [Math.trunc(-0.1)] };
+          return { items: [0, null, { label: name }] };
         }),
       }),
       map: (member) => ({
@@ -694,7 +695,7 @@ describe("CampaignServices", () => {
     });
     const { snapshot } = await fixture.snapshots.createSnapshot(campaign, { tenantId: "tenant-1" });
     const { members } = await fixture.store.listSnapshotMembers(TENANT_SCOPE, snapshot.id, {
-      limit: 6,
+      limit: 7,
     });
     const failure = {
       state: "mapping-failed",
@@ -705,11 +706,12 @@ describe("CampaignServices", () => {
     expect.soft(members[2]).toMatchObject(failure);
     expect.soft(members[3]).toMatchObject(failure);
     expect.soft(members[4]).toMatchObject(failure);
-    const dense = members[5];
+    expect.soft(members[5]).toMatchObject(failure);
+    const dense = members[6];
     expect(dense?.state).toBe("ready");
     if (dense?.state === "ready") {
       expect(decodeCampaignSnapshotData(JSON.parse(JSON.stringify(dense.data)))).toStrictEqual({
-        items: [null, { label: "Member 5" }],
+        items: [0, null, { label: "Member 6" }],
       });
     }
   });
