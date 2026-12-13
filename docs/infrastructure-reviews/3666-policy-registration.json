@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "features-core",
+      "classification": "pure-contract",
+      "reason": "Capture policy callbacks and copy metadata in process without changing persisted revisions or host support.",
+      "files": {
+        "packages/features-core/src/libs/PolicyReleaseService.ts": "b708eeecef720f01cfc27a405029808dfc2529692291aef2de98e6ef4f825cb6"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Policy registration only copies in-memory values and function references. It uses no Node pod capabilities, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/features-core/src/libs/PolicyReleaseService.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Policy registration only copies in-memory values and function references. It uses no Lambda invocation capabilities, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/features-core/src/libs/PolicyReleaseService.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Policy registration only copies in-memory values and function references. It uses no Worker isolate capabilities, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/features-core/src/libs/PolicyReleaseService.ts"]
+        }
+      }
+    }
+  ]
+}

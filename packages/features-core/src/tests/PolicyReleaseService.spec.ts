@@ -6,6 +6,7 @@ import {
   PolicyIdempotencyConflictProblem,
   PolicyInvalidTransitionProblem,
   PolicyRegistrationMissingProblem,
+  PolicyRegistrationConflictProblem,
   PolicyRevisionConflictProblem,
   PolicyStaleReviewProblem,
   PolicyValidationFailedProblem,
@@ -55,6 +56,273 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
+  it.each(["plain", "class"])(
+    "isolates selected options returned by a %s descriptor",
+    async (kind) => {
+      const service = new PolicyReleaseService();
+      const field = {
+        id: "limit",
+        label: "Limit",
+        input: "select" as const,
+        options: [{ value: "100", label: "One hundred" }],
+        read(value: number) {
+          return this.options.find((option) => option.value === String(value));
+        },
+        write(value: number, next: unknown) {
+          return this.options.some((option) => option.value === next) ? Number(next) : value;
+        },
+      };
+      class SelectField {
+        readonly id = field.id;
+        readonly label = field.label;
+        readonly input = field.input;
+        readonly options = field.options;
+        readonly read = field.read;
+        readonly write = field.write;
+      }
+      service.registerPolicy({
+        ...policy,
+        fieldDescriptors: [kind === "plain" ? field : new SelectField()],
+      });
+      field.options.splice(0, 1, { value: "999", label: "Replacement" });
+      const draft = await service.createDraft({ ...target, value: 50 });
+      const edited = await service.updateDraftField({
+        ...target,
+        expectedRevision: draft.revision,
+        descriptorId: "limit",
+        value: "100",
+      });
+      expect(edited.value).toBe(100);
+      const registered = service.getRegistration<number>("limit")?.fieldDescriptors[0];
+      assert(registered);
+      expect(registered.read(999)).toBeUndefined();
+      expect(registered.write(100, "999")).toBe(100);
+      const selected = registered.read(100);
+      assert(selected && typeof selected === "object");
+      Object.assign(selected, { label: "Changed" });
+      const fresh = service.getRegistration<number>("limit")?.fieldDescriptors[0];
+      expect(fresh?.options?.[0]?.label).toBe("One hundred");
+      expect(fresh?.read(100)).toMatchObject({ label: "One hundred" });
+    },
+  );
+
+  it("captures plain validation settings without exposing them in metadata", async () => {
+    const schema = {
+      version: "1",
+      ceiling: 100,
+      validate(value: unknown) {
+        return typeof value === "number" && value <= this.ceiling;
+      },
+    };
+    const service = new PolicyReleaseService();
+    const definition = service.registerPolicy({ ...policy, schema });
+    schema.ceiling = 200;
+    expect(definition.schema).not.toHaveProperty("ceiling");
+    expect(definition.schema.validate(100)).toBe(true);
+    await expect(service.createDraft({ ...target, value: 101 })).rejects.toBeInstanceOf(
+      PolicyValidationFailedProblem,
+    );
+    await expect(service.createDraft({ ...target, value: 100 })).resolves.toMatchObject({
+      value: 100,
+    });
+  });
+
+  it("validates against the registered class schema version", async () => {
+    class VersionedSchema {
+      version = "1";
+      validate(value: unknown) {
+        return value === Number(this.version);
+      }
+    }
+    const service = new PolicyReleaseService();
+    const schema = new VersionedSchema();
+    service.registerPolicy({ ...policy, schema });
+    schema.version = "2";
+    await expect(service.createDraft({ ...target, value: 2 })).rejects.toBeInstanceOf(
+      PolicyValidationFailedProblem,
+    );
+    await expect(service.createDraft({ ...target, value: 1 })).resolves.toMatchObject({ value: 1 });
+  });
+
+  it("keeps private validation logic in a separate helper when the caller replaces the schema method", async () => {
+    class LimitCheck {
+      readonly #ceiling = 100;
+      validate(value: unknown) {
+        return typeof value === "number" && value <= this.#ceiling;
+      }
+    }
+    const service = new PolicyReleaseService();
+    class LimitSchema {
+      readonly version = "1";
+      readonly check = new LimitCheck();
+      validate(value: unknown) {
+        return this.check.validate(value);
+      }
+    }
+    const schema = new LimitSchema();
+    service.registerPolicy({ ...policy, schema });
+    schema.validate = () => true;
+    expect(service.getRegistration("limit")?.schema.validate(101)).toBe(false);
+    await expect(service.createDraft({ ...target, value: 101 })).rejects.toBeInstanceOf(
+      PolicyValidationFailedProblem,
+    );
+    await expect(service.createDraft({ ...target, value: 100 })).resolves.toMatchObject({
+      value: 100,
+    });
+  });
+
+  it("keeps both registered validators and the semantic diff", async () => {
+    const service = new PolicyReleaseService();
+    const input = {
+      ...policy,
+      schema: { ...policy.schema },
+      validate: (value: unknown) => value !== 101,
+      semanticDiff: () => [{ field: "limit", before: null, after: 100 }],
+    };
+    service.registerPolicy(input);
+    input.schema.validate = () => true;
+    input.validate = () => true;
+    input.semanticDiff = () => [];
+    for (const value of ["100", 101]) {
+      await expect(service.createDraft({ ...target, value })).rejects.toBeInstanceOf(
+        PolicyValidationFailedProblem,
+      );
+    }
+    expect((await reviewed(service)).review?.semanticDiff).toEqual([
+      { field: "limit", before: null, after: 100 },
+    ]);
+  });
+
+  it("isolates class policy evaluation from input and returned review metadata", async () => {
+    class LimitPolicy {
+      readonly id = policy.id;
+      readonly schemaVersion = policy.schemaVersion;
+      readonly codeRegistrationId = policy.codeRegistrationId;
+      readonly schema = { ...policy.schema };
+      readonly reviewRequirements = { risk: "financial" as const, independentReviewer: false };
+      readonly options = [{ value: "100", label: "One hundred" }];
+      readonly fieldDescriptors = policy.fieldDescriptors.map((field) => ({
+        ...field,
+        options: this.options,
+      }));
+      evaluate(value: number) {
+        return {
+          allowed: this.fieldDescriptors.some((field) =>
+            field.options.some((option) => option.value === String(value)),
+          ),
+          requirements: this.reviewRequirements,
+        };
+      }
+    }
+    const service = new PolicyReleaseService();
+    const input = new LimitPolicy();
+    service.registerPolicy(input);
+    const draft = await service.createDraft({ ...target, value: 100 });
+    const review = await service.review({
+      ...target,
+      actor: "reviewer",
+      expectedRevision: draft.revision,
+    });
+    await service.publish({
+      ...target,
+      expectedRevision: review.revision,
+      reviewHash: review.hash,
+      idempotencyKey: "initial",
+    });
+    const evaluate = () =>
+      service.evaluate<Record<string, unknown>, ReturnType<LimitPolicy["evaluate"]>>({
+        ...target,
+        context: {},
+      });
+    const first = await evaluate();
+    assert(first.value);
+    Object.assign(first.value.requirements, { risk: "low" });
+    input.options.splice(0, 1, { value: "999", label: "Replacement" });
+    expect((await evaluate()).value).toEqual({
+      allowed: true,
+      requirements: { risk: "financial", independentReviewer: false },
+    });
+    const next = await reviewed(service);
+    await expect(
+      service.publish({
+        ...target,
+        expectedRevision: next.revision,
+        reviewHash: next.hash,
+        idempotencyKey: "self",
+      }),
+    ).rejects.toBeInstanceOf(PolicyAuthorizationProblem);
+  });
+
+  it("keeps the evaluator of an already published revision", async () => {
+    const service = new PolicyReleaseService();
+    const input = { ...policy };
+    const definition = service.registerPolicy(input);
+    const review = await reviewed(service);
+    const published = await service.publish({
+      ...target,
+      expectedRevision: review.revision,
+      reviewHash: review.hash,
+      idempotencyKey: "publish-limit",
+    });
+    input.evaluate = () => true;
+    expect(service.registerPolicy(input).registrationFingerprint).toBe(
+      definition.registrationFingerprint,
+    );
+    expect(await service.evaluate({ ...target, context: { amount: 150 } })).toMatchObject({
+      status: "active",
+      version: published.version,
+      value: false,
+    });
+    expect(() => service.registerPolicy({ ...input, codeRegistrationId: "different" })).toThrow(
+      PolicyRegistrationConflictProblem,
+    );
+  });
+
+  it.each(["input", "return", "lookup"])(
+    "isolates nested registration metadata from %s",
+    async (source) => {
+      const service = new PolicyReleaseService();
+      const input = {
+        ...policy,
+        schema: { ...policy.schema },
+        fieldDescriptors: policy.fieldDescriptors.map((field) => ({
+          ...field,
+          options: [{ value: "100", label: "One hundred" }],
+        })),
+        reviewRequirements: { risk: "low" as const, independentReviewer: false },
+      };
+      const definition = service.registerPolicy(input);
+      const fingerprint = definition.registrationFingerprint;
+      const exposed =
+        source === "input"
+          ? input
+          : source === "return"
+            ? definition
+            : service.getRegistration<number>("limit");
+      assert(exposed);
+      const field = exposed.fieldDescriptors[0];
+      assert(field?.options && exposed.reviewRequirements);
+      Object.assign(field.options[0], { value: "999" });
+      Object.assign(field, { label: "Changed", write: () => 999 });
+      Object.assign(exposed.schema, { validate: () => false });
+      Object.assign(exposed.reviewRequirements, { independentReviewer: true });
+      expect(service.getRegistration("limit", "1")).toMatchObject({
+        registrationFingerprint: fingerprint,
+        fieldDescriptors: [{ label: "Limit", options: [{ value: "100" }] }],
+        reviewRequirements: { independentReviewer: false },
+      });
+      const draft = await service.createDraft({ ...target, value: 100 });
+      expect(
+        await service.updateDraftField({
+          ...target,
+          expectedRevision: draft.revision,
+          descriptorId: "limit",
+          value: 200,
+        }),
+      ).toMatchObject({ value: 200, registrationFingerprint: fingerprint });
+    },
+  );
+
   it("registers and evaluates a policy with a typed context and result", async () => {
     const service = new PolicyReleaseService();
     const definition = service.registerPolicy(typedPolicy);
@@ -369,11 +637,19 @@ describe("PolicyReleaseService", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
-  it("requires an independent reviewer for code-declared financial policies", async () => {
+  it.each([
+    { risk: "financial" as const, independentReviewer: false },
+    new (class {
+      get risk() {
+        return "financial" as const;
+      }
+      readonly independentReviewer = false;
+    })(),
+  ])("requires an independent reviewer for financial policies (%#)", async (reviewRequirements) => {
     const service = new PolicyReleaseService();
     service.registerPolicy({
       ...policy,
-      reviewRequirements: { risk: "financial", independentReviewer: false },
+      reviewRequirements,
     });
     const review = await reviewed(service);
     await expect(

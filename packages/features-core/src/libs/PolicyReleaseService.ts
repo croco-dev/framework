@@ -156,6 +156,7 @@ type ErasedPolicy = {
   readonly codeRegistrationId: string;
   readonly registrationFingerprint: string;
   readonly definition: PolicyDefinition<unknown>;
+  readonly copyDefinition: () => PolicyDefinition<unknown>;
   readonly fieldDescriptors: readonly PolicyFieldDescriptor<unknown>[];
   readonly fallback?: unknown;
   readonly validate: (value: unknown) => PolicyValidationResult;
@@ -186,17 +187,10 @@ export class PolicyReleaseService {
     if (existing && existing.registrationFingerprint !== fingerprint) {
       throw new PolicyRegistrationConflictProblem(policy.id, policy.schemaVersion);
     }
-    if (!existing) this.registrations.set(key, erasePolicy(policy, fingerprint));
+    const registration = existing ?? erasePolicy(policy, fingerprint);
+    if (!existing) this.registrations.set(key, registration);
     this.currentRegistrations.set(policy.id, key);
-    return {
-      id: policy.id,
-      schemaVersion: policy.schemaVersion,
-      schema: policy.schema,
-      fieldDescriptors: policy.fieldDescriptors,
-      codeRegistrationId: policy.codeRegistrationId,
-      registrationFingerprint: fingerprint,
-      reviewRequirements: policy.reviewRequirements,
-    };
+    return registration.copyDefinition() as PolicyDefinition<TValue>;
   }
 
   getRegistration<TValue>(
@@ -204,7 +198,7 @@ export class PolicyReleaseService {
     schemaVersion?: string,
   ): PolicyDefinition<TValue> | null {
     const registration = this.findRegistration(policyId, schemaVersion);
-    return (registration?.definition as PolicyDefinition<TValue> | undefined) ?? null;
+    return registration ? (registration.copyDefinition() as PolicyDefinition<TValue>) : null;
   }
 
   async createDraft<TValue>(
@@ -1174,33 +1168,95 @@ function validateRegistration<TValue, TContext extends PolicyContext, TResult>(
   }
 }
 
+function captureReceiver(owner: object): (metadata: object) => object {
+  const prototype = Object.getPrototypeOf(owner);
+  const settings = Object.getOwnPropertyDescriptors(owner);
+  return (metadata) =>
+    Object.create(prototype, {
+      ...settings,
+      ...Object.getOwnPropertyDescriptors(metadata),
+    });
+}
+
+function captureField<TValue>(
+  field: PolicyFieldDescriptor<TValue>,
+): () => PolicyFieldDescriptor<TValue> {
+  const { id, label, input, description, min, max, sensitive, read, write } = field;
+  const metadata = { id, label, input, description, min, max, sensitive };
+  const sourceOptions = field.options;
+  const choices = sourceOptions?.map(({ value, label }) => ({ value, label }));
+  const optionIndexes =
+    sourceOptions &&
+    new Map<unknown, number>(sourceOptions.map((option, index) => [option, index]));
+  const createReceiver = captureReceiver(field);
+  return () => {
+    const options = choices?.map((option) => ({ ...option }));
+    const receiver = createReceiver({ ...metadata, options, read, write });
+    return {
+      ...metadata,
+      options,
+      read(value) {
+        const result = read.call(receiver, value);
+        if (!optionIndexes) return result;
+        if (result === sourceOptions) return options;
+        const index = optionIndexes.get(result);
+        return index === undefined ? result : options?.[index];
+      },
+      write: write.bind(receiver),
+    };
+  };
+}
+
+function captureDefinition<TValue>(
+  policy: Omit<PolicyDefinition<TValue>, "registrationFingerprint">,
+  registrationFingerprint: string,
+): () => PolicyDefinition<TValue> {
+  const { id, schemaVersion, codeRegistrationId, schema, reviewRequirements } = policy;
+  const { version, validate } = schema;
+  const createSchemaReceiver = captureReceiver(schema);
+  const fields = policy.fieldDescriptors.map(captureField);
+  const requirements = reviewRequirements && {
+    risk: reviewRequirements.risk,
+    independentReviewer: reviewRequirements.independentReviewer,
+  };
+  return () => ({
+    id,
+    schemaVersion,
+    codeRegistrationId,
+    registrationFingerprint,
+    schema: { version, validate: validate.bind(createSchemaReceiver({ version, validate })) },
+    fieldDescriptors: fields.map((createField) => createField()),
+    reviewRequirements: requirements && { ...requirements },
+  });
+}
+
 function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
   policy: ParameterizedPolicy<TValue, TContext, TResult>,
   fingerprint: string,
 ): ErasedPolicy {
-  const definition: PolicyDefinition<unknown> = {
-    id: policy.id,
-    schemaVersion: policy.schemaVersion,
-    schema: policy.schema as unknown as PolicyDefinition<unknown>["schema"],
-    fieldDescriptors:
-      policy.fieldDescriptors as unknown as readonly PolicyFieldDescriptor<unknown>[],
-    codeRegistrationId: policy.codeRegistrationId,
-    registrationFingerprint: fingerprint,
-    reviewRequirements: policy.reviewRequirements,
-  };
+  const copyDefinition = captureDefinition(policy, fingerprint);
+  const definition = copyDefinition();
+  const fallback = policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : undefined;
+  const createReceiver = captureReceiver(policy);
+  const { validate, semanticDiff, evaluate } = policy;
+  const snapshot = (): ParameterizedPolicy<TValue, TContext, TResult> =>
+    createReceiver({
+      ...copyDefinition(),
+      ...(fallback && clone(fallback)),
+      validate,
+      semanticDiff,
+      evaluate,
+    }) as ParameterizedPolicy<TValue, TContext, TResult>;
+  const erased = definition as unknown as PolicyDefinition<unknown>;
   return {
-    id: policy.id,
-    schemaVersion: policy.schemaVersion,
-    codeRegistrationId: policy.codeRegistrationId,
-    registrationFingerprint: fingerprint,
-    definition,
-    fieldDescriptors:
-      policy.fieldDescriptors as unknown as readonly PolicyFieldDescriptor<unknown>[],
-    ...(policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {}),
-    validate: (value) => validatePolicyValue(policy, value),
+    ...erased,
+    definition: erased,
+    copyDefinition: copyDefinition as unknown as () => PolicyDefinition<unknown>,
+    ...fallback,
+    validate: (value) => validatePolicyValue(snapshot(), value),
     semanticDiff: (before, after) =>
-      policySemanticDiff(policy, before as TValue | null, after as TValue),
-    evaluate: (value, context) => policy.evaluate(value as TValue, context as TContext),
+      policySemanticDiff(snapshot(), before as TValue | null, after as TValue),
+    evaluate: (value, context) => snapshot().evaluate(value as TValue, context as TContext),
   };
 }
 
