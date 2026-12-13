@@ -1175,6 +1175,15 @@ function validateRegistration<TValue, TContext extends PolicyContext, TResult>(
   }
 }
 
+function captureCallback<Args extends unknown[], Result>(
+  owner: object,
+  callback: (...args: Args) => Result,
+): (...args: Args) => Result {
+  // Plain methods run on the snapshot. Class methods may need private slots on their original instance.
+  const prototype = Object.getPrototypeOf(owner);
+  return prototype === Object.prototype || prototype === null ? callback : callback.bind(owner);
+}
+
 function copyDefinition<TValue>(
   definition: Omit<PolicyDefinition<TValue>, "registrationFingerprint">,
   registrationFingerprint: string,
@@ -1182,7 +1191,10 @@ function copyDefinition<TValue>(
   return {
     id: definition.id,
     schemaVersion: definition.schemaVersion,
-    schema: { version: definition.schema.version, validate: definition.schema.validate },
+    schema: {
+      version: definition.schema.version,
+      validate: captureCallback(definition.schema, definition.schema.validate),
+    },
     fieldDescriptors: definition.fieldDescriptors.map((field) => ({
       id: field.id,
       label: field.label,
@@ -1191,8 +1203,8 @@ function copyDefinition<TValue>(
       min: field.min,
       max: field.max,
       sensitive: field.sensitive,
-      read: field.read,
-      write: field.write,
+      read: captureCallback(field, field.read),
+      write: captureCallback(field, field.write),
       options: field.options?.map(({ value, label }) => ({ value, label })),
     })),
     codeRegistrationId: definition.codeRegistrationId,
@@ -1211,9 +1223,9 @@ function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
   const definition = copyDefinition(policy, fingerprint);
   const snapshot: ParameterizedPolicy<TValue, TContext, TResult> = {
     ...definition,
-    validate: policy.validate,
-    semanticDiff: policy.semanticDiff,
-    evaluate: policy.evaluate,
+    validate: policy.validate && captureCallback(policy, policy.validate),
+    semanticDiff: policy.semanticDiff && captureCallback(policy, policy.semanticDiff),
+    evaluate: captureCallback(policy, policy.evaluate),
     ...(policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {}),
   };
   const erased = definition as unknown as PolicyDefinition<unknown>;
