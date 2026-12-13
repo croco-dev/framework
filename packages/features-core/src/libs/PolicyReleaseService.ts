@@ -1188,10 +1188,14 @@ function captureField<TValue>(
   const optionIndexes =
     sourceOptions &&
     new Map<unknown, number>(sourceOptions.map((option, index) => [option, index]));
-  const settings = callbackReceiver(field, metadata);
+  const prototype = Object.getPrototypeOf(field);
+  const settings = Object.getOwnPropertyDescriptors(field);
   return () => {
     const options = choices?.map((option) => ({ ...option }));
-    const receiver = callbackReceiver(settings, { options });
+    const receiver: object = Object.create(prototype, {
+      ...settings,
+      ...Object.getOwnPropertyDescriptors({ ...metadata, options, read, write }),
+    });
     return {
       ...metadata,
       options,

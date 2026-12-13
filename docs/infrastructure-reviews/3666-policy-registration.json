@@ -6,7 +6,7 @@
       "classification": "pure-contract",
       "reason": "Capture policy callbacks and copy metadata in process without changing persisted revisions or host support.",
       "files": {
-        "packages/features-core/src/libs/PolicyReleaseService.ts": "41eae6e06dc11f7ddaa45742e6c8ae60db33a3888e98232ba1b8a482412ad430"
+        "packages/features-core/src/libs/PolicyReleaseService.ts": "90385838dda4a0e0df0beeb713be192040fc95f15ce10a5c23647e6ac973ad3a"
       },
       "catalogRuntimes": [],
       "profiles": {

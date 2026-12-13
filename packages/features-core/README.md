@@ -111,6 +111,19 @@ pnpm --filter @croco/features-core typecheck
 `codeRegistrationId` values. Persisted revisions contain values and registration
 fingerprints; a process must register the matching code before evaluating them.
 
+Registration captures the schema validator, policy callbacks, review requirements and
+field descriptors. Each lookup returns a separate copy of the metadata. Changing an
+option after registration does not change which values the registered field can read
+or write. Use a new schema version and code registration ID to change the policy.
+
+**Migrating class-based fields.** The service calls field methods with a copy of the
+descriptor as `this`, including the options captured at registration. Use ordinary
+`read` and `write` methods that consult `this.options`. If they access JavaScript
+`#private` members on the descriptor, move that logic into a separate helper and
+call it from the methods. The copy lacks the original instance's private fields.
+Arrow functions, bound methods and closures retain their own references. Keep those
+references immutable and avoid capturing the original options array.
+
 Each policy is isolated by `{ app, environment, tenantId }`. Inject a
 `PolicyAuthorizationPolicy` to authorize each operation for that scope. `tenantId` must
 be a tenant identifier or explicit `null` for app-wide scope; omission is rejected.

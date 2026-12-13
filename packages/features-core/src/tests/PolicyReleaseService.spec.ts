@@ -56,37 +56,55 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
-  it.each(["plain", "class"])("isolates selected options returned by a %s descriptor", (kind) => {
-    const service = new PolicyReleaseService();
-    const field = {
-      id: "limit",
-      label: "Limit",
-      input: "select" as const,
-      options: [{ value: "100", label: "One hundred" }],
-      read(value: number) {
-        return this.options.find((option) => option.value === String(value));
-      },
-      write: (_value: number, next: unknown) => Number(next),
-    };
-    class SelectField {
-      readonly id = field.id;
-      readonly label = field.label;
-      readonly input = field.input;
-      readonly options = field.options;
-      readonly read = field.read;
-      readonly write = field.write;
-    }
-    service.registerPolicy({
-      ...policy,
-      fieldDescriptors: [kind === "plain" ? field : new SelectField()],
-    });
-    const selected = service.getRegistration<number>("limit")?.fieldDescriptors[0]?.read(100);
-    assert(selected && typeof selected === "object");
-    Object.assign(selected, { label: "Changed" });
-    const fresh = service.getRegistration<number>("limit")?.fieldDescriptors[0];
-    expect(fresh?.options?.[0]?.label).toBe("One hundred");
-    expect(fresh?.read(100)).toMatchObject({ label: "One hundred" });
-  });
+  it.each(["plain", "class"])(
+    "isolates selected options returned by a %s descriptor",
+    async (kind) => {
+      const service = new PolicyReleaseService();
+      const field = {
+        id: "limit",
+        label: "Limit",
+        input: "select" as const,
+        options: [{ value: "100", label: "One hundred" }],
+        read(value: number) {
+          return this.options.find((option) => option.value === String(value));
+        },
+        write(value: number, next: unknown) {
+          return this.options.some((option) => option.value === next) ? Number(next) : value;
+        },
+      };
+      class SelectField {
+        readonly id = field.id;
+        readonly label = field.label;
+        readonly input = field.input;
+        readonly options = field.options;
+        readonly read = field.read;
+        readonly write = field.write;
+      }
+      service.registerPolicy({
+        ...policy,
+        fieldDescriptors: [kind === "plain" ? field : new SelectField()],
+      });
+      field.options.splice(0, 1, { value: "999", label: "Replacement" });
+      const draft = await service.createDraft({ ...target, value: 50 });
+      const edited = await service.updateDraftField({
+        ...target,
+        expectedRevision: draft.revision,
+        descriptorId: "limit",
+        value: "100",
+      });
+      expect(edited.value).toBe(100);
+      const registered = service.getRegistration<number>("limit")?.fieldDescriptors[0];
+      assert(registered);
+      expect(registered.read(999)).toBeUndefined();
+      expect(registered.write(100, "999")).toBe(100);
+      const selected = registered.read(100);
+      assert(selected && typeof selected === "object");
+      Object.assign(selected, { label: "Changed" });
+      const fresh = service.getRegistration<number>("limit")?.fieldDescriptors[0];
+      expect(fresh?.options?.[0]?.label).toBe("One hundred");
+      expect(fresh?.read(100)).toMatchObject({ label: "One hundred" });
+    },
+  );
 
   it("captures plain validation settings without exposing them in metadata", async () => {
     const schema = {
