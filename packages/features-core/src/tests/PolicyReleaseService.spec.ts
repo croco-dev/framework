@@ -462,11 +462,19 @@ describe("PolicyReleaseService", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
-  it("requires an independent reviewer for code-declared financial policies", async () => {
+  it.each([
+    { risk: "financial" as const, independentReviewer: false },
+    new (class {
+      get risk() {
+        return "financial" as const;
+      }
+      readonly independentReviewer = false;
+    })(),
+  ])("requires an independent reviewer for financial policies (%#)", async (reviewRequirements) => {
     const service = new PolicyReleaseService();
     service.registerPolicy({
       ...policy,
-      reviewRequirements: { risk: "financial", independentReviewer: false },
+      reviewRequirements,
     });
     const review = await reviewed(service);
     await expect(

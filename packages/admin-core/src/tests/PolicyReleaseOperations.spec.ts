@@ -197,6 +197,46 @@ describe("PolicyReleaseOperations service boundary", () => {
 });
 
 describe("PolicyReleaseOperations with the policy service", () => {
+  it("keeps sensitive fields and review diffs redacted for getter-backed descriptors", async () => {
+    class SecretField {
+      get id() {
+        return "secret";
+      }
+      get sensitive() {
+        return true;
+      }
+      readonly label = "Secret";
+      readonly input = "text";
+      read(value: string) {
+        return value;
+      }
+      write(_value: string, next: unknown) {
+        return String(next);
+      }
+    }
+    const service = new PolicyReleaseService();
+    service.registerPolicy<string>({
+      id: "banner",
+      schemaVersion: "1",
+      codeRegistrationId: "banner:v1",
+      schema: { version: "1", validate: (value) => typeof value === "string" },
+      fieldDescriptors: [new SecretField()],
+      evaluate: (value) => value,
+    });
+    const target = {
+      policyId: "banner",
+      scope: access.scope,
+      actor: access.actor,
+      reason: "Initial",
+    };
+    const draft = await service.createDraft({ ...target, value: "do-not-expose" });
+    await service.review({ ...target, expectedRevision: draft.revision });
+    const result = await new PolicyReleaseOperations(service).read(command, access);
+    expect(result?.fields).toMatchObject([{ key: "secret", sensitive: true, value: null }]);
+    expect(result?.diff).toMatchObject([{ before: "[redacted]", after: "[redacted]" }]);
+    expect(JSON.stringify(result)).not.toContain("do-not-expose");
+  });
+
   it.each([undefined, "2026-10-01T12:00:00.000Z"])(
     "edits, reviews, releases at %s, and reloads the persisted receipt",
     async (effectiveAt) => {

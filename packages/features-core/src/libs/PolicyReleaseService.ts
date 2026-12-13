@@ -1184,14 +1184,23 @@ function copyDefinition<TValue>(
     schemaVersion: definition.schemaVersion,
     schema: { version: definition.schema.version, validate: definition.schema.validate },
     fieldDescriptors: definition.fieldDescriptors.map((field) => ({
-      ...field,
+      id: field.id,
+      label: field.label,
+      input: field.input,
+      description: field.description,
+      min: field.min,
+      max: field.max,
+      sensitive: field.sensitive,
       read: field.read,
       write: field.write,
-      ...(field.options ? { options: field.options.map((option) => ({ ...option })) } : {}),
+      options: field.options?.map(({ value, label }) => ({ value, label })),
     })),
     codeRegistrationId: definition.codeRegistrationId,
     registrationFingerprint,
-    reviewRequirements: definition.reviewRequirements && { ...definition.reviewRequirements },
+    reviewRequirements: definition.reviewRequirements && {
+      risk: definition.reviewRequirements.risk,
+      independentReviewer: definition.reviewRequirements.independentReviewer,
+    },
   };
 }
 
