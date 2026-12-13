@@ -562,6 +562,9 @@ describe("CampaignServices", () => {
           ]),
           new RegistryEngagementMessageRenderer(registry, resolver),
           { prepareDispatch: () => ({ dispatch }) },
+          undefined,
+          undefined,
+          fixture.clock,
         );
         return new CampaignBroadcastService(
           fixture.campaigns,
@@ -626,6 +629,8 @@ describe("CampaignServices", () => {
       fixture.store,
       fixture.executionManager,
       fixture.sender,
+      undefined,
+      fixture.clock,
     );
     await expect(broadcasts.broadcast(updated, TENANT_SCOPE, snapshot.id)).rejects.toMatchObject({
       code: "engagement-core/campaign-definition-mismatch",

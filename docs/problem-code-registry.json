@@ -13959,7 +13959,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/CampaignServices.ts",
-          "line": 545,
+          "line": 561,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -13989,7 +13989,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/CampaignServices.ts",
-          "line": 520,
+          "line": 536,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14019,7 +14019,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/CampaignServices.ts",
-          "line": 528,
+          "line": 544,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14049,7 +14049,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/CampaignServices.ts",
-          "line": 556,
+          "line": 572,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14109,7 +14109,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/CampaignServices.ts",
-          "line": 509,
+          "line": 525,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14409,7 +14409,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1144,
+          "line": 1146,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14439,7 +14439,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 369,
+          "line": 390,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14469,7 +14469,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 356,
+          "line": 377,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14499,7 +14499,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 348,
+          "line": 369,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14559,7 +14559,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1056,
+          "line": 1058,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14589,7 +14589,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1075,
+          "line": 1077,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14619,7 +14619,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1044,
+          "line": 1046,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14649,7 +14649,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1172,
+          "line": 1174,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14829,7 +14829,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1096,
+          "line": 1098,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14859,7 +14859,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 382,
+          "line": 403,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14889,7 +14889,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 434,
+          "line": 455,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14919,7 +14919,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 423,
+          "line": 444,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14949,7 +14949,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 445,
+          "line": 466,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -14979,7 +14979,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 404,
+          "line": 425,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -15009,7 +15009,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/MessageContracts.ts",
-          "line": 393,
+          "line": 414,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -15039,7 +15039,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1087,
+          "line": 1089,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -15099,7 +15099,7 @@
       "sources": [
         {
           "file": "packages/engagement-core/src/libs/EngagementService.ts",
-          "line": 1117,
+          "line": 1119,
           "column": 5,
           "kind": "problem-constructor"
         }

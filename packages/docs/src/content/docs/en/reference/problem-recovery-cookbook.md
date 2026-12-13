@@ -9689,7 +9689,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:545:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:561:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-invalid"></a>
 
@@ -9707,7 +9707,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:520:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:536:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-not-ready"></a>
 
@@ -9725,7 +9725,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:528:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:544:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-publisher-missing"></a>
 
@@ -9743,7 +9743,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:556:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:572:5` (problem-constructor)
 
 <a id="engagement-core-campaign-not-registered"></a>
 
@@ -9779,7 +9779,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:509:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:525:5` (problem-constructor)
 
 <a id="engagement-core-campaign-snapshot-incomplete"></a>
 
@@ -9959,7 +9959,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1144:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1146:5` (problem-constructor)
 
 <a id="engagement-core-message-already-registered"></a>
 
@@ -9977,7 +9977,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:369:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:390:5` (problem-constructor)
 
 <a id="engagement-core-message-data-invalid"></a>
 
@@ -9995,7 +9995,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:356:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:377:5` (problem-constructor)
 
 <a id="engagement-core-message-definition-invalid"></a>
 
@@ -10013,7 +10013,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:348:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:369:5` (problem-constructor)
 
 <a id="engagement-core-persistence-failed"></a>
 
@@ -10049,7 +10049,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1056:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1058:5` (problem-constructor)
 
 <a id="engagement-core-recipient-directory-scope-mismatch"></a>
 
@@ -10067,7 +10067,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1075:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1077:5` (problem-constructor)
 
 <a id="engagement-core-recipient-not-found"></a>
 
@@ -10085,7 +10085,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1044:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1046:5` (problem-constructor)
 
 <a id="engagement-core-recorded-dispatch-failed"></a>
 
@@ -10103,7 +10103,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1172:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1174:5` (problem-constructor)
 
 <a id="engagement-core-reminder-access-denied"></a>
 
@@ -10211,7 +10211,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1096:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1098:5` (problem-constructor)
 
 <a id="engagement-core-renderer-already-registered"></a>
 
@@ -10229,7 +10229,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:382:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:403:5` (problem-constructor)
 
 <a id="engagement-core-renderer-binding-mismatch"></a>
 
@@ -10247,7 +10247,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:434:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:455:5` (problem-constructor)
 
 <a id="engagement-core-renderer-channel-missing"></a>
 
@@ -10265,7 +10265,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:423:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:444:5` (problem-constructor)
 
 <a id="engagement-core-renderer-channel-undeclared"></a>
 
@@ -10283,7 +10283,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:445:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:466:5` (problem-constructor)
 
 <a id="engagement-core-renderer-message-missing"></a>
 
@@ -10301,7 +10301,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:404:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:425:5` (problem-constructor)
 
 <a id="engagement-core-renderer-missing"></a>
 
@@ -10319,7 +10319,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/MessageContracts.ts:393:5` (problem-constructor)
+- `packages/engagement-core/src/libs/MessageContracts.ts:414:5` (problem-constructor)
 
 <a id="engagement-core-send-command-invalid"></a>
 
@@ -10337,7 +10337,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1087:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1089:5` (problem-constructor)
 
 <a id="engagement-core-store-input-invalid"></a>
 
@@ -10373,7 +10373,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/EngagementService.ts:1117:5` (problem-constructor)
+- `packages/engagement-core/src/libs/EngagementService.ts:1119:5` (problem-constructor)
 
 <a id="entitlements-core-definition-invalid"></a>
 
