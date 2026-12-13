@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "features-core",
+      "classification": "pure-contract",
+      "reason": "The in-memory store uses the same due time, state and lease checks for recovery scans and claims, including failed schedules.",
+      "files": {
+        "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts": "88609eaa5d4ef08f76c5cc7c53fb66d8ba0da232747462907d312469be75646c"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on Kubernetes Node Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-drizzle/src/tests/scheduleRecovery.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on AWS Lambda Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-drizzle/src/tests/scheduleRecovery.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The in-memory transition uses local JavaScript objects and does not depend on the Cloudflare Workers Host capabilities.",
+          "providers": ["@croco/features-core"],
+          "constraints": ["Reference storage is process-local."],
+          "references": [
+            "packages/features-core/src/libs/InMemoryPolicyReleaseStore.ts",
+            "packages/features-drizzle/src/tests/scheduleRecovery.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { PolicyReleaseService } from "@croco/features-core";
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { scheduleRecoveryTests } from "./scheduleRecovery";
 import {
   DrizzlePolicyReleaseStore,
   createFeaturesSchema,
@@ -80,6 +81,8 @@ describe.skipIf(connectionString.length === 0)("DrizzlePolicyReleaseStore Postgr
     await poolA.end();
     await poolB.end();
   });
+
+  scheduleRecoveryTests(() => storeA);
 
   it("reports a stable conflict when two connections create the same policy", async () => {
     const draft = revision(1);

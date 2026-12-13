@@ -8,6 +8,7 @@ import type {
   QStashTriggerExecutionContext,
 } from "@croco/triggers-qstash";
 import type { Execution, ExecutionManager } from "@croco/execution-core";
+import { scheduleRecoveryTests } from "./scheduleRecovery";
 import {
   ScheduledPolicyPublisher,
   type PolicyCommandReceipt,
@@ -172,6 +173,8 @@ function createStore(): PolicyScheduleLookup<{ message: string }> & {
 }
 
 describe("ScheduledPolicyPublisher", () => {
+  scheduleRecoveryTests(() => new InMemoryPolicyReleaseStore<{ message: string }>());
+
   it("delivers a real service schedule through the store and reconciles redelivery", async () => {
     let now = new Date("2026-09-29T11:00:00.000Z");
     const store = new InMemoryPolicyReleaseStore<{ message: string }>();
