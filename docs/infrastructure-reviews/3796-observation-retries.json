@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "frontend-react",
+      "classification": "protocol-render",
+      "reason": "The browser collector tracks failed sends per observation in its bounded queue. The transport payload and server runtime requirements stay unchanged.",
+      "files": {
+        "packages/frontend-react/src/libs/pageExperienceCollector.ts": "c4c501520e20fd9e770d35f65cc38751e44bd1acebd0c7936f70139bdd4da236"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The browser owns retry state. No Kubernetes Node host participates in queue management.",
+          "providers": [],
+          "constraints": [
+            "Retries use browser memory and require an explicit flush after failure."
+          ],
+          "references": [
+            "packages/frontend-react/src/libs/pageExperienceCollector.ts",
+            "packages/frontend-react/README.md"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The browser owns retry state. No Lambda invocation participates in queue management.",
+          "providers": [],
+          "constraints": [
+            "Retries use browser memory and require an explicit flush after failure."
+          ],
+          "references": [
+            "packages/frontend-react/src/libs/pageExperienceCollector.ts",
+            "packages/frontend-react/README.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The browser owns retry state. No Cloudflare Worker participates in queue management.",
+          "providers": [],
+          "constraints": [
+            "Retries use browser memory and require an explicit flush after failure."
+          ],
+          "references": [
+            "packages/frontend-react/src/libs/pageExperienceCollector.ts",
+            "packages/frontend-react/README.md"
+          ]
+        }
+      }
+    }
+  ]
+}

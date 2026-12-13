@@ -36,15 +36,14 @@ export function createPageExperienceCollector(options: {
   let revoked = false,
     generation = 0;
   const enabled = () => !revoked && options.enabled();
-  const queue: PageExperienceObservation[] = [];
+  const queue: { observation: PageExperienceObservation; attempts: number }[] = [];
   const seen = new Set<string>();
   let sequence = 0,
     started = false,
     content = false,
     last: number | null = null,
     visibleMs = 0,
-    dropped = 0,
-    attempts = 0;
+    dropped = 0;
   let pending: Promise<void> | null = null;
   const enqueue = (kind: PageExperienceObservation["kind"], value: string) => {
     if (!enabled()) return;
@@ -53,12 +52,15 @@ export function createPageExperienceCollector(options: {
       return;
     }
     queue.push({
-      id: `${options.pageInstance}:${++sequence}`,
-      pageInstance: options.pageInstance,
-      page: options.page,
-      kind,
-      occurredAt: new Date(options.clock()).toISOString(),
-      value,
+      attempts: 0,
+      observation: {
+        id: `${options.pageInstance}:${++sequence}`,
+        pageInstance: options.pageInstance,
+        page: options.page,
+        kind,
+        occurredAt: new Date(options.clock()).toISOString(),
+        value,
+      },
     });
   };
   const tick = () => {
@@ -107,21 +109,23 @@ export function createPageExperienceCollector(options: {
               dropped += batch.length;
               return;
             }
-            return options.send(batch);
+            return options.send(batch.map((entry) => entry.observation));
           });
-          attempts = 0;
         } catch {
           failed = true;
           if (batchGeneration !== generation || !enabled()) {
             dropped += batch.length;
             return;
           }
-          attempts++;
-          if (attempts < options.maxAttempts) {
-            const available = options.maxBuffer - queue.length;
-            queue.unshift(...batch.slice(0, available));
-            dropped += Math.max(0, batch.length - available);
-          } else dropped += batch.length;
+          const available = options.maxBuffer - queue.length;
+          const retries = [];
+          for (const entry of batch) {
+            entry.attempts++;
+            if (entry.attempts < options.maxAttempts && retries.length < available)
+              retries.push(entry);
+            else dropped++;
+          }
+          queue.unshift(...retries);
           break;
         }
       }
@@ -198,7 +202,6 @@ export function createPageExperienceCollector(options: {
     revoke() {
       revoked = true;
       generation++;
-      attempts = 0;
       dropped += queue.length;
       queue.length = 0;
       last = null;
@@ -206,7 +209,7 @@ export function createPageExperienceCollector(options: {
     },
     flush,
     status() {
-      return { queued: queue.length, dropped, attempts, visibleMs };
+      return { queued: queue.length, dropped, attempts: queue[0]?.attempts ?? 0, visibleMs };
     },
   };
 }

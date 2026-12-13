@@ -209,6 +209,71 @@ describe("Page experience collector", () => {
     expect(c.status().dropped).toBe(3);
     expect(ids[0]).toEqual(ids[1]);
     expect(calls).toBe(2);
+    c.action("preview", "click2");
+    await c.flush();
+    expect(c.status()).toMatchObject({ queued: 1, dropped: 3, attempts: 1 });
+    await c.flush();
+    await c.flush();
+    expect(ids.slice(2)).toEqual([["nav1:3"], ["nav1:3"]]);
+    expect(c.status()).toMatchObject({ queued: 0, dropped: 4, attempts: 0 });
+
+    c.observe();
+    c.observe();
+    const pending = c.flush();
+    c.observe();
+    await pending;
+    expect(c.status()).toMatchObject({ queued: 2, dropped: 5, attempts: 1 });
+    await c.flush();
+    expect(ids.slice(4)).toEqual([
+      ["nav1:4", "nav1:5"],
+      ["nav1:4", "nav1:6"],
+    ]);
+    expect(c.status()).toMatchObject({ queued: 1, dropped: 6, attempts: 1 });
+  });
+
+  it("retains independent retry budgets when new observations join a failed batch", async () => {
+    const ids: string[][] = [];
+    let fail: () => void = () => {
+      throw new Error("send has not started");
+    };
+    const collector = createPageExperienceCollector({
+      page: "product",
+      pageInstance: "nav1",
+      contentCondition: "hero",
+      contentMinIntersectionRatio: 0.5,
+      engagementActions: ["preview"],
+      valueAction: "purchase",
+      enabled: () => true,
+      clock: () => 0,
+      monotonic: () => 0,
+      visible: () => true,
+      send: async (rows) => {
+        ids.push(rows.map((row) => row.id));
+        if (ids.length === 1) {
+          await new Promise<void>((_, reject) => {
+            fail = () => reject(new Error("offline"));
+          });
+        }
+        if (ids.length === 2) throw new Error("still offline");
+      },
+      maxBuffer: 3,
+      maxAttempts: 2,
+    });
+    collector.start();
+    const pending = collector.flush();
+    await Promise.resolve();
+    collector.action("preview", "during");
+    fail();
+    await pending;
+    collector.action("preview", "after");
+    expect(collector.status()).toMatchObject({ queued: 3, attempts: 1 });
+    const retry = collector.flush();
+    expect(collector.status()).toMatchObject({ queued: 0, attempts: 0 });
+    await retry;
+    expect(collector.status()).toMatchObject({ queued: 2, dropped: 1, attempts: 1 });
+    await collector.flush();
+    expect(ids).toEqual([["nav1:1"], ["nav1:1", "nav1:2", "nav1:3"], ["nav1:2", "nav1:3"]]);
+    expect(collector.status()).toMatchObject({ queued: 0, dropped: 1, attempts: 0 });
   });
   it("revokes buffered data and allocates a distinct view for an actual navigation", async () => {
     const sent: PageExperienceObservation[] = [];
