@@ -292,9 +292,9 @@ const result = await broadcasts.broadcast(
 );
 ```
 
-The snapshot stores the message schema’s output. Defaults and transforms run once during mapping. Invalid input or unsupported output (such as a `Map`) produces a `mapping-failed` member. Change the campaign version whenever the meaning of a transform changes.
+The snapshot stores the message schema’s output. Defaults and transforms run once during mapping. Invalid input or unsupported output (such as a `Map`) produces a `mapping-failed` member. Bump the campaign version whenever validation rules, defaults or transforms change. The descriptor cannot detect every refinement or regular expression. Workers trust parsed values from the same version and reject snapshots from earlier versions.
 
-Upgrade broadcast workers before snapshot writers. Older workers would parse normalized values again. Drain new snapshots before rolling workers back. Existing unmarked snapshots still pass through schema validation on send. Custom stores must preserve the entire encoded value, including `parsedFingerprint`. The checksum detects corruption and assumes trusted storage. Restrict writes to the snapshot service. Custom senders that delegate to `EngagementService.send` must forward the original message and command objects unchanged.
+Upgrade broadcast workers before snapshot writers. Older workers would parse normalized values again. Drain new snapshots before rolling workers back. Existing unmarked snapshots still pass through schema validation on send. Custom stores must preserve the entire encoded value, including `parsedFingerprint`. The checksum detects corruption and assumes trusted storage. Restrict writes to the snapshot service. For normalized snapshots, custom senders receive a message whose schema accepts only the stored result. Forward that message to `EngagementService.send` to retain the registered renderer binding.
 
 Snapshot creation streams the audience into an immutable, descriptor-pinned member set before any provider dispatch. Re-running the broadcast resumes from stored member outcomes and does not re-query the audience or create a second logical send for an already completed member.
 

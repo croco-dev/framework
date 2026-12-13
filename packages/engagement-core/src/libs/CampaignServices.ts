@@ -28,7 +28,7 @@ import {
   type CampaignStore,
 } from "./CampaignStore";
 import {
-  parsedCampaignCommand,
+  campaignReplayMessage,
   type EngagementDeliveryPolicy,
   type EngagementSendCommand,
   type EngagementSendResult,
@@ -438,12 +438,11 @@ export class CampaignBroadcastService {
         campaignId: campaign.id,
         ...(member.policy === undefined ? {} : { policy: member.policy }),
       };
-      result = await this.sender.send(
-        campaign.message,
-        parsedFingerprint !== undefined
-          ? parsedCampaignCommand(campaign.message, command)
-          : command,
-      );
+      const message =
+        parsedFingerprint === undefined
+          ? campaign.message
+          : campaignReplayMessage(campaign.message, decodeCampaignSnapshotData(encoded));
+      result = await this.sender.send(message, command);
     } catch (error) {
       const retryable = isRetryable(error);
       if (retryable) controller.abort({ error });

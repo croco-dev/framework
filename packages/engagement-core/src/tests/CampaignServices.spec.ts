@@ -495,7 +495,7 @@ describe("CampaignServices", () => {
         topic: "billing",
         channels: ["email"],
         data: z.object({
-          name: z.string().transform((name) => name + "!"),
+          name: z.string().transform((name) => name.length),
           sequence: z.number().default(() => ++defaults),
         }),
       });
@@ -525,7 +525,7 @@ describe("CampaignServices", () => {
       const member = members[0];
       expect(member?.state).toBe("ready");
       if (member?.state !== "ready") return;
-      const expected = { name: "Member 0!", sequence: 1 };
+      const expected = { name: 8, sequence: 1 };
       expect(decodeCampaignSnapshotData(member.data)).toEqual(expected);
       const persisted =
         format === "legacy"
@@ -539,7 +539,7 @@ describe("CampaignServices", () => {
       class WelcomeRenderer implements MessageRenderer<typeof message> {
         email({ data }: { data: typeof expected }) {
           rendered.push(data);
-          return { subject: data.name, html: "<p>Hi</p>", text: "Hi" };
+          return { subject: String(data.name), html: "<p>Hi</p>", text: "Hi" };
         }
       }
       const dispatch = vi
@@ -567,7 +567,12 @@ describe("CampaignServices", () => {
           fixture.campaigns,
           fixture.store,
           fixture.executionManager,
-          sender,
+          {
+            send: (definition, command) => {
+              expect(definition.data.parse(command.data)).toEqual(expected);
+              return sender.send(definition, { ...command });
+            },
+          },
           undefined,
           fixture.clock,
         );
@@ -585,6 +590,37 @@ describe("CampaignServices", () => {
       expect(defaults).toBe(1);
     },
   );
+
+  it("rejects an earlier snapshot after a validation rule and campaign version change", async () => {
+    const fixture = createFixture(trialMembers(1));
+    const { snapshot } = await fixture.snapshots.createSnapshot(TrialReminder, {
+      tenantId: "tenant-1",
+    });
+    const campaigns = new CampaignRegistry();
+    const updated = defineCampaign({
+      id: TrialReminder.id,
+      version: "2026-09-02",
+      audience: InactiveTrials,
+      message: defineMessage({
+        id: TrialEnding.id,
+        topic: TrialEnding.topic,
+        channels: TrialEnding.channels,
+        data: TrialEnding.data.extend({ firstName: z.string().regex(/^Verified/) }),
+      }),
+      map: TrialReminder.map,
+    });
+    campaigns.register(updated);
+    const broadcasts = new CampaignBroadcastService(
+      campaigns,
+      fixture.store,
+      fixture.executionManager,
+      fixture.sender,
+    );
+    await expect(broadcasts.broadcast(updated, TENANT_SCOPE, snapshot.id)).rejects.toMatchObject({
+      code: "engagement-core/campaign-definition-mismatch",
+    });
+    expect(fixture.sender.commands).toEqual([]);
+  });
 
   it("rejects altered parsed data before sending", async () => {
     const fixture = createFixture(trialMembers(1));

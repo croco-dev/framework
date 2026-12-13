@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import {
   NotificationChannel,
   NotificationPreferenceDeniedProblem,
@@ -88,15 +90,16 @@ type ParsedEngagementSendCommand<TMessage extends AnyMessage> = Readonly<{
   policy?: EngagementDeliveryPolicy;
 }>;
 
-const parsedCampaignCommands = new WeakMap<object, AnyMessage>();
+const replayOrigins = new WeakMap<AnyMessage, AnyMessage>();
 
-/** @internal Only descriptor-checked campaign snapshots carry parsed data. */
-export function parsedCampaignCommand(
-  message: AnyMessage,
-  command: ParsedEngagementSendCommand<AnyMessage>,
-): EngagementSendCommand<AnyMessage> {
-  parsedCampaignCommands.set(Object.freeze(command), message);
-  return command;
+/** @internal Accept only the verified snapshot value, keeping the registered renderer binding. */
+export function campaignReplayMessage(message: AnyMessage, expected: unknown): AnyMessage {
+  const replay = Object.freeze({
+    ...message,
+    data: z.custom((value) => isDeepStrictEqual(value, expected)),
+  });
+  replayOrigins.set(replay, message);
+  return replay;
 }
 
 export type EngagementChannelResult =
@@ -311,16 +314,14 @@ export class EngagementService {
   ) {}
 
   async send<TMessage extends AnyMessage>(
-    message: TMessage,
+    definition: TMessage,
     command: EngagementSendCommand<TMessage>,
   ): Promise<EngagementSendResult> {
     assertCommand(command);
-    const normalizedCommand: ParsedEngagementSendCommand<TMessage> = {
+    const message = replayOrigins.get(definition) ?? definition;
+    const normalizedCommand: ParsedEngagementSendCommand<typeof message> = {
       ...command,
-      data:
-        parsedCampaignCommands.get(command) === message
-          ? (command.data as MessageData<TMessage>)
-          : parseMessageData(message, command.data),
+      data: parseMessageData(definition, command.data),
     };
     const completedReplay = await this.replayCompletedSend(message, normalizedCommand);
     if (completedReplay !== undefined) return completedReplay;
