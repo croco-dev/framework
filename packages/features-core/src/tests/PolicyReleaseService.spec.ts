@@ -56,7 +56,7 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
-  it("isolates selected options returned by a descriptor method", () => {
+  it.each(["plain", "class"])("isolates selected options returned by a %s descriptor", (kind) => {
     const service = new PolicyReleaseService();
     const field = {
       id: "limit",
@@ -68,7 +68,18 @@ describe("PolicyReleaseService", () => {
       },
       write: (_value: number, next: unknown) => Number(next),
     };
-    service.registerPolicy({ ...policy, fieldDescriptors: [field] });
+    class SelectField {
+      readonly id = field.id;
+      readonly label = field.label;
+      readonly input = field.input;
+      readonly options = field.options;
+      readonly read = field.read;
+      readonly write = field.write;
+    }
+    service.registerPolicy({
+      ...policy,
+      fieldDescriptors: [kind === "plain" ? field : new SelectField()],
+    });
     const selected = service.getRegistration<number>("limit")?.fieldDescriptors[0]?.read(100);
     assert(selected && typeof selected === "object");
     Object.assign(selected, { label: "Changed" });

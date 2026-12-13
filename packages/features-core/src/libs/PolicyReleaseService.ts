@@ -1183,12 +1183,27 @@ function captureField<TValue>(
 ): () => PolicyFieldDescriptor<TValue> {
   const { id, label, input, description, min, max, sensitive, read, write } = field;
   const metadata = { id, label, input, description, min, max, sensitive };
-  const choices = field.options?.map(({ value, label }) => ({ value, label }));
+  const sourceOptions = field.options;
+  const choices = sourceOptions?.map(({ value, label }) => ({ value, label }));
+  const optionIndexes =
+    sourceOptions &&
+    new Map<unknown, number>(sourceOptions.map((option, index) => [option, index]));
   const settings = callbackReceiver(field, metadata);
   return () => {
     const options = choices?.map((option) => ({ ...option }));
     const receiver = callbackReceiver(settings, { options });
-    return { ...metadata, options, read: read.bind(receiver), write: write.bind(receiver) };
+    return {
+      ...metadata,
+      options,
+      read(value) {
+        const result = read.call(receiver, value);
+        if (!optionIndexes) return result;
+        if (result === sourceOptions) return options;
+        const index = optionIndexes.get(result);
+        return index === undefined ? result : options?.[index];
+      },
+      write: write.bind(receiver),
+    };
   };
 }
 
