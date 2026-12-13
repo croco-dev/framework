@@ -56,6 +56,27 @@ const typedPolicy: ParameterizedPolicy<number, TypedContext, TypedDecision> = {
 };
 
 describe("PolicyReleaseService", () => {
+  it("isolates selected options returned by a descriptor method", () => {
+    const service = new PolicyReleaseService();
+    const field = {
+      id: "limit",
+      label: "Limit",
+      input: "select" as const,
+      options: [{ value: "100", label: "One hundred" }],
+      read(value: number) {
+        return this.options.find((option) => option.value === String(value));
+      },
+      write: (_value: number, next: unknown) => Number(next),
+    };
+    service.registerPolicy({ ...policy, fieldDescriptors: [field] });
+    const selected = service.getRegistration<number>("limit")?.fieldDescriptors[0]?.read(100);
+    assert(selected && typeof selected === "object");
+    Object.assign(selected, { label: "Changed" });
+    const fresh = service.getRegistration<number>("limit")?.fieldDescriptors[0];
+    expect(fresh?.options?.[0]?.label).toBe("One hundred");
+    expect(fresh?.read(100)).toMatchObject({ label: "One hundred" });
+  });
+
   it("captures plain validation settings without exposing them in metadata", async () => {
     const schema = {
       version: "1",

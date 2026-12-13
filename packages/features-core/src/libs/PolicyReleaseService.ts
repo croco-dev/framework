@@ -156,6 +156,7 @@ type ErasedPolicy = {
   readonly codeRegistrationId: string;
   readonly registrationFingerprint: string;
   readonly definition: PolicyDefinition<unknown>;
+  readonly copyDefinition: () => PolicyDefinition<unknown>;
   readonly fieldDescriptors: readonly PolicyFieldDescriptor<unknown>[];
   readonly fallback?: unknown;
   readonly validate: (value: unknown) => PolicyValidationResult;
@@ -189,10 +190,7 @@ export class PolicyReleaseService {
     const registration = existing ?? erasePolicy(policy, fingerprint);
     if (!existing) this.registrations.set(key, registration);
     this.currentRegistrations.set(policy.id, key);
-    return copyDefinition(
-      registration.definition as PolicyDefinition<TValue>,
-      registration.registrationFingerprint,
-    );
+    return registration.copyDefinition() as PolicyDefinition<TValue>;
   }
 
   getRegistration<TValue>(
@@ -200,12 +198,7 @@ export class PolicyReleaseService {
     schemaVersion?: string,
   ): PolicyDefinition<TValue> | null {
     const registration = this.findRegistration(policyId, schemaVersion);
-    return registration
-      ? copyDefinition(
-          registration.definition as PolicyDefinition<TValue>,
-          registration.registrationFingerprint,
-        )
-      : null;
+    return registration ? (registration.copyDefinition() as PolicyDefinition<TValue>) : null;
   }
 
   async createDraft<TValue>(
@@ -1185,47 +1178,49 @@ function callbackReceiver(owner: object, metadata: object = {}): object {
   });
 }
 
-function copyDefinition<TValue>(
-  definition: Omit<PolicyDefinition<TValue>, "registrationFingerprint">,
-  registrationFingerprint: string,
-): PolicyDefinition<TValue> {
-  return {
-    id: definition.id,
-    schemaVersion: definition.schemaVersion,
-    schema: {
-      version: definition.schema.version,
-      validate: definition.schema.validate.bind(callbackReceiver(definition.schema)),
-    },
-    fieldDescriptors: definition.fieldDescriptors.map((field) => {
-      const options = field.options?.map(({ value, label }) => ({ value, label }));
-      const receiver = callbackReceiver(field, { options });
-      return {
-        id: field.id,
-        label: field.label,
-        input: field.input,
-        description: field.description,
-        min: field.min,
-        max: field.max,
-        sensitive: field.sensitive,
-        read: field.read.bind(receiver),
-        write: field.write.bind(receiver),
-        options,
-      };
-    }),
-    codeRegistrationId: definition.codeRegistrationId,
-    registrationFingerprint,
-    reviewRequirements: definition.reviewRequirements && {
-      risk: definition.reviewRequirements.risk,
-      independentReviewer: definition.reviewRequirements.independentReviewer,
-    },
+function captureField<TValue>(
+  field: PolicyFieldDescriptor<TValue>,
+): () => PolicyFieldDescriptor<TValue> {
+  const { id, label, input, description, min, max, sensitive, read, write } = field;
+  const metadata = { id, label, input, description, min, max, sensitive };
+  const choices = field.options?.map(({ value, label }) => ({ value, label }));
+  const settings = callbackReceiver(field, metadata);
+  return () => {
+    const options = choices?.map((option) => ({ ...option }));
+    const receiver = callbackReceiver(settings, { options });
+    return { ...metadata, options, read: read.bind(receiver), write: write.bind(receiver) };
   };
+}
+
+function captureDefinition<TValue>(
+  policy: Omit<PolicyDefinition<TValue>, "registrationFingerprint">,
+  registrationFingerprint: string,
+): () => PolicyDefinition<TValue> {
+  const { id, schemaVersion, codeRegistrationId, schema, reviewRequirements } = policy;
+  const version = schema.version;
+  const validate = schema.validate.bind(callbackReceiver(schema));
+  const fields = policy.fieldDescriptors.map(captureField);
+  const requirements = reviewRequirements && {
+    risk: reviewRequirements.risk,
+    independentReviewer: reviewRequirements.independentReviewer,
+  };
+  return () => ({
+    id,
+    schemaVersion,
+    codeRegistrationId,
+    registrationFingerprint,
+    schema: { version, validate },
+    fieldDescriptors: fields.map((createField) => createField()),
+    reviewRequirements: requirements && { ...requirements },
+  });
 }
 
 function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
   policy: ParameterizedPolicy<TValue, TContext, TResult>,
   fingerprint: string,
 ): ErasedPolicy {
-  const definition = copyDefinition(policy, fingerprint);
+  const copyDefinition = captureDefinition(policy, fingerprint);
+  const definition = copyDefinition();
   const fallback = policy.fallback !== undefined ? { fallback: clone(policy.fallback) } : {};
   const receiver = callbackReceiver(policy, { ...definition, ...fallback });
   const snapshot: ParameterizedPolicy<TValue, TContext, TResult> = {
@@ -1239,6 +1234,7 @@ function erasePolicy<TValue, TContext extends PolicyContext, TResult>(
   return {
     ...erased,
     definition: erased,
+    copyDefinition: copyDefinition as unknown as () => PolicyDefinition<unknown>,
     ...fallback,
     validate: (value) => validatePolicyValue(snapshot, value),
     semanticDiff: (before, after) =>
