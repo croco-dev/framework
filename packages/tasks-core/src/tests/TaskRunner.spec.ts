@@ -56,6 +56,7 @@ describe("TaskRunner", () => {
     mockExecutionManager = {
       supportsAttemptFencing: vi.fn().mockReturnValue(true),
       get: vi.fn().mockResolvedValue(execution()),
+      findMatching: vi.fn().mockRejectedValue(new Error("not used in TaskRunner tests")),
       create: vi.fn().mockImplementation(async (params) => {
         createdExecution = execution({
           type: params.type,

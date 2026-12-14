@@ -64,6 +64,9 @@ const createExecutionManager = (): ExecutionManager => ({
   create: vi.fn(async () => {
     throw new Error("not used in NotificationService tests");
   }),
+  findMatching: vi.fn(async () => {
+    throw new Error("not used in NotificationService tests");
+  }),
   start: vi.fn(async () => {
     throw new Error("not used in NotificationService tests");
   }),

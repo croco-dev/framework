@@ -1,6 +1,6 @@
 import { assertValidChunkSize } from "@croco/batch-core";
 import type { Checkpointable, ItemReader } from "@croco/batch-core";
-import type { Execution, ExecutionManager } from "@croco/execution-core";
+import type { CreateExecutionParams, Execution, ExecutionManager } from "@croco/execution-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 
 import { parsedPayloadFingerprint } from "./CampaignContracts";
@@ -201,6 +201,16 @@ export class CampaignBroadcastService {
     snapshotId: string,
     options: CampaignExecutionOptions & Readonly<{ scheduledFor?: Date }> = {},
   ): Promise<Execution> {
+    const request = await this.prepareExecution(campaign, scope, snapshotId, options);
+    return this.executions.create(request);
+  }
+
+  private async prepareExecution<TCampaign extends AnyCampaign>(
+    campaign: TCampaign,
+    scope: CampaignScopeRef,
+    snapshotId: string,
+    options: CampaignExecutionOptions & Readonly<{ scheduledFor?: Date }>,
+  ): Promise<CreateExecutionParams & { idempotencyKey: string }> {
     const snapshot = await this.requireSnapshot(campaign, scope, snapshotId);
     if (snapshot.state !== "complete") {
       throw new CampaignSnapshotIncompleteProblem(snapshot.id, snapshot.state);
@@ -212,7 +222,7 @@ export class CampaignBroadcastService {
       throw new CampaignExecutionInvalidProblem("scheduledFor must be a valid date");
     }
 
-    return this.executions.create({
+    return {
       type: CAMPAIGN_EXECUTION_TYPE,
       payload: {
         snapshotId,
@@ -237,7 +247,7 @@ export class CampaignBroadcastService {
         snapshotId,
         scopeKey: campaignScopeKey(scope),
       },
-    });
+    };
   }
 
   async schedule<TCampaign extends AnyCampaign>(
@@ -249,10 +259,21 @@ export class CampaignBroadcastService {
     if (this.publisher === undefined) {
       throw new CampaignExecutionPublisherMissingProblem();
     }
-    if (Number.isNaN(options.scheduledFor.getTime()) || options.scheduledFor <= this.clock()) {
+    const scheduledFor = new Date(options.scheduledFor);
+    if (Number.isNaN(scheduledFor.getTime())) {
       throw new CampaignExecutionInvalidProblem("scheduledFor must be in the future");
     }
-    const execution = await this.createExecution(campaign, scope, snapshotId, options);
+    const request = await this.prepareExecution(campaign, scope, snapshotId, {
+      ...options,
+      scheduledFor,
+    });
+    const execution =
+      scheduledFor > this.clock()
+        ? await this.executions.create(request)
+        : await this.executions.findMatching(request);
+    if (execution === null) {
+      throw new CampaignExecutionInvalidProblem("scheduledFor must be in the future");
+    }
     if (execution.idempotencyKey === undefined) {
       throw new CampaignExecutionInvalidProblem(
         "Campaign execution is missing its idempotency key",
@@ -260,7 +281,7 @@ export class CampaignBroadcastService {
     }
     await this.publisher.publish({
       executionId: execution.id,
-      scheduledFor: new Date(options.scheduledFor),
+      scheduledFor,
       idempotencyKey: execution.idempotencyKey,
     });
     return execution;

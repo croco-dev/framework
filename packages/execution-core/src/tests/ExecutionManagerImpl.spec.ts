@@ -395,6 +395,65 @@ describe("ExecutionManagerImpl", () => {
     });
   });
 
+  describe("findMatching", () => {
+    it("finds an identical request and rejects a conflicting key without creating an execution", async () => {
+      const original = await manager.create({
+        type: "billing-sync",
+        payload: { accountId: "acct-1", action: "sync" },
+        idempotencyKey: "key-1",
+      });
+      const create = vi.spyOn(store, "create");
+
+      await expect(
+        manager.findMatching({
+          type: "billing-sync",
+          payload: { action: "sync", accountId: "acct-1" },
+          idempotencyKey: "key-1",
+        }),
+      ).resolves.toEqual(original);
+      await expect(
+        manager.findMatching({
+          type: "billing-sync",
+          payload: { accountId: "acct-2", action: "sync" },
+          idempotencyKey: "key-1",
+        }),
+      ).rejects.toMatchObject({ code: "execution/idempotency-conflict" });
+      await expect(
+        manager.findMatching({
+          type: "billing-sync",
+          payload: { accountId: "acct-1" },
+          idempotencyKey: "missing",
+        }),
+      ).resolves.toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(await store.list()).toEqual([original]);
+    });
+
+    it("matches executions stored before request fingerprints existed", async () => {
+      const original = await manager.create({
+        type: "billing-sync",
+        payload: { accountId: "acct-1", action: "sync" },
+        idempotencyKey: "legacy",
+      });
+      await store.update(original.id, { requestFingerprint: undefined });
+
+      await expect(
+        manager.findMatching({
+          type: "billing-sync",
+          payload: { action: "sync", accountId: "acct-1" },
+          idempotencyKey: "legacy",
+        }),
+      ).resolves.toMatchObject({ id: original.id });
+      await expect(
+        manager.findMatching({
+          type: "other-task",
+          payload: { accountId: "acct-1", action: "sync" },
+          idempotencyKey: "legacy",
+        }),
+      ).rejects.toMatchObject({ code: "execution/idempotency-conflict" });
+    });
+  });
+
   describe("create", () => {
     it.each([0, -1, NaN, Infinity, -Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
       "rejects invalid maxAttempts %s before accessing the store",

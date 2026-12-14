@@ -318,6 +318,16 @@ export class ExecutionManagerImpl
     return this.store.list(options);
   }
 
+  async findMatching(
+    params: Pick<CreateExecutionParams, "type" | "payload"> & { idempotencyKey: string },
+  ): Promise<Execution | null> {
+    const existing = await this.store.findByIdempotencyKey(params.idempotencyKey);
+    if (existing === null) return null;
+    const fingerprint = await executionRequestFingerprint(params.type, params.payload);
+    await this.assertMatchingIdempotentRequest(existing, fingerprint, params.type, params.payload);
+    return existing;
+  }
+
   async create(params: CreateExecutionParams): Promise<Execution> {
     const {
       idempotencyKey,

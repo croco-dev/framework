@@ -1366,4 +1366,78 @@ describe("CampaignServices", () => {
       CampaignExecutionNotReadyProblem,
     );
   });
+
+  it.each([false, true])(
+    "recovers the original schedule after the deadline (first publication accepted: %s)",
+    async (accepted) => {
+      const publisher = new RecordingPublisher();
+      const publish = vi.spyOn(publisher, "publish").mockImplementationOnce(async (publication) => {
+        if (accepted) publisher.publications.push(publication);
+        throw new Error("publication unavailable");
+      });
+      const fixture = createFixture(trialMembers(1), new RecordingCampaignStore(), publisher);
+      const { snapshot } = await fixture.snapshots.createSnapshot(TrialReminder, {
+        tenantId: "tenant-1",
+      });
+      const options = { scheduledFor: new Date("2026-09-01T01:00:00.000Z") };
+
+      await expect(
+        fixture.broadcasts.schedule(TrialReminder, TENANT_SCOPE, snapshot.id, options),
+      ).rejects.toThrow("publication unavailable");
+      const [original] = await fixture.executionManager.list();
+      expect(original).toMatchObject({ scheduledFor: options.scheduledFor, status: "pending" });
+
+      await fixture.time.advanceBy(2 * 60 * 60 * 1000);
+      const execution = await fixture.broadcasts.schedule(
+        TrialReminder,
+        TENANT_SCOPE,
+        snapshot.id,
+        options,
+      );
+
+      expect(execution).toEqual(original);
+      expect(publish.mock.calls.map(([publication]) => publication)).toEqual([
+        {
+          executionId: execution.id,
+          scheduledFor: options.scheduledFor,
+          idempotencyKey: execution.idempotencyKey,
+        },
+        {
+          executionId: execution.id,
+          scheduledFor: options.scheduledFor,
+          idempotencyKey: execution.idempotencyKey,
+        },
+      ]);
+      for (const publication of publisher.publications) {
+        await fixture.broadcasts.execute(publication.executionId);
+      }
+      expect(await fixture.executionManager.list()).toEqual([
+        expect.objectContaining({ id: execution.id, status: "completed", attempts: 1 }),
+      ]);
+      expect(fixture.sender.commands.map(({ recipientId }) => recipientId)).toEqual(["user-0"]);
+
+      await expect(
+        fixture.broadcasts.schedule(TrialReminder, TENANT_SCOPE, snapshot.id, {
+          scheduledFor: new Date("2026-09-01T00:30:00.000Z"),
+        }),
+      ).rejects.toMatchObject({ code: "execution/idempotency-conflict" });
+      expect(publish).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("does not save or publish a new schedule at or before the current time", async () => {
+    const publisher = new RecordingPublisher();
+    const fixture = createFixture(trialMembers(1), new RecordingCampaignStore(), publisher);
+    const { snapshot } = await fixture.snapshots.createSnapshot(TrialReminder, {
+      tenantId: "tenant-1",
+    });
+
+    for (const scheduledFor of [fixture.clock(), new Date("2026-08-31T23:59:59.999Z")]) {
+      await expect(
+        fixture.broadcasts.schedule(TrialReminder, TENANT_SCOPE, snapshot.id, { scheduledFor }),
+      ).rejects.toThrow("scheduledFor must be in the future");
+    }
+    expect(await fixture.executionManager.list()).toEqual([]);
+    expect(publisher.publications).toEqual([]);
+  });
 });

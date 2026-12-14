@@ -363,6 +363,7 @@ await jobs.replay("exec_456", { reason: "provider restored" });
 | 메서드                         | 설명                                                                                                                                           |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create(params)`               | 새 실행 생성. idempotencyKey 제공 시 중복 방지                                                                                                 |
+| `findMatching(params)`         | 멱등 키로 기존 실행만 조회. 실행 타입이나 payload가 다르면 충돌로 거절                                                                        |
 | `start(id)`                    | 실행 시작 (`running` 상태 전이). attempts 증가                                                                                                 |
 | `complete(id, result?)`        | 실행 완료 (`completed` 상태 전이)                                                                                                              |
 | `fail(id, error)`              | 실행 실패. `error.retryable`과 `maxAttempts`에 따라 `failed` 또는 `retrying` 상태 전이                                                         |
