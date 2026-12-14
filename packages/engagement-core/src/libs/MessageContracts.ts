@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import type { ContractSchemaDescriptor } from "@croco/protocols-core";
 import { describeZodSchema } from "@croco/protocols-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import type { PushContent } from "@croco/notifications-core";
-import type { z } from "zod";
 
 export const MESSAGE_CHANNELS = Object.freeze(["email", "push", "sms", "inApp"] as const);
 
@@ -154,6 +155,25 @@ export function getMessageRendererBinding(renderer: Function): MessageRendererBi
   return RENDERER_BINDINGS.get(renderer);
 }
 
+const replayOrigins = new WeakMap<AnyMessage, AnyMessage>();
+
+/** @internal Accept only the verified snapshot value, keeping the registered renderer binding. */
+export function campaignReplayMessage(message: AnyMessage, expected: unknown): AnyMessage {
+  const replay = Object.freeze({
+    ...message,
+    data: z
+      .custom((value) => isDeepStrictEqual(value, expected))
+      .transform(() => structuredClone(expected)),
+  });
+  replayOrigins.set(replay, message);
+  return replay;
+}
+
+/** @internal */
+export function registeredMessage(message: AnyMessage): AnyMessage {
+  return replayOrigins.get(message) ?? message;
+}
+
 export function parseMessageData<TMessage extends AnyMessage>(
   message: TMessage,
   input: unknown,
@@ -257,11 +277,12 @@ export class MessageRendererRegistry {
     TMessage extends AnyMessage,
     TChannel extends MessageChannels<TMessage>,
   >(
-    message: TMessage,
+    definition: TMessage,
     renderer: MessageRenderer<TMessage>,
     channel: TChannel,
     data: MessageData<TMessage>,
   ): Promise<MessageContent<TChannel>> {
+    const message = registeredMessage(definition) as TMessage;
     const registered = this.renderers.get(message.id);
     if (registered === undefined || registered !== renderer.constructor) {
       throw new MessageRendererMessageMissingProblem(

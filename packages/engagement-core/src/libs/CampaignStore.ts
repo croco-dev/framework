@@ -48,7 +48,7 @@ export type CampaignSnapshotMember =
       Readonly<{
         state: "ready";
         recipient: RecipientRef;
-        data: CampaignSnapshotValue;
+        data: CampaignSnapshotValue & { readonly parsedFingerprint?: `parsed-v1:${string}` };
         policy?: EngagementDeliveryPolicy;
       }>)
   | (CampaignSnapshotMemberIdentity &
@@ -345,7 +345,12 @@ export class InMemoryCampaignStore implements CampaignStore {
 }
 
 export function encodeCampaignSnapshotData(value: unknown): CampaignSnapshotValue {
-  return encodeSnapshotValue(value, new WeakSet());
+  return encodeSnapshotValue(value, new WeakSet(), "legacy");
+}
+
+/** @internal Parsed data must round-trip without dropping fields or filling array holes. */
+export function encodeParsedCampaignData(value: unknown): CampaignSnapshotValue {
+  return encodeSnapshotValue(value, new WeakSet(), "parsed");
 }
 
 export function decodeCampaignSnapshotData(value: CampaignSnapshotValue): unknown {
@@ -466,11 +471,18 @@ export class CampaignSnapshotPayloadProblem extends Problem {
   }
 }
 
-function encodeSnapshotValue(value: unknown, ancestors: WeakSet<object>): CampaignSnapshotValue {
+function encodeSnapshotValue(
+  value: unknown,
+  ancestors: WeakSet<object>,
+  mode: "legacy" | "parsed",
+): CampaignSnapshotValue {
   if (value === null) return Object.freeze({ type: "null" });
   if (typeof value === "boolean") return Object.freeze({ type: "boolean", value });
   if (typeof value === "string") return Object.freeze({ type: "string", value });
   if (typeof value === "number") {
+    if (mode === "parsed" && Object.is(value, -0)) {
+      throw new CampaignSnapshotPayloadProblem("Snapshot JSON cannot preserve negative zero");
+    }
     if (!Number.isFinite(value)) {
       throw new CampaignSnapshotPayloadProblem("Snapshot numbers must be finite");
     }
@@ -486,29 +498,54 @@ function encodeSnapshotValue(value: unknown, ancestors: WeakSet<object>): Campai
   }
   ancestors.add(value);
   try {
+    const prototype = Object.getPrototypeOf(value);
     if (value instanceof Date) {
+      if (
+        mode === "parsed" &&
+        (prototype !== Date.prototype || Reflect.ownKeys(value).length !== 0)
+      ) {
+        throw new CampaignSnapshotPayloadProblem(
+          "Snapshot dates must be plain dates without additional properties",
+        );
+      }
       if (Number.isNaN(value.getTime())) {
         throw new CampaignSnapshotPayloadProblem("Snapshot data cannot contain invalid dates");
       }
       return Object.freeze({ type: "date", value: value.toISOString() });
     }
     if (Array.isArray(value)) {
+      if (mode === "parsed") {
+        const keys = Reflect.ownKeys(value);
+        if (
+          prototype !== Array.prototype ||
+          keys.length !== value.length + 1 ||
+          keys[value.length] !== "length"
+        ) {
+          throw new CampaignSnapshotPayloadProblem(
+            "Snapshot arrays must be plain dense arrays without additional properties",
+          );
+        }
+      }
       return Object.freeze({
         type: "array",
-        value: Object.freeze(value.map((entry) => encodeSnapshotValue(entry, ancestors))),
+        value: Object.freeze(value.map((entry) => encodeSnapshotValue(entry, ancestors, mode))),
       });
     }
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
+    if (prototype !== Object.prototype && !(mode === "legacy" && prototype === null)) {
       throw new CampaignSnapshotPayloadProblem(
         "Snapshot data must contain only arrays, dates, and plain objects",
       );
     }
     const record = value as Record<string, unknown>;
-    const entries = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort()
-      .map((key) => Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors) }));
+    const keys = Object.keys(record);
+    if (mode === "parsed" && Reflect.ownKeys(record).length !== keys.length) {
+      throw new CampaignSnapshotPayloadProblem("Snapshot objects require enumerable string keys");
+    }
+    const storedKeys =
+      mode === "legacy" ? keys.filter((key) => record[key] !== undefined).sort() : keys;
+    const entries = storedKeys.map((key) =>
+      Object.freeze({ key, value: encodeSnapshotValue(record[key], ancestors, mode) }),
+    );
     return Object.freeze({ type: "object", value: Object.freeze(entries) });
   } finally {
     ancestors.delete(value);
@@ -640,13 +677,13 @@ function cloneMember(member: CampaignSnapshotMember): CampaignSnapshotMember {
 function cloneSnapshotValue(value: CampaignSnapshotValue): CampaignSnapshotValue {
   if (value.type === "array") {
     return Object.freeze({
-      type: "array",
+      ...value,
       value: Object.freeze(value.value.map(cloneSnapshotValue)),
     });
   }
   if (value.type === "object") {
     return Object.freeze({
-      type: "object",
+      ...value,
       value: Object.freeze(
         value.value.map((entry) =>
           Object.freeze({ key: entry.key, value: cloneSnapshotValue(entry.value) }),

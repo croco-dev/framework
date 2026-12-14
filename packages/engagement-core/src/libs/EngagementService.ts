@@ -28,6 +28,7 @@ import {
   MessageRendererMissingProblem,
   RENDER_PARSED_MESSAGE,
   parseMessageData,
+  registeredMessage,
   type AnyMessage,
   type MessageChannel,
   type MessageContent,
@@ -300,13 +301,14 @@ export class EngagementService {
   ) {}
 
   async send<TMessage extends AnyMessage>(
-    message: TMessage,
+    definition: TMessage,
     command: EngagementSendCommand<TMessage>,
   ): Promise<EngagementSendResult> {
     assertCommand(command);
-    const normalizedCommand: ParsedEngagementSendCommand<TMessage> = {
+    const message = registeredMessage(definition);
+    const normalizedCommand: ParsedEngagementSendCommand<typeof message> = {
       ...command,
-      data: parseMessageData(message, command.data),
+      data: parseMessageData(definition, command.data),
     };
     const completedReplay = await this.replayCompletedSend(message, normalizedCommand);
     if (completedReplay !== undefined) return completedReplay;

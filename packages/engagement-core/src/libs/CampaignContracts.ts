@@ -415,6 +415,13 @@ function constructorNameOf(constructor: Function): string {
   return constructor.name.length > 0 ? constructor.name : "<anonymous>";
 }
 
+/** @internal */
+export function parsedPayloadFingerprint(descriptor: string, data: unknown): `parsed-v1:${string}` {
+  return `parsed-v1:${createHash("sha256")
+    .update(canonicalJson([descriptor, data]))
+    .digest("hex")}`;
+}
+
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);

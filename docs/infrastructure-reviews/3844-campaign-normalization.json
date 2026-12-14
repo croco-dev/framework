@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "engagement-core",
+      "classification": "pure-contract",
+      "reason": "Store schema output once and verify the encoded payload against the campaign descriptor before replay.",
+      "files": {
+        "packages/engagement-core/src/libs/CampaignContracts.ts": "c78d735bcad168ef7356923eeca83e5f7ef36fd4482093eec23f2ffacbaecc27",
+        "packages/engagement-core/src/libs/CampaignServices.ts": "59a3d63e0d1a33187d41a0e3303640c1fbbb03ee2e8539b3e75dcf8b81e6027b",
+        "packages/engagement-core/src/libs/CampaignStore.ts": "046c47a6e612653c18a735bae150437fcb0a061d166230190c7ee43a0bc4116c",
+        "packages/engagement-core/src/libs/EngagementService.ts": "8383e40fe9fbf379d763c897f03b815f4f4c95dbd7866ce951b61a414f85d578",
+        "packages/engagement-core/src/libs/MessageContracts.ts": "032d9b2171142c9cd651e1a842b6cc1e54f04cf0078a7a0592c74c222b659d15"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No Kubernetes Node lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The descriptor and replay checks use node:crypto and node:util."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No AWS Lambda lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The descriptor and replay checks use node:crypto and node:util."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The existing campaign contract owns normalization and replay. No Cloudflare Workers lifecycle, storage API or runtime support changes.",
+          "providers": ["@croco/engagement-core"],
+          "constraints": [
+            "Trusted stores must preserve the complete encoded data. Upgrade readers before writers. The descriptor and replay checks use node:crypto and node:util."
+          ],
+          "references": [
+            "packages/engagement-core/src/libs/CampaignServices.ts",
+            "packages/engagement-core/src/tests/CampaignServices.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

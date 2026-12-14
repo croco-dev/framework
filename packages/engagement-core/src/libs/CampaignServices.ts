@@ -3,6 +3,7 @@ import type { Checkpointable, ItemReader } from "@croco/batch-core";
 import type { Execution, ExecutionManager } from "@croco/execution-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 
+import { parsedPayloadFingerprint } from "./CampaignContracts";
 import type {
   AudienceConstructor,
   AudienceContext,
@@ -13,12 +14,13 @@ import type {
 } from "./CampaignContracts";
 import {
   CampaignSnapshotIncompleteProblem,
+  CampaignSnapshotPayloadProblem,
   CampaignSnapshotNotFoundProblem,
   campaignOutcomeFromSendResult,
   campaignScopeForTenant,
   campaignScopeKey,
   decodeCampaignSnapshotData,
-  encodeCampaignSnapshotData,
+  encodeParsedCampaignData,
   type CampaignProgress,
   type CampaignScopeRef,
   type CampaignSnapshot,
@@ -30,7 +32,7 @@ import type {
   EngagementSendCommand,
   EngagementSendResult,
 } from "./EngagementService";
-import { parseMessageData, type AnyMessage } from "./MessageContracts";
+import { campaignReplayMessage, parseMessageData, type AnyMessage } from "./MessageContracts";
 import type { RecipientRef } from "./RecipientContracts";
 
 const CAMPAIGN_EXECUTION_TYPE = "engagement.campaign-broadcast";
@@ -419,13 +421,27 @@ export class CampaignBroadcastService {
 
     let result: EngagementSendResult;
     try {
-      result = await this.sender.send(campaign.message, {
+      const { parsedFingerprint, ...encoded } = member.data;
+      if (
+        parsedFingerprint !== undefined &&
+        parsedFingerprint !== parsedPayloadFingerprint(snapshot.descriptorFingerprint, encoded)
+      ) {
+        throw new CampaignSnapshotPayloadProblem(
+          "Campaign snapshot data failed its integrity check",
+        );
+      }
+      const command = {
         recipient: member.recipient,
         data: decodeCampaignSnapshotData(member.data),
         key: campaignMemberSendKey(snapshot, member),
         campaignId: campaign.id,
         ...(member.policy === undefined ? {} : { policy: member.policy }),
-      });
+      };
+      const message =
+        parsedFingerprint === undefined
+          ? campaign.message
+          : campaignReplayMessage(campaign.message, decodeCampaignSnapshotData(encoded));
+      result = await this.sender.send(message, command);
     } catch (error) {
       const retryable = isRetryable(error);
       if (retryable) controller.abort({ error });
@@ -668,8 +684,12 @@ function mapSnapshotMember<
     });
   }
   try {
-    parseMessageData(campaign.message, command.data);
-    const data = encodeCampaignSnapshotData(command.data);
+    const parsed = parseMessageData(campaign.message, command.data);
+    const encoded = encodeParsedCampaignData(parsed);
+    const data = Object.freeze({
+      ...encoded,
+      parsedFingerprint: parsedPayloadFingerprint(campaign.descriptor.hash, encoded),
+    });
     return Object.freeze({
       snapshotId,
       scope,
