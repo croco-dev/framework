@@ -198,7 +198,7 @@ describe("container-fullstack generator e2e", () => {
             noEmit: true,
             skipLibCheck: true,
             strict: true,
-            target: "ES2022",
+            target: "ES2020",
           },
           include: [
             "generated-contracts.d.ts",

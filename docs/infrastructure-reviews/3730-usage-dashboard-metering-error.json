@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The CLI emits the existing metering failure contract consistently in generated dashboards. It does not change the route schema, provider selection, or deployment support.",
+      "files": {
+        "packages/cli/src/commands/generateUsageDashboard.ts": "0df0ed93804be8dbe5733f736514adf0068c0c6a7375664fa55904ea45592a80"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Awaiting a metering result and mapping its failure to the existing Problem use no host capability, binding, storage, or lifecycle hook. Provider and host compatibility are unchanged.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/generateUsageDashboard.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Awaiting a metering result and mapping its failure to the existing Problem use no host capability, binding, storage, or lifecycle hook. Provider and host compatibility are unchanged.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/generateUsageDashboard.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Awaiting a metering result and mapping its failure to the existing Problem use no host capability, binding, storage, or lifecycle hook. Provider and host compatibility are unchanged.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/generateUsageDashboard.ts"]
+        }
+      }
+    }
+  ]
+}
