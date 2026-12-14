@@ -44,6 +44,9 @@ export function quoteDiscount(input: QuoteDiscountInput): DiscountQuote {
     throw new InvalidOfferPolicyProblem("benefit.maxDiscount currency must equal benefit.currency");
   }
   const chargeAmount = assertMinorUnits(input.charge.amount, "charge.amount");
+  if (chargeAmount < 0) {
+    throw new InvalidOfferPolicyProblem("charge.amount must be non-negative");
+  }
   const chargeCurrency = normalizeCurrency(input.charge.currency, "charge.currency");
   if (chargeCurrency !== currency) {
     throw new OfferCurrencyMismatchProblem(currency, chargeCurrency);

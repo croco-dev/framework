@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "promotions-core",
+      "classification": "pure-contract",
+      "reason": "Reject negative charges before calculating a discount. No runtime support changes.",
+      "files": {
+        "packages/promotions-core/src/libs/quoteDiscount.ts": "0fb91df41fde070cc2e0f9f4a764a214a6fb8e2450afc8dcc689cca0559eff69"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The quote validates a number in memory without host APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/promotions-core/src/libs/quoteDiscount.ts",
+            "packages/promotions-core/src/tests/QuoteDiscount.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The quote validates a number in memory without host APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/promotions-core/src/libs/quoteDiscount.ts",
+            "packages/promotions-core/src/tests/QuoteDiscount.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The quote validates a number in memory without host APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/promotions-core/src/libs/quoteDiscount.ts",
+            "packages/promotions-core/src/tests/QuoteDiscount.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
