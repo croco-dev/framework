@@ -485,6 +485,9 @@ await app.listen(3000);
     let cwd!: string;
     let requestUsage!: UsageDashboardRequest;
     let readUsageProblemResponses!: () => readonly { code: string; status: number }[];
+    let createUsageDashboardService!: () => Promise<GeneratedUsageDashboardService>;
+    let meteringFailure!: Error;
+    let meteringRejection!: { reason: string };
 
     beforeAll(async () => {
       cwd = await createWorkspace({
@@ -496,9 +499,18 @@ await app.listen(3000);
       const apiSrc = path.join(cwd, "apps", "api-server", "src");
       await fs.writeFile(path.join(apiSrc, "saasDemo.ts"), usageDashboardRuntimeFixture());
       await fs.writeFile(path.join(apiSrc, "usageDashboardHarness.ts"), usageDashboardHarness());
-      ({ requestUsage, readUsageProblemResponses } = await importGeneratedModule<{
+      ({
+        requestUsage,
+        readUsageProblemResponses,
+        createUsageDashboardService,
+        meteringFailure,
+        meteringRejection,
+      } = await importGeneratedModule<{
         requestUsage: UsageDashboardRequest;
         readUsageProblemResponses: () => readonly { code: string; status: number }[];
+        createUsageDashboardService: () => Promise<GeneratedUsageDashboardService>;
+        meteringFailure: Error;
+        meteringRejection: { reason: string };
       }>(path.join(apiSrc, "usageDashboardHarness.ts")));
     }, 60_000);
 
@@ -544,7 +556,49 @@ await app.listen(3000);
       expect(await response.json()).toMatchObject({
         tenantId: "tenant_globex",
         subscriptionStatus: "none",
+        meters: [{ meterId: "requests", usage: 7 }],
       });
+    });
+
+    it.each(["synchronous", "asynchronous", "non_error"])(
+      "returns the declared Problem for a metering failure (%s)",
+      async (failure) => {
+        const response = await requestUsage({
+          user: { id: "user_admin", roles: ["admin"], permissions: [] },
+          tenantId: `tenant_${failure}`,
+        });
+
+        expect(response.status).toBe(500);
+        const body = await response.text();
+        expect(JSON.parse(body)).toMatchObject({
+          code: CLI_DIAGNOSTIC_CODES.usageDashboardProviderUnavailable,
+          status: 500,
+        });
+        expect(body).not.toContain("metering backend failure");
+      },
+    );
+
+    it("preserves the cause of a metering rejection for service callers", async () => {
+      const service = await createUsageDashboardService();
+
+      const problem = service.getSnapshot("tenant_asynchronous");
+      await expect(problem).rejects.toMatchObject({
+        code: CLI_DIAGNOSTIC_CODES.usageDashboardProviderUnavailable,
+      });
+      const error = (await problem.catch((cause: unknown) => cause)) as Error;
+      expect(error.cause).toBe(meteringFailure);
+    });
+
+    it("preserves a non-Error rejection value for service callers", async () => {
+      const service = await createUsageDashboardService();
+
+      const problem = service.getSnapshot("tenant_non_error");
+      await expect(problem).rejects.toMatchObject({
+        code: CLI_DIAGNOSTIC_CODES.usageDashboardProviderUnavailable,
+      });
+      const error = (await problem.catch((cause: unknown) => cause)) as Error;
+      expect(error.cause).toBeInstanceOf(Error);
+      expect((error.cause as Error).cause).toBe(meteringRejection);
     });
 
     it("declares the guard rejections in the route contract", () => {
@@ -1128,7 +1182,10 @@ async function linkWorkspacePackages(cwd: string, packageDirs: readonly string[]
 }
 
 function usageDashboardRuntimeFixture(): string {
-  return `export const defaultSaasRuntime = {
+  return `export const meteringFailure = new Error("metering backend failure");
+export const meteringRejection = { reason: "metering backend failure" };
+
+export const defaultSaasRuntime = {
   tenantStore: {
     async findById(id: string) {
       return { id, settings: { features: [] } };
@@ -1141,12 +1198,21 @@ function usageDashboardRuntimeFixture(): string {
   },
   meterRegistry: {
     async getByTenant() {
-      return [];
+      return [{ meterId: "requests", quota: 10 }];
     },
   },
   meteringService: {
-    async getUsage() {
-      return 0;
+    getUsage({ tenantId }: { tenantId: string }) {
+      if (tenantId === "tenant_synchronous") {
+        throw new Error("metering backend failure");
+      }
+      if (tenantId === "tenant_asynchronous") {
+        return Promise.reject(meteringFailure);
+      }
+      if (tenantId === "tenant_non_error") {
+        return Promise.reject(meteringRejection);
+      }
+      return Promise.resolve(7);
     },
   },
   entitlementManager: {
@@ -1164,6 +1230,9 @@ import { buildContractGraph } from "@croco/protocols-core";
 import { createApp } from "@croco/transports-http";
 import { UsageDashboardController } from "./controllers/UsageDashboardController";
 import { UsageDashboardAuthGuard } from "./usage-dashboard/UsageDashboardGuards";
+
+export { createUsageDashboardService } from "./usage-dashboard/UsageDashboardRuntime";
+export { meteringFailure, meteringRejection } from "./saasDemo";
 
 export function readUsageProblemResponses() {
   return buildContractGraph([UsageDashboardController]).routes.flatMap((route) => route.problemResponses ?? []);

@@ -611,13 +611,23 @@ export class UsageDashboardService {
 
   private async readUsage(tenantId: string, meterId: string): Promise<number> {
     try {
-      return this.dependencies.meteringService.getUsage({
+      return await this.dependencies.meteringService.getUsage({
         tenantId,
         meterId,
         period: "billing_cycle",
       });
     } catch (error) {
-      throw new UsageDashboardProviderUnavailableProblem(formatProviderError("metering service", error));
+      const cause = error instanceof Error
+        ? error
+        : Object.defineProperty(new Error("Metering service failed with a non-Error value."), "cause", {
+            configurable: true,
+            value: error,
+            writable: true,
+          });
+      throw new UsageDashboardProviderUnavailableProblem(
+        "Usage dashboard metering service is unavailable.",
+        { cause },
+      );
     }
   }
 
