@@ -1,6 +1,11 @@
 import { assertValidChunkSize } from "@croco/batch-core";
 import type { Checkpointable, ItemReader } from "@croco/batch-core";
-import type { CreateExecutionParams, Execution, ExecutionManager } from "@croco/execution-core";
+import type {
+  CreateExecutionParams,
+  Execution,
+  ExecutionIdempotencyLookupManager,
+  ExecutionManager,
+} from "@croco/execution-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 
 import { parsedPayloadFingerprint } from "./CampaignContracts";
@@ -189,7 +194,7 @@ export class CampaignBroadcastService {
   constructor(
     private readonly campaigns: CampaignRegistry,
     private readonly store: CampaignStore,
-    private readonly executions: ExecutionManager,
+    private readonly executions: ExecutionManager & Partial<ExecutionIdempotencyLookupManager>,
     private readonly sender: CampaignMessageSender,
     private readonly publisher?: CampaignExecutionPublisher,
     private readonly clock: () => Date = () => new Date(),
@@ -270,8 +275,8 @@ export class CampaignBroadcastService {
     const execution =
       scheduledFor > this.clock()
         ? await this.executions.create(request)
-        : await this.executions.findMatching(request);
-    if (execution === null) {
+        : await this.executions.findMatching?.(request);
+    if (execution === undefined || execution === null) {
       throw new CampaignExecutionInvalidProblem("scheduledFor must be in the future");
     }
     if (execution.idempotencyKey === undefined) {

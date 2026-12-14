@@ -21,6 +21,7 @@ Features:
 - [`ExecutionManager`](/api/execution-core/src/interfaces/executionmanager/)
 - [`ExecutionAttemptManager`](/api/execution-core/src/interfaces/executionattemptmanager/)
 - [`ExecutionInspectionManager`](/api/execution-core/src/interfaces/executioninspectionmanager/)
+- [`ExecutionIdempotencyLookupManager`](/api/execution-core/src/interfaces/executionidempotencylookupmanager/)
 - [`ExecutionReplayManager`](/api/execution-core/src/interfaces/executionreplaymanager/)
 - [`ExecutionContinuationManager`](/api/execution-core/src/interfaces/executioncontinuationmanager/)
 
@@ -417,7 +418,7 @@ payload fails with the same idempotency conflict as create().
 
 #### Implementation of
 
-[`ExecutionManager`](/api/execution-core/src/interfaces/executionmanager/).[`findMatching`](/api/execution-core/src/interfaces/executionmanager/#findmatching)
+[`ExecutionIdempotencyLookupManager`](/api/execution-core/src/interfaces/executionidempotencylookupmanager/).[`findMatching`](/api/execution-core/src/interfaces/executionidempotencylookupmanager/#findmatching)
 
 ---
 

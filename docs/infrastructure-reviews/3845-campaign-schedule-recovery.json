@@ -6,7 +6,7 @@
       "classification": "pure-contract",
       "reason": "Recover an existing campaign schedule through the execution manager without introducing a scheduler or provider dependency.",
       "files": {
-        "packages/engagement-core/src/libs/CampaignServices.ts": "5436e183c8382241481bfc2c07b3737822986f368dc626eeef07ae32ecd61bc4"
+        "packages/engagement-core/src/libs/CampaignServices.ts": "b5fda2a314dc3b28865c9fe15f7736ae10697f85a72af68243b978c702c0b53a"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -42,10 +42,11 @@
     {
       "package": "execution-core",
       "classification": "pure-contract",
-      "reason": "Expose a read-only matching operation over the existing execution store and idempotency fingerprint contract.",
+      "reason": "Add an optional read-only lookup capability over the existing execution store and idempotency fingerprint contract.",
       "files": {
-        "packages/execution-core/src/libs/ExecutionManagerImpl.ts": "0a455be4efc2ffda255b8daf213007fa1032309398aa91b1f0b91ca8a11e50fd",
-        "packages/execution-core/src/libs/interfaces/ExecutionManager.ts": "b45555f21df49cfcc007f30266b10493a9b566d986fac9bd05463a3b44bf56e0"
+        "packages/execution-core/src/index.ts": "6043618300b1716e936865146de903b1e31bfdc73d1ca36556b6fb19069d2241",
+        "packages/execution-core/src/libs/ExecutionManagerImpl.ts": "90b0a6f59c4c6d378f70bac5d11070656778f58388891af87f49e4c15c92ee1c",
+        "packages/execution-core/src/libs/interfaces/ExecutionManager.ts": "b02742f7fc1ed4c4d83ad410ac1ea725e7747eb9a1cc2717e151d07afa0183af"
       },
       "catalogRuntimes": [],
       "profiles": {
@@ -69,38 +70,6 @@
           "providers": [],
           "constraints": [],
           "references": ["packages/execution-core/src/tests/ExecutionManagerImpl.spec.ts"]
-        }
-      }
-    },
-    {
-      "package": "etl-core",
-      "classification": "pure-contract",
-      "reason": "Forward the execution manager's new read operation to the existing pipeline runtime without changing execution ownership.",
-      "files": {
-        "packages/etl-core/src/pipeline/definePipeline.ts": "69e451ef4eb46f40c8d41757ae041b377ef7e2889c44bc665b94adbb0f2b5cd2"
-      },
-      "catalogRuntimes": [],
-      "profiles": {
-        "kubernetes": {
-          "result": "not-applicable",
-          "reason": "The forwarding operation does not select a Node Host or provider.",
-          "providers": [],
-          "constraints": [],
-          "references": ["packages/etl-core/src/pipeline/definePipeline.ts"]
-        },
-        "aws-lambda": {
-          "result": "not-applicable",
-          "reason": "The forwarding operation does not change Lambda invocation or execution lifetime.",
-          "providers": [],
-          "constraints": [],
-          "references": ["packages/etl-core/src/pipeline/definePipeline.ts"]
-        },
-        "cloudflare": {
-          "result": "not-applicable",
-          "reason": "The forwarding operation introduces no Workers or Node Container capability.",
-          "providers": [],
-          "constraints": [],
-          "references": ["packages/etl-core/src/pipeline/definePipeline.ts"]
         }
       }
     }

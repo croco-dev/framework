@@ -1425,6 +1425,29 @@ describe("CampaignServices", () => {
     },
   );
 
+  it("preserves future scheduling for an execution manager without lookup", async () => {
+    const publisher = new RecordingPublisher();
+    const fixture = createFixture(trialMembers(1), new RecordingCampaignStore(), publisher);
+    Object.defineProperty(fixture.executionManager, "findMatching", { value: undefined });
+    const { snapshot } = await fixture.snapshots.createSnapshot(TrialReminder, {
+      tenantId: "tenant-1",
+    });
+    const options = { scheduledFor: new Date("2026-09-01T01:00:00.000Z") };
+
+    const execution = await fixture.broadcasts.schedule(
+      TrialReminder,
+      TENANT_SCOPE,
+      snapshot.id,
+      options,
+    );
+    await fixture.time.advanceBy(2 * 60 * 60 * 1000);
+    await expect(
+      fixture.broadcasts.schedule(TrialReminder, TENANT_SCOPE, snapshot.id, options),
+    ).rejects.toThrow("scheduledFor must be in the future");
+    expect(await fixture.executionManager.list()).toEqual([execution]);
+    expect(publisher.publications.map(({ executionId }) => executionId)).toEqual([execution.id]);
+  });
+
   it("does not save or publish a new schedule at or before the current time", async () => {
     const publisher = new RecordingPublisher();
     const fixture = createFixture(trialMembers(1), new RecordingCampaignStore(), publisher);

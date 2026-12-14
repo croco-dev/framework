@@ -108,14 +108,6 @@ export interface ExecutionManager {
   create(params: CreateExecutionParams): Promise<Execution>;
 
   /**
-   * Find an existing execution without creating one. A key reused with a different type or
-   * payload fails with the same idempotency conflict as create().
-   */
-  findMatching(
-    params: Pick<CreateExecutionParams, "type" | "payload"> & { idempotencyKey: string },
-  ): Promise<Execution | null>;
-
-  /**
    * Start an execution (transition to 'running').
    *
    * Sets startedAt timestamp and increments attempts counter.
@@ -205,6 +197,19 @@ export interface ExecutionManager {
    * attempt fencing keep the status-only comparison and do not block that race.
    */
   reconcileTimedOut(options?: ReconcileTimedOutOptions): Promise<ReconcileTimedOutResult>;
+}
+
+/**
+ * Optional idempotency lookup capability for execution managers.
+ */
+export interface ExecutionIdempotencyLookupManager {
+  /**
+   * Find an existing execution without creating one. A key reused with a different type or
+   * payload fails with the same idempotency conflict as create().
+   */
+  findMatching(
+    params: Pick<CreateExecutionParams, "type" | "payload"> & { idempotencyKey: string },
+  ): Promise<Execution | null>;
 }
 
 /**

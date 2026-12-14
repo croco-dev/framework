@@ -351,7 +351,6 @@ describe("SendNotificationTask", () => {
       const executionManager: ExecutionManager = {
         get: vi.fn().mockResolvedValue(runningExecution),
         create: vi.fn().mockResolvedValue(pendingExecution),
-        findMatching: vi.fn().mockRejectedValue(new Error("not used in this test")),
         start: vi.fn().mockResolvedValue(runningExecution),
         complete: vi.fn().mockResolvedValue(runningExecution),
         fail: vi.fn().mockResolvedValue(runningExecution),

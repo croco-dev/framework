@@ -504,7 +504,6 @@ export function createPipelineOperations(input: PipelineDefinition, runtime: Pip
       const facade: ExecutionManager = {
         get: (id) => runtime.executions.get(id),
         create: (params) => runtime.executions.create(params),
-        findMatching: (params) => runtime.executions.findMatching(params),
         start: (id) => runtime.executions.start(id),
         complete: (_id, result) => runtime.executions.completeAttempt(token, result),
         fail: (_id, error) =>

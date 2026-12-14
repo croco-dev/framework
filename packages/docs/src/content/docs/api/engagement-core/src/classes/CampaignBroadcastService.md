@@ -23,7 +23,7 @@ title: "CampaignBroadcastService"
 
 ##### executions
 
-[`ExecutionManager`](/api/execution-core/src/interfaces/executionmanager/)
+[`ExecutionManager`](/api/execution-core/src/interfaces/executionmanager/) & `Partial`\<[`ExecutionIdempotencyLookupManager`](/api/execution-core/src/interfaces/executionidempotencylookupmanager/)\>
 
 ##### sender
 

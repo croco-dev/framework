@@ -3,6 +3,7 @@ import type {
   ExecutionAttemptManager,
   ExecutionContinuationManager,
   ExecutionInspectionManager,
+  ExecutionIdempotencyLookupManager,
   ExecutionManager,
   ExecutionReplayManager,
   ClaimExecutionContinuationInput,
@@ -275,6 +276,7 @@ export class ExecutionManagerImpl
     ExecutionManager,
     ExecutionAttemptManager,
     ExecutionInspectionManager,
+    ExecutionIdempotencyLookupManager,
     ExecutionReplayManager,
     ExecutionContinuationManager
 {
