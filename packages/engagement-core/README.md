@@ -298,7 +298,7 @@ Upgrade broadcast workers before snapshot writers. Older workers would parse nor
 
 Snapshot creation streams the audience into an immutable, descriptor-pinned member set before any provider dispatch. Re-running the broadcast resumes from stored member outcomes and does not re-query the audience or create a second logical send for an already completed member.
 
-For one absolute future run, inject a `CampaignExecutionPublisher` into `CampaignBroadcastService` and call `schedule()` with `scheduledFor`. The publisher receives the persisted execution ID and idempotency key, and must invoke `execute()` at the requested time. Recurring schedules and recipient-local-time fan-out are intentionally outside this contract.
+For one absolute future run, inject a `CampaignExecutionPublisher` into `CampaignBroadcastService` and call `schedule()` with `scheduledFor`. The publisher receives the persisted execution ID and idempotency key, and must invoke `execute()` at the requested time. A retry of the same schedule can republish the original execution after its scheduled time; the publisher must tolerate repeated publication with that key. A different schedule for the same snapshot conflicts. Cross-process recovery requires a shared execution store that retains the original execution. Custom execution managers must implement `ExecutionIdempotencyLookupManager` to recover a schedule after its scheduled time; managers without that capability continue to reject past schedules. Recurring schedules and recipient-local-time fan-out are intentionally outside this contract.
 
 ## Optional contact budgets
 

@@ -382,6 +382,10 @@ attempt가 시작되어 상태가 원래 값으로 돌아와도 오래된 갱신
 기본 `ExecutionStore`만 구현하면 상태만 비교하므로 이러한 상태 순환 경합을 감지하지 못합니다.
 분산 worker는 attempt-capable 저장소와 `completeAttempt` 등 token 기반 API를 사용해야 합니다.
 
+### ExecutionIdempotencyLookupManager
+
+`findMatching(params)`는 멱등 키로 기존 실행만 조회합니다. 실행 타입이나 payload가 다르면 `create()`와 같은 충돌을 반환합니다. 사용자 정의 실행 관리자가 예약 시각이 지난 캠페인의 발행 복구를 지원하려면 이 선택적 기능을 구현해야 합니다.
+
 ### ExecutionInspectionManager
 
 | 메서드                  | 설명                                                 |

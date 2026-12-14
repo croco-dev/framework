@@ -9689,7 +9689,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:561:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:587:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-invalid"></a>
 
@@ -9707,7 +9707,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:536:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:562:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-not-ready"></a>
 
@@ -9725,7 +9725,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:544:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:570:5` (problem-constructor)
 
 <a id="engagement-core-campaign-execution-publisher-missing"></a>
 
@@ -9743,7 +9743,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:572:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:598:5` (problem-constructor)
 
 <a id="engagement-core-campaign-not-registered"></a>
 
@@ -9779,7 +9779,7 @@ Sources:
 
 Sources:
 
-- `packages/engagement-core/src/libs/CampaignServices.ts:525:5` (problem-constructor)
+- `packages/engagement-core/src/libs/CampaignServices.ts:551:5` (problem-constructor)
 
 <a id="engagement-core-campaign-snapshot-incomplete"></a>
 

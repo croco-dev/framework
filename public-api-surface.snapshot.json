@@ -17740,6 +17740,11 @@
               "source": "./libs/types"
             },
             {
+              "name": "ExecutionIdempotencyLookupManager",
+              "exportKind": "named",
+              "source": "./libs/interfaces/ExecutionManager"
+            },
+            {
               "name": "ExecutionInspectionManager",
               "exportKind": "named",
               "source": "./libs/interfaces/ExecutionManager"

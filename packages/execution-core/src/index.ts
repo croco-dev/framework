@@ -50,6 +50,7 @@ export type {
   ExecutionAttemptManager,
   ExecutionContinuationManager,
   ExecutionInspectionManager,
+  ExecutionIdempotencyLookupManager,
   ExecutionManager,
   ExecutionReplayManager,
   ClaimExecutionContinuationInput,

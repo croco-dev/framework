@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "engagement-core",
+      "classification": "pure-contract",
+      "reason": "Recover an existing campaign schedule through the execution manager without introducing a scheduler or provider dependency.",
+      "files": {
+        "packages/engagement-core/src/libs/CampaignServices.ts": "b5fda2a314dc3b28865c9fe15f7736ae10697f85a72af68243b978c702c0b53a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Matching the original schedule uses the same execution store and publisher ports on any Node host.",
+          "providers": [],
+          "constraints": [
+            "Cross-process recovery requires a shared store that retains the execution and a publisher that tolerates repeated requests."
+          ],
+          "references": ["packages/engagement-core/src/tests/CampaignServices.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Schedule recovery does not change Lambda invocation, timing, or shutdown behavior.",
+          "providers": [],
+          "constraints": [
+            "Cross-invocation recovery requires the original execution to remain in a shared store."
+          ],
+          "references": ["packages/engagement-core/src/tests/CampaignServices.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Schedule recovery does not require Workers or Node Container-specific capabilities.",
+          "providers": [],
+          "constraints": [
+            "Cross-isolate recovery requires a shared store and duplicate-safe publication."
+          ],
+          "references": ["packages/engagement-core/src/tests/CampaignServices.spec.ts"]
+        }
+      }
+    },
+    {
+      "package": "execution-core",
+      "classification": "pure-contract",
+      "reason": "Add an optional read-only lookup capability over the existing execution store and idempotency fingerprint contract.",
+      "files": {
+        "packages/execution-core/src/index.ts": "6043618300b1716e936865146de903b1e31bfdc73d1ca36556b6fb19069d2241",
+        "packages/execution-core/src/libs/ExecutionManagerImpl.ts": "90b0a6f59c4c6d378f70bac5d11070656778f58388891af87f49e4c15c92ee1c",
+        "packages/execution-core/src/libs/interfaces/ExecutionManager.ts": "b02742f7fc1ed4c4d83ad410ac1ea725e7747eb9a1cc2717e151d07afa0183af"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The read uses the existing store interface and changes no Node host or database capabilities.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/execution-core/src/tests/ExecutionManagerImpl.spec.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Matching a persisted execution does not change the Lambda host lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/execution-core/src/tests/ExecutionManagerImpl.spec.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The read adds no Workers or Node Container-specific dependency or persistence format.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/execution-core/src/tests/ExecutionManagerImpl.spec.ts"]
+        }
+      }
+    }
+  ]
+}

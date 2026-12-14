@@ -200,6 +200,19 @@ export interface ExecutionManager {
 }
 
 /**
+ * Optional idempotency lookup capability for execution managers.
+ */
+export interface ExecutionIdempotencyLookupManager {
+  /**
+   * Find an existing execution without creating one. A key reused with a different type or
+   * payload fails with the same idempotency conflict as create().
+   */
+  findMatching(
+    params: Pick<CreateExecutionParams, "type" | "payload"> & { idempotencyKey: string },
+  ): Promise<Execution | null>;
+}
+
+/**
  * Optional inspection capabilities for execution managers.
  */
 export interface ExecutionInspectionManager {
