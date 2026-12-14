@@ -1215,6 +1215,7 @@ describe("ReferralService", () => {
       policy: "voluntary-decline",
     });
     expect(canceled.state).toBe("benefits-partial");
+    await expect(service.hasReturnableBenefit(claimed.attribution.id)).resolves.toBe(false);
     await expect(service.funnelCounts({ programId: "referral-welcome" })).resolves.toEqual({
       clicks: 0,
       claims: 1,
@@ -1226,6 +1227,7 @@ describe("ReferralService", () => {
     expect(intents.find((intent) => intent.side === "recipient")?.status).toBe("canceled");
     const fulfilled = await service.fulfillBenefits({ attributionId: claimed.attribution.id });
     expect(fulfilled.state).toBe("fulfilled");
+    await expect(service.hasReturnableBenefit(claimed.attribution.id)).resolves.toBe(true);
     const returned = await service.returnBenefitSide({
       attributionId: claimed.attribution.id,
       side: "referrer",
@@ -1238,6 +1240,7 @@ describe("ReferralService", () => {
       attributionId: claimed.attribution.id,
     });
     expect(afterReturn.find((intent) => intent.side === "referrer")?.status).toBe("returned");
+    await expect(service.hasReturnableBenefit(claimed.attribution.id)).resolves.toBe(false);
     await expect(service.funnelCounts({ programId: "referral-welcome" })).resolves.toEqual({
       clicks: 0,
       claims: 1,
@@ -1268,6 +1271,7 @@ describe("ReferralService", () => {
       recipient: recipient(),
     });
     await service.fulfillBenefits({ attributionId: claimed.attribution.id });
+    await expect(service.hasReturnableBenefit(claimed.attribution.id)).resolves.toBe(false);
     await expect(
       service.returnBenefitSide({
         attributionId: claimed.attribution.id,

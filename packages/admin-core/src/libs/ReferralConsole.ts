@@ -120,6 +120,8 @@ export type ReferralConsoleAttributionView = {
   readonly referrer: ReferralConsoleSubjectView;
   readonly recipient: ReferralConsoleSubjectView | null;
   readonly state: ReferralAttribution["state"];
+  /** Return eligibility read by the authorized snapshot source; missing evidence does not enable the action. */
+  readonly hasReturnableBenefit?: boolean;
   readonly holdReason?: ReferralAttribution["holdReason"];
   readonly rejectReason?: ReferralAttribution["rejectReason"];
   readonly cycleIndex: number;
@@ -130,6 +132,7 @@ export type ReferralConsoleAttributionView = {
 export function createReferralConsoleAttributionView(
   attribution: ReferralAttribution,
   grantedPermissions: readonly string[],
+  hasReturnableBenefit?: boolean,
 ): ReferralConsoleAttributionView {
   return {
     id: attribution.id,
@@ -141,6 +144,7 @@ export function createReferralConsoleAttributionView(
       ? resolveReferralConsoleSubject(attribution.recipient, grantedPermissions)
       : null,
     state: attribution.state,
+    ...(hasReturnableBenefit === undefined ? {} : { hasReturnableBenefit }),
     holdReason: attribution.holdReason,
     rejectReason: attribution.rejectReason,
     cycleIndex: attribution.cycleIndex,
@@ -454,29 +458,34 @@ export function createReferralConsoleActions(
   }
   for (const attribution of snapshot.attributions) {
     if (
-      attribution.state !== "benefits-pending" &&
-      attribution.state !== "benefits-partial" &&
-      attribution.state !== "qualified"
+      attribution.state === "benefits-pending" ||
+      attribution.state === "benefits-partial" ||
+      attribution.state === "qualified"
+    ) {
+      const cancelAllowed = grantedPermissions.includes(REFERRAL_CONSOLE_WRITE_PERMISSION);
+      actions.push({
+        kind: "cancel-benefit",
+        targetId: attribution.id,
+        scope: snapshot.scope,
+        permission: REFERRAL_CONSOLE_WRITE_PERMISSION,
+        allowed: cancelAllowed,
+        reason: cancelAllowed
+          ? "Cancel a pending benefit side with an explicit policy before any grant completed"
+          : `Missing ${REFERRAL_CONSOLE_WRITE_PERMISSION} permission`,
+        auditEvent: "referrals.admin.cancel-benefit",
+        possibleProblems: [
+          "referral-core/attribution-not-found",
+          "referral-core/attribution-state-conflict",
+          "referral-core/program-invalid",
+        ],
+      });
+    }
+    if (
+      attribution.hasReturnableBenefit !== true ||
+      (attribution.state !== "fulfilled" && attribution.state !== "benefits-partial")
     ) {
       continue;
     }
-    const cancelAllowed = grantedPermissions.includes(REFERRAL_CONSOLE_WRITE_PERMISSION);
-    actions.push({
-      kind: "cancel-benefit",
-      targetId: attribution.id,
-      scope: snapshot.scope,
-      permission: REFERRAL_CONSOLE_WRITE_PERMISSION,
-      allowed: cancelAllowed,
-      reason: cancelAllowed
-        ? "Cancel a pending benefit side with an explicit policy before any grant completed"
-        : `Missing ${REFERRAL_CONSOLE_WRITE_PERMISSION} permission`,
-      auditEvent: "referrals.admin.cancel-benefit",
-      possibleProblems: [
-        "referral-core/attribution-not-found",
-        "referral-core/attribution-state-conflict",
-        "referral-core/program-invalid",
-      ],
-    });
     const returnAllowed = grantedPermissions.includes(REFERRAL_CONSOLE_RESOLVE_PERMISSION);
     actions.push({
       kind: "return-benefit",

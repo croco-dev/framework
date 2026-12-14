@@ -262,21 +262,31 @@ describe("ReferralBenefitReturn", () => {
     },
   );
 
-  it("keeps an uncertain return locked when the port cannot query a receipt", async () => {
-    let calls = 0;
-    const { service, request, restart } = await setup({
-      ...grants,
-      reverse: async () => {
-        calls++;
-        throw new Error("disconnected");
-      },
-    });
-    await expect(service.returnBenefitSide(request)).rejects.toThrow(/disconnected/);
-    await expect(
-      restart().returnBenefitSide({ ...request, returnIdempotencyKey: "retry" }),
-    ).rejects.toThrow(/pending or uncertain/);
-    expect(calls).toBe(1);
-  });
+  it.each([false, true])(
+    "keeps a return locked after response loss (receipt lookup: %s)",
+    async (canLookup) => {
+      let calls = 0;
+      const { service, request, restart } = await setup({
+        ...grants,
+        fulfill: async (input) =>
+          input.intent.side === "recipient"
+            ? { outcome: "skipped", reason: "recipient declined" }
+            : grants.fulfill(input),
+        reverse: async () => {
+          calls++;
+          throw new Error("disconnected");
+        },
+        ...(canLookup ? { checkReturn: async () => null } : {}),
+      });
+      await expect(service.returnBenefitSide(request)).rejects.toThrow(/disconnected/);
+      const restarted = restart();
+      await expect(restarted.hasReturnableBenefit(request.attributionId)).resolves.toBe(canLookup);
+      await expect(
+        restarted.returnBenefitSide({ ...request, returnIdempotencyKey: "retry" }),
+      ).rejects.toThrow(/pending or uncertain/);
+      expect(calls).toBe(1);
+    },
+  );
 
   it("recovers a failed local return commit from a receipt without repeating the debit", async () => {
     class FailReturnCommitStore extends InMemoryReferralStore {

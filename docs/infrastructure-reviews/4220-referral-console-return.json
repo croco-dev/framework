@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-core",
+      "classification": "pure-contract",
+      "reason": "Console action availability uses an authorized referral snapshot; it adds no host API, storage, or lifecycle requirement.",
+      "files": {
+        "packages/admin-core/src/libs/ReferralConsole.ts": "febcf1be20a2ceeb5edc7b413b4b3384ecbad988aa9323469fddf3c82435cae2"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Console action availability uses an authorized referral snapshot; it adds no host API, storage, or lifecycle requirement.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "examples/referral-program/src/server.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Console action availability uses an authorized referral snapshot; it adds no host API, storage, or lifecycle requirement.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "examples/referral-program/src/server.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Console action availability uses an authorized referral snapshot; it adds no host API, storage, or lifecycle requirement.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "examples/referral-program/src/server.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "referral-core",
+      "classification": "pure-contract",
+      "reason": "The service reads return availability through the existing referral store and fulfillment contracts; no provider behavior, storage format, or host capability changes.",
+      "files": {
+        "packages/referral-core/src/libs/ReferralService.ts": "e1aa37a4d27e56be595458793bed3a196b914c8550f4a52741910d5cabfe721d"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The service reads return availability through the existing referral store and fulfillment contracts; no provider behavior, storage format, or host capability changes.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/libs/ReferralStore.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The service reads return availability through the existing referral store and fulfillment contracts; no provider behavior, storage format, or host capability changes.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/libs/ReferralStore.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The service reads return availability through the existing referral store and fulfillment contracts; no provider behavior, storage format, or host capability changes.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/referral-core/src/libs/ReferralService.ts",
+            "packages/referral-core/src/libs/ReferralStore.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

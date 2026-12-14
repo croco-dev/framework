@@ -89,6 +89,99 @@ describe("Referral console", () => {
     expect(withResolve.find((action) => action.kind === "resolve-attribution")?.allowed).toBe(true);
   });
 
+  it.each([
+    { state: "fulfilled", hasReturnableBenefit: true, returnAllowed: true, cancelListed: false },
+    {
+      state: "fulfilled",
+      hasReturnableBenefit: false,
+      returnAllowed: undefined,
+      cancelListed: false,
+    },
+    {
+      state: "benefits-partial",
+      hasReturnableBenefit: true,
+      returnAllowed: true,
+      cancelListed: true,
+    },
+    {
+      state: "benefits-partial",
+      hasReturnableBenefit: false,
+      returnAllowed: undefined,
+      cancelListed: true,
+    },
+    {
+      state: "benefits-pending",
+      hasReturnableBenefit: false,
+      returnAllowed: undefined,
+      cancelListed: true,
+    },
+    {
+      state: "qualified",
+      hasReturnableBenefit: false,
+      returnAllowed: undefined,
+      cancelListed: true,
+    },
+    {
+      state: "indeterminate",
+      hasReturnableBenefit: true,
+      returnAllowed: undefined,
+      cancelListed: false,
+    },
+    {
+      state: "benefits-partial",
+      hasReturnableBenefit: undefined,
+      returnAllowed: undefined,
+      cancelListed: true,
+    },
+  ] as const)(
+    "lists benefit actions for $state with return availability $hasReturnableBenefit",
+    ({ state, hasReturnableBenefit, returnAllowed, cancelListed }) => {
+      const now = new Date("2026-02-01T00:00:00Z");
+      const snapshot = {
+        scope: { appId: "shop", environment: "production" },
+        generatedAt: now,
+        programs: [],
+        links: [],
+        attributions: [
+          {
+            id: "attr-1",
+            linkId: "link-1",
+            programId: "referral-welcome",
+            programVersion: 1,
+            referrer: {
+              kind: "customer",
+              id: "***",
+              maskedId: "re***r1",
+              tenantId: "tenant-a",
+              appId: "shop",
+              environment: "production",
+            },
+            recipient: null,
+            state,
+            hasReturnableBenefit,
+            cycleIndex: 1,
+            claimedAt: now,
+            updatedAt: now,
+          },
+        ],
+        funnel: { clicks: 1, claims: 1, signups: 1, qualified: 1, fulfilled: 0 },
+        nextShareCycle: "cycle-2",
+      };
+      const permissions = ["referrals:read", "referrals:write"];
+      const actions = createReferralConsoleActions(snapshot, [...permissions, "referrals:resolve"]);
+      expect(actions.find((action) => action.kind === "return-benefit")?.allowed).toBe(
+        returnAllowed,
+      );
+      expect(actions.some((action) => action.kind === "cancel-benefit")).toBe(cancelListed);
+      if (returnAllowed) {
+        const restrictedActions = createReferralConsoleActions(snapshot, permissions);
+        expect(restrictedActions.find((action) => action.kind === "return-benefit")?.allowed).toBe(
+          false,
+        );
+      }
+    },
+  );
+
   it("requires verified grant refs for both sides when fulfilling", () => {
     expect(() =>
       assertReferralConsoleActionRequest({
