@@ -80,6 +80,7 @@ describe("Croco root runner", () => {
 
   it.each([
     ["make", "controller", "Example", "--dryrun"],
+    ["make", "controller", "--dryrun", "--help"],
     ["make", "controller", "Example", "--dry"],
     ["make", "controller", "Example", "--preview"],
     ["create", "domain", "Example", "--preview=true"],

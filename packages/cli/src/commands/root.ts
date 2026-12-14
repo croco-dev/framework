@@ -84,6 +84,7 @@ export async function runCroco(
     }
 
     if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
+      await validateGeneratorOptions(rawArgs.filter((arg) => arg !== "--help" && arg !== "-h"));
       const helpCommandIndex = findRootCommandIndex(rawArgs);
       const helpArgs = helpCommandIndex === undefined ? [] : rawArgs.slice(helpCommandIndex);
       runtime.stdout(`${await renderHelpUsage(command, helpArgs)}\n`);
@@ -139,19 +140,11 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
     args: {
       ...GLOBAL_OPTIONS,
     },
-    setup({ rawArgs }) {
+    async setup({ rawArgs }) {
+      await validateGeneratorOptions(rawArgs);
       // Match Citty's dispatch before it discards arguments preceding the command names.
       const dispatchIndex = rawArgs.findIndex((arg) => !arg.startsWith("-"));
       const dispatchName = rawArgs[dispatchIndex];
-      if (dispatchName && GENERATOR_GROUPS.includes(dispatchName)) {
-        const prefix = dispatchIndex > 0 ? rawArgs[0] : rawArgs[1];
-        if (prefix?.startsWith("-")) {
-          throw createCliError(
-            `Pass ${prefix.split("=", 1)[0]} after the generator subcommand.`,
-            "E_GENERATOR_ARGUMENTS",
-          );
-        }
-      }
       if (dispatchName === "contracts" || dispatchName === "test") {
         const childIndex = rawArgs.findIndex(
           (arg, index) => index > dispatchIndex && !arg.startsWith("-"),
@@ -196,21 +189,9 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
         "Inspect registered public pages",
         async () => (await import("./seo.js")).seo as LoadedCommand,
       ),
-      make: lazyCommand(
-        "make",
-        "Generate application source files",
-        async () => (await import("./make.js")).make as LoadedCommand,
-      ),
-      create: lazyCommand(
-        "create",
-        "Create Croco project files",
-        async () => (await import("./create.js")).create as LoadedCommand,
-      ),
-      generate: lazyCommand(
-        "generate",
-        "Generate bundled Croco scaffolds",
-        async () => (await import("./generate.js")).generate as LoadedCommand,
-      ),
+      make: lazyCommand("make", "Generate application source files", GENERATORS.make),
+      create: lazyCommand("create", "Create Croco project files", GENERATORS.create),
+      generate: lazyCommand("generate", "Generate bundled Croco scaffolds", GENERATORS.generate),
       codegen: lazyCommand(
         "codegen",
         "Generate Croco clients and specs",
@@ -473,11 +454,25 @@ function findCommandIndex(
     : undefined;
 }
 
-const GENERATOR_GROUPS = ["make", "create", "generate"];
+const GENERATORS = {
+  make: async () => (await import("./make.js")).make as LoadedCommand,
+  create: async () => (await import("./create.js")).create as LoadedCommand,
+  generate: async () => (await import("./generate.js")).generate as LoadedCommand,
+};
 
-async function validateGeneratorOptions(group: LoadedCommand, rawArgs: readonly string[]) {
-  const name = rawArgs[0];
+async function validateGeneratorOptions(rawArgs: readonly string[]) {
+  const groupName = rawArgs.find((arg) => !arg.startsWith("-"));
+  if (!groupName || !Object.hasOwn(GENERATORS, groupName)) return;
+  const name = rawArgs[1];
+  const prefix = rawArgs[0] === groupName ? name : rawArgs[0];
+  if (prefix?.startsWith("-")) {
+    throw createCliError(
+      `Pass ${prefix.split("=", 1)[0]} after the generator subcommand.`,
+      "E_GENERATOR_ARGUMENTS",
+    );
+  }
   if (!name) return;
+  const group = await GENERATORS[groupName as keyof typeof GENERATORS]();
 
   const children = await resolveValue(group.subCommands);
   const child: CommandDef | undefined = await resolveValue(children?.[name]);
@@ -512,7 +507,6 @@ function lazyCommand(name: string, description: string, loadCommand: CommandLoad
     },
     async run({ rawArgs, data }) {
       const command = await loadCommand();
-      if (GENERATOR_GROUPS.includes(name)) await validateGeneratorOptions(command, rawArgs);
       await runCommand(command, { rawArgs, data });
     },
   }) as LoadedCommand;

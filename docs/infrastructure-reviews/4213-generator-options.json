@@ -6,7 +6,7 @@
       "classification": "pure-contract",
       "reason": "The Node CLI rejects invalid options before generating files. Generated code and application runtime support are unchanged.",
       "files": {
-        "packages/cli/src/commands/root.ts": "e06530265089670981aaf4b7a73dd2702c11e84ccd61ff4049c7128eb52d856b"
+        "packages/cli/src/commands/root.ts": "2fc89bc50d9ee6df491ad8019888f490a989a3107a873d4f6761a7c61961da8e"
       },
       "catalogRuntimes": [],
       "profiles": {
