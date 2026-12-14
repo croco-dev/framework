@@ -133,6 +133,8 @@ does not implement that contract.
 | `ops check\|status <url>`               | Validate or inspect operational endpoints        |
 | `test plan --changed <base>`            | Explain conservative changed-test selection      |
 
+For `make`, `create`, and `generate`, put options after the subcommand, for example `croco make controller User --dry-run`. Unknown or misplaced options exit with code 1 before writing files. Both `--dryRun` and `--dry-run` preview changes.
+
 ### make — Application Artifacts
 
 Creates a single source file under `apps/api-server/src/`:

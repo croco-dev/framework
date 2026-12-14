@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The Node CLI rejects invalid options before generating files. Generated code and application runtime support are unchanged.",
+      "files": {
+        "packages/cli/src/commands/root.ts": "2fc89bc50d9ee6df491ad8019888f490a989a3107a873d4f6761a7c61961da8e"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Local option validation does not use Kubernetes resources or the Node application host lifecycle.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/root.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Generation runs outside Lambda invocations and needs no Lambda storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/root.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "CLI options are checked outside Workers and Containers without Cloudflare bindings or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/root.ts"]
+        }
+      }
+    }
+  ]
+}

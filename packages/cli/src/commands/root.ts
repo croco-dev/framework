@@ -84,6 +84,7 @@ export async function runCroco(
     }
 
     if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
+      await validateGeneratorOptions(rawArgs.filter((arg) => arg !== "--help" && arg !== "-h"));
       const helpCommandIndex = findRootCommandIndex(rawArgs);
       const helpArgs = helpCommandIndex === undefined ? [] : rawArgs.slice(helpCommandIndex);
       runtime.stdout(`${await renderHelpUsage(command, helpArgs)}\n`);
@@ -139,7 +140,8 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
     args: {
       ...GLOBAL_OPTIONS,
     },
-    setup({ rawArgs }) {
+    async setup({ rawArgs }) {
+      await validateGeneratorOptions(rawArgs);
       // Match Citty's dispatch before it discards arguments preceding the command names.
       const dispatchIndex = rawArgs.findIndex((arg) => !arg.startsWith("-"));
       const dispatchName = rawArgs[dispatchIndex];
@@ -187,21 +189,9 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
         "Inspect registered public pages",
         async () => (await import("./seo.js")).seo as LoadedCommand,
       ),
-      make: lazyCommand(
-        "make",
-        "Generate application source files",
-        async () => (await import("./make.js")).make as LoadedCommand,
-      ),
-      create: lazyCommand(
-        "create",
-        "Create Croco project files",
-        async () => (await import("./create.js")).create as LoadedCommand,
-      ),
-      generate: lazyCommand(
-        "generate",
-        "Generate bundled Croco scaffolds",
-        async () => (await import("./generate.js")).generate as LoadedCommand,
-      ),
+      make: lazyCommand("make", "Generate application source files", GENERATORS.make),
+      create: lazyCommand("create", "Create Croco project files", GENERATORS.create),
+      generate: lazyCommand("generate", "Generate bundled Croco scaffolds", GENERATORS.generate),
       codegen: lazyCommand(
         "codegen",
         "Generate Croco clients and specs",
@@ -462,6 +452,51 @@ function findCommandIndex(
   return cittyCommandIndex !== -1 && matchesCommand(rawArgs[cittyCommandIndex] ?? "")
     ? cittyCommandIndex
     : undefined;
+}
+
+const GENERATORS = {
+  make: async () => (await import("./make.js")).make as LoadedCommand,
+  create: async () => (await import("./create.js")).create as LoadedCommand,
+  generate: async () => (await import("./generate.js")).generate as LoadedCommand,
+};
+
+async function validateGeneratorOptions(rawArgs: readonly string[]) {
+  const groupName = rawArgs.find((arg) => !arg.startsWith("-"));
+  if (!groupName || !Object.hasOwn(GENERATORS, groupName)) return;
+  const name = rawArgs[1];
+  const prefix = rawArgs[0] === groupName ? name : rawArgs[0];
+  if (prefix?.startsWith("-")) {
+    throw createCliError(
+      `Pass ${prefix.split("=", 1)[0]} after the generator subcommand.`,
+      "E_GENERATOR_ARGUMENTS",
+    );
+  }
+  if (!name) return;
+  const group = await GENERATORS[groupName as keyof typeof GENERATORS]();
+
+  const children = await resolveValue(group.subCommands);
+  const child: CommandDef | undefined = await resolveValue(children?.[name]);
+  if (!child) return;
+  const definitions = await resolveValue(child.args);
+  const options = new Set<string>();
+  for (const [key, definition] of Object.entries(definitions ?? {})) {
+    if (definition.type === "positional") continue;
+    const kebab = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    options.add(`--${key}`);
+    options.add(`--${kebab}`);
+    if (definition.type === "boolean") {
+      options.add(`--no-${key}`);
+      options.add(`--no-${kebab}`);
+    }
+  }
+  for (const arg of rawArgs) {
+    if (arg === "--") break;
+    if (!arg.startsWith("-")) continue;
+    const [option] = arg.split("=", 1);
+    if (!option || !options.has(option)) {
+      throw createCliError(`Unknown option: ${option}`, "E_GENERATOR_ARGUMENTS");
+    }
+  }
 }
 
 function lazyCommand(name: string, description: string, loadCommand: CommandLoader): LoadedCommand {

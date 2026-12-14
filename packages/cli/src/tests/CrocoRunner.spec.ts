@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +76,58 @@ describe("Croco root runner", () => {
     expect(result).toEqual({ exitCode: 0 });
     expect(stdout).toEqual(["No Croco workspace detected. Run from a Croco project."]);
     expect(stderr).toEqual([]);
+  });
+
+  it.each([
+    ["make", "controller", "Example", "--dryrun"],
+    ["make", "controller", "--dryrun", "--help"],
+    ["make", "controller", "Example", "--dry"],
+    ["make", "controller", "Example", "--preview"],
+    ["create", "domain", "Example", "--preview=true"],
+    ["make", "event", "Example", "-x"],
+    ["create", "domain", "Example", "--mode"],
+    ["generate", "scaffold", "Example", "--dryrun"],
+    ["--dryrun", "make", "controller", "Example"],
+    ["make", "--preview", "controller", "Example"],
+  ])("rejects %s %s %s %s before writing", async (...argv) => {
+    const cwd = createCliWorkspace();
+    const stderr: string[] = [];
+    const result = await runCroco(argv, {
+      cwd,
+      stdout: vi.fn(),
+      stderr: (message) => stderr.push(message),
+    });
+
+    expect(existsSync(join(cwd, "apps", "api-server", "src"))).toBe(false);
+    expect(result.exitCode).toBe(1);
+    expect(stderr.join("\n")).toContain(argv.find((arg) => arg.startsWith("-"))?.split("=")[0]);
+  });
+
+  it.each(["--dryRun", "--dry-run"])("previews with %s in the explicit workspace", async (flag) => {
+    const cwd = createCliWorkspace();
+    const stdout: string[] = [];
+    const result = await runCroco(["make", "controller", "Example", flag, "--cwd", cwd], {
+      cwd: createTemporaryDirectory(),
+      stdout: (message) => stdout.push(message),
+      stderr: vi.fn(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(stdout.join("\n")).toContain(`[Dry run] Would create: ${cwd}`);
+    expect(existsSync(join(cwd, "apps", "api-server", "src"))).toBe(false);
+  });
+
+  it("accepts generator-specific boolean negation", async () => {
+    const cwd = createCliWorkspace();
+    const stdout: string[] = [];
+    const result = await runCroco(["create", "domain", "Example", "--no-register", "--dry-run"], {
+      cwd,
+      stdout: (message) => stdout.push(message),
+      stderr: vi.fn(),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(stdout.join("\n")).toContain("[Dry run]");
+    expect(existsSync(join(cwd, "apps", "api-server", "src"))).toBe(false);
   });
 
   it("preserves generated-file output across write states", async () => {
@@ -252,6 +304,9 @@ function createCliWorkspace(): string {
     join(apiServerDirectory, "package.json"),
     JSON.stringify({
       dependencies: {
+        "@croco/events-core": "workspace:*",
+        "@croco/framework-context": "workspace:*",
+        "@croco/repository-core": "workspace:*",
         "@croco/protocols-rest": "workspace:*",
         "@croco/transports-http": "workspace:*",
       },
