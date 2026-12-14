@@ -143,6 +143,15 @@ function createBoundCrocoCommand(runtime: CrocoCommandRuntime): CommandDef<typeo
       // Match Citty's dispatch before it discards arguments preceding the command names.
       const dispatchIndex = rawArgs.findIndex((arg) => !arg.startsWith("-"));
       const dispatchName = rawArgs[dispatchIndex];
+      if (dispatchName && GENERATOR_GROUPS.includes(dispatchName)) {
+        const prefix = dispatchIndex > 0 ? rawArgs[0] : rawArgs[1];
+        if (prefix?.startsWith("-")) {
+          throw createCliError(
+            `Pass ${prefix.split("=", 1)[0]} after the generator subcommand.`,
+            "E_GENERATOR_ARGUMENTS",
+          );
+        }
+      }
       if (dispatchName === "contracts" || dispatchName === "test") {
         const childIndex = rawArgs.findIndex(
           (arg, index) => index > dispatchIndex && !arg.startsWith("-"),
@@ -464,6 +473,37 @@ function findCommandIndex(
     : undefined;
 }
 
+const GENERATOR_GROUPS = ["make", "create", "generate"];
+
+async function validateGeneratorOptions(group: LoadedCommand, rawArgs: readonly string[]) {
+  const name = rawArgs[0];
+  if (!name) return;
+
+  const children = await resolveValue(group.subCommands);
+  const child: CommandDef | undefined = await resolveValue(children?.[name]);
+  if (!child) return;
+  const definitions = await resolveValue(child.args);
+  const options = new Set<string>();
+  for (const [key, definition] of Object.entries(definitions ?? {})) {
+    if (definition.type === "positional") continue;
+    const kebab = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    options.add(`--${key}`);
+    options.add(`--${kebab}`);
+    if (definition.type === "boolean") {
+      options.add(`--no-${key}`);
+      options.add(`--no-${kebab}`);
+    }
+  }
+  for (const arg of rawArgs) {
+    if (arg === "--") break;
+    if (!arg.startsWith("-")) continue;
+    const [option] = arg.split("=", 1);
+    if (!option || !options.has(option)) {
+      throw createCliError(`Unknown option: ${option}`, "E_GENERATOR_ARGUMENTS");
+    }
+  }
+}
+
 function lazyCommand(name: string, description: string, loadCommand: CommandLoader): LoadedCommand {
   return defineCommand({
     meta: {
@@ -472,6 +512,7 @@ function lazyCommand(name: string, description: string, loadCommand: CommandLoad
     },
     async run({ rawArgs, data }) {
       const command = await loadCommand();
+      if (GENERATOR_GROUPS.includes(name)) await validateGeneratorOptions(command, rawArgs);
       await runCommand(command, { rawArgs, data });
     },
   }) as LoadedCommand;
