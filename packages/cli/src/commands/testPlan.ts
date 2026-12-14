@@ -27,6 +27,7 @@ const DEFAULT_BASELINE = "ci-reports/changed-test-plan/baseline.json";
 
 const TEST_PLAN_OPTIONS = {
   changed: { type: "string", description: "Git base revision to compare with HEAD" },
+  cwd: { type: "string", description: "Working directory for Git and plan artifacts" },
   graph: { type: "string", description: `Head assurance graph (default: ${DEFAULT_GRAPH})` },
   evidence: {
     type: "string",
@@ -61,6 +62,7 @@ export type TestPlanIo = {
 
 type TestPlanOptions = {
   readonly changed: string;
+  readonly cwd: string | null;
   readonly graph: string;
   readonly evidence: string;
   readonly fullEvidence: string | null;
@@ -78,19 +80,40 @@ type ParseResult =
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "run"; readonly options: TestPlanOptions };
 
-function createDefaultIo(): TestPlanIo {
+function createTestPlanIo(overrides: Partial<TestPlanIo>, directory: string | null): TestPlanIo {
   const runtime = getCrocoCommandRuntime();
+  const base = overrides.cwd ?? runtime.cwd;
+  const cwd = directory === null ? base : resolve(base, directory);
+  let gitEnv: NodeJS.ProcessEnv | undefined;
   return {
-    cwd: runtime.cwd,
     stdout: runtime.stdout,
     stderr: runtime.stderr,
     exists: existsSync,
     readFile: (path) => readFileSync(path, "utf8"),
     writeFile: (path, content) => writeFileSync(path, content),
     mkdir: (path) => mkdirSync(path, { recursive: true }),
-    git: (args) =>
-      execFileSync("git", [...args], { encoding: "utf8", env: getCrocoCommandRuntime().env }),
+    git: (args) => {
+      gitEnv ??= gitEnvironmentForDirectory(cwd, runtime.env);
+      return execFileSync("git", [...args], { cwd, encoding: "utf8", env: gitEnv });
+    },
+    ...overrides,
+    cwd,
   };
+}
+
+function gitEnvironmentForDirectory(cwd: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  for (const name in env) {
+    if (!name.startsWith("GIT_") || env[name] === undefined) continue;
+    const localVariables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
+      cwd,
+      encoding: "utf8",
+      env,
+    });
+    const scopedEnv = { ...env };
+    for (const variable of localVariables.trim().split(/\s+/)) delete scopedEnv[variable];
+    return scopedEnv;
+  }
+  return env;
 }
 
 export const testPlan = defineCommand({
@@ -108,8 +131,8 @@ export function runTestPlan(
   args: readonly string[],
   ioOverrides: Partial<TestPlanIo> = {},
 ): number {
-  const io = { ...createDefaultIo(), ...ioOverrides };
   const parsed = parseTestPlanArgs(args);
+  const io = createTestPlanIo(ioOverrides, parsed.kind === "run" ? parsed.options.cwd : null);
   if (parsed.kind === "help") {
     printHelp(io);
     return 0;
@@ -126,7 +149,9 @@ export function runTestPlan(
   const headGraph = readOptionalGraph(graphPath, io);
   const baseGraph = readBaseGraph(options.changed, options.graph, io);
   const evidence = readOptionalEvidence(evidencePath, io);
-  const changedFiles = lines(runGit(["diff", "--name-only", options.changed, "HEAD"], io));
+  const changedFiles = lines(
+    runGit(["diff", "--name-only", "--no-relative", options.changed, "HEAD"], io),
+  );
   const plan = createChangedTestPlan({
     base: options.changed,
     head: runGit(["rev-parse", "HEAD"], io).trim() || "HEAD",
@@ -234,6 +259,7 @@ function resolveTestPlanOptions(
     kind: "run",
     options: {
       changed,
+      cwd: first("cwd") ?? null,
       graph: first("graph") ?? DEFAULT_GRAPH,
       evidence: first("evidence") ?? DEFAULT_EVIDENCE,
       fullEvidence: first("full-evidence") ?? null,
@@ -260,7 +286,7 @@ function readBaseGraph(
 ): ExecutableAssuranceGraph | undefined {
   assertRepositoryRelative(path, "--graph");
   try {
-    const content = io.git(["show", `${base}:${path}`]);
+    const content = io.git(["show", `${base}:./${path}`]);
     return parseGraph(content, `${base}:${path}`);
   } catch (error) {
     if (isMissingGitPath(error)) return undefined;
@@ -389,6 +415,7 @@ function printHelp(io: TestPlanIo): void {
 
 Options:
   --changed <base>          Git base revision to compare with HEAD
+  --cwd <dir>               Working directory for Git and plan artifacts
   --graph <path>            Head executable assurance graph (${DEFAULT_GRAPH})
   --evidence <path>         Selected/full test evidence catalog (${DEFAULT_EVIDENCE})
   --full-evidence <path>    Full-suite evidence for advisory selection-miss measurement

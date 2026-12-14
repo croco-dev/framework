@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The Node CLI resolves test plan artifacts and Git commands from one working directory. No application runtime support changes.",
+      "files": {
+        "packages/cli/src/commands/testPlan.ts": "101f0d1c896a59157ae612e3ee565a59e424c5ac761f684c6c84f7f00a2c76f0"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Test planning runs in a local Node CLI and does not use Kubernetes Host capabilities, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/testPlan.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Test planning runs outside Lambda invocations and does not use Lambda bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/testPlan.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Test planning does not run in a Workers or Container Host and requires no Cloudflare bindings, storage, or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/bin/croco.ts", "packages/cli/src/commands/testPlan.ts"]
+        }
+      }
+    }
+  ]
+}

@@ -204,6 +204,11 @@ meet `--miss-threshold`; the defaults require 20 observed runs with a zero miss 
 required evidence: overflow or unknown duration is reported with `incomplete: true` while replay commands stay
 in the plan.
 
+To plan for another checkout, run `croco test plan --changed origin/trunk --cwd ./other-checkout`.
+Git resolves the base, HEAD, and changed files in that checkout. Relative graph, evidence, and output paths
+use the same working directory. Without `--cwd`, the command uses its current working directory.
+Inherited Git repository overrides such as `GIT_DIR` do not redirect planning to another checkout.
+
 Place options after `test plan`. Value options accept both `--out plan.json` and `--out=plan.json`.
 Use `--enforce` as a standalone flag. Unknown options and malformed values fail before Git or artifact access.
 
