@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OfferCurrencyMismatchProblem, quoteDiscount } from "../index";
+import { InvalidOfferPolicyProblem, OfferCurrencyMismatchProblem, quoteDiscount } from "../index";
 
 const benefit = {
   kind: "discount-quote" as const,
@@ -10,6 +10,21 @@ const benefit = {
 };
 
 describe("quoteDiscount", () => {
+  it.each([-1, -4000, -100000])("rejects a negative charge of %i minor units", (amount) => {
+    expect(() =>
+      quoteDiscount({ benefit, charge: { amount, currency: "USD" }, provider: "polar" }),
+    ).toThrow(InvalidOfferPolicyProblem);
+  });
+
+  it("returns a zero discount for a zero charge", () => {
+    const quote = quoteDiscount({
+      benefit,
+      charge: { amount: 0, currency: "USD" },
+      provider: "polar",
+    });
+    expect(quote.discount).toEqual({ amount: 0, currency: "USD" });
+  });
+
   it("computes the percentage discount as pure minor-unit math", () => {
     const quote = quoteDiscount({
       benefit,
