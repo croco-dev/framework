@@ -814,6 +814,16 @@ export class ReferralService {
     return this.store.listBenefitIntents(filter);
   }
 
+  /** Read-only availability for an attribution the caller has already authorized. */
+  async hasReturnableBenefit(attributionId: string): Promise<boolean> {
+    const intents = await this.store.listBenefitIntents({ attributionId, statuses: ["granted"] });
+    return intents.some(({ returnOperation }) =>
+      returnOperation === undefined
+        ? this.fulfillment.reverse !== undefined
+        : this.fulfillment.checkReturn !== undefined,
+    );
+  }
+
   /**
    * Cancels a pending benefit side before any grant completed. Granted or
    * already terminal sides never cancel; an explicit policy reversal owns

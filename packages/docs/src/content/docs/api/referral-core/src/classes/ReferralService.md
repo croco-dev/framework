@@ -169,6 +169,24 @@ Funnel counts keep share intent separate from confirmed acquisition and payout.
 
 ---
 
+### hasReturnableBenefit()
+
+> **hasReturnableBenefit**(`attributionId`): `Promise`\<`boolean`\>
+
+Read-only availability for an attribution the caller has already authorized.
+
+#### Parameters
+
+##### attributionId
+
+`string`
+
+#### Returns
+
+`Promise`\<`boolean`\>
+
+---
+
 ### listAttributions()
 
 > **listAttributions**(`filter`): `Promise`\<readonly [`ReferralAttribution`](/api/referral-core/src/type-aliases/referralattribution/)[]\>

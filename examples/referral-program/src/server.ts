@@ -13,7 +13,7 @@ import { ReferralProgress, ReferralShareCard } from "@croco/frontend-react";
 import { InMemoryReferralStore, ReferralService } from "@croco/referral-core";
 import { FirstPartyReferralCreditGrantAdapter } from "@croco/referral-core/credit-grant";
 import { generateReferralToken, hashReferralToken } from "@croco/referral-core/link-token";
-import type { ReferralSubject } from "@croco/referral-core";
+import type { ReferralAttribution, ReferralSubject } from "@croco/referral-core";
 
 const referrer: ReferralSubject = {
   appId: "shop",
@@ -33,6 +33,7 @@ const recipient: ReferralSubject = {
 
 export async function runReferralProgram(): Promise<{
   readonly funnel: { readonly clicks: number; readonly qualified: number };
+  readonly consoleBeforeReturn: string;
   readonly console: string;
   readonly card: string;
 }> {
@@ -117,16 +118,6 @@ export async function runReferralProgram(): Promise<{
     now,
   });
   const fulfilled = await service.fulfillBenefits({ attributionId: qualified.id, now });
-  const returned = await service.returnBenefitSide({
-    attributionId: fulfilled.id,
-    side: "referrer",
-    policy: "operator-return-policy",
-    returnIdempotencyKey: `return:${fulfilled.id}:referrer`,
-    actorId: "operator-1",
-    reason: "fraud review reversed the referrer grant",
-    now,
-  });
-
   const funnel = await service.funnelCounts({ programId: program.id });
   const links = await store.listLinks({ programId: program.id });
   const budgetReserved = await store.readBudgetReserved(program.id, program.version);
@@ -137,12 +128,31 @@ export async function runReferralProgram(): Promise<{
     generatedAt: now,
     programs: [programView],
     links: links.map((entry) => createReferralConsoleLinkView(entry, grantedPermissions)),
-    attributions: [createReferralConsoleAttributionView(returned, grantedPermissions)],
     funnel,
     nextShareCycle: "cycle-2",
   };
-  const ready = createReferralConsoleReadyState(snapshot, grantedPermissions);
-  const console = renderToStaticMarkup(h(ReferralProgramConsole, { state: ready }));
+  const renderConsole = async (entry: ReferralAttribution): Promise<string> => {
+    const hasReturnableBenefit = await service.hasReturnableBenefit(entry.id);
+    const attributions = [
+      createReferralConsoleAttributionView(entry, grantedPermissions, hasReturnableBenefit),
+    ];
+    const state = createReferralConsoleReadyState(
+      { ...snapshot, attributions },
+      grantedPermissions,
+    );
+    return renderToStaticMarkup(h(ReferralProgramConsole, { state }));
+  };
+  const consoleBeforeReturn = await renderConsole(fulfilled);
+  const returned = await service.returnBenefitSide({
+    attributionId: fulfilled.id,
+    side: "referrer",
+    policy: "operator-return-policy",
+    returnIdempotencyKey: `return:${fulfilled.id}:referrer`,
+    actorId: "operator-1",
+    reason: "fraud review reversed the referrer grant",
+    now,
+  });
+  const console = await renderConsole(returned);
   const card = renderToStaticMarkup(
     h(ReferralShareCard, {
       state: {
@@ -171,6 +181,7 @@ export async function runReferralProgram(): Promise<{
   await ledger.getBalance(referrerAccount);
   return {
     funnel: { clicks: funnel.clicks, qualified: funnel.qualified },
+    consoleBeforeReturn,
     console,
     card: `${card}${progress}`,
   };
@@ -179,7 +190,7 @@ export async function runReferralProgram(): Promise<{
 async function main(): Promise<void> {
   const result = await runReferralProgram();
   process.stdout.write(`clicks ${result.funnel.clicks} qualified ${result.funnel.qualified}\n`);
-  process.stdout.write(`${result.card}\n${result.console}\n`);
+  process.stdout.write(`${result.card}\n${result.consoleBeforeReturn}\n${result.console}\n`);
 }
 
 if (process.argv[1]?.endsWith("server.ts") || process.argv[1]?.endsWith("server.js")) {

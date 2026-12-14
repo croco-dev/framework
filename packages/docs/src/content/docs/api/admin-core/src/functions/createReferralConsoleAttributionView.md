@@ -5,7 +5,7 @@ prev: false
 title: "createReferralConsoleAttributionView"
 ---
 
-> **createReferralConsoleAttributionView**(`attribution`, `grantedPermissions`): [`ReferralConsoleAttributionView`](/api/admin-core/src/type-aliases/referralconsoleattributionview/)
+> **createReferralConsoleAttributionView**(`attribution`, `grantedPermissions`, `hasReturnableBenefit?`): [`ReferralConsoleAttributionView`](/api/admin-core/src/type-aliases/referralconsoleattributionview/)
 
 ## Parameters
 
@@ -16,6 +16,10 @@ title: "createReferralConsoleAttributionView"
 ### grantedPermissions
 
 readonly `string`[]
+
+### hasReturnableBenefit?
+
+`boolean`
 
 ## Returns
 

@@ -100,6 +100,14 @@ Calls after a confirmed return retain the existing
 `ReferralAttributionStateConflictProblem`, for both new and legacy intents.
 The stored return receipt remains available through `listBenefitIntents`.
 
+An authorized operator snapshot can read `hasReturnableBenefit(attributionId)`
+for attributions already in its scope and supply the result to
+`createReferralConsoleAttributionView`. The read indicates whether a granted
+side has a reversal or receipt-lookup path; it does not authorize a return,
+check for a receipt, or predict the outcome. Without this evidence the console
+omits the return action. `returnBenefitSide` still checks the selected side
+when the command runs.
+
 A thrown error, `{ error }`, empty receipt, or failed local completion write
 does not authorize another reversal. Retry `returnBenefitSide` to invoke the
 port's optional read-only `checkReturn` with the persisted key. A confirmed

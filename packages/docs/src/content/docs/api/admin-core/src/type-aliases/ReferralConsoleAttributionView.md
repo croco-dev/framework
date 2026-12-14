@@ -21,6 +21,14 @@ title: "ReferralConsoleAttributionView"
 
 ---
 
+### hasReturnableBenefit?
+
+> `readonly` `optional` **hasReturnableBenefit?**: `boolean`
+
+Return eligibility read by the authorized snapshot source; missing evidence does not enable the action.
+
+---
+
 ### holdReason?
 
 > `readonly` `optional` **holdReason?**: [`ReferralAttribution`](/api/referral-core/src/type-aliases/referralattribution/)\[`"holdReason"`\]
