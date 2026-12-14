@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -33,6 +37,7 @@ describe("test plan", () => {
     { args: ["--out"], message: "--out" },
     { args: ["--out", "--enforce"], message: "--out" },
     { args: ["--baseline-out="], message: "--baseline-out" },
+    { args: ["--cwd="], message: "--cwd" },
     { args: ["--budget-ms=invalid"], message: "--budget-ms" },
     { args: ["--budget-ms", "15", "--budget-ms=invalid"], message: "--budget-ms" },
     { args: ["--budget-ms=15", "--budget-ms= "], message: "--budget-ms" },
@@ -109,6 +114,58 @@ describe("test plan", () => {
       budget: { limitMs: 15 },
     });
   });
+
+  it.each([
+    { source: "the injected working directory", args: [], nested: false },
+    { source: "--cwd <dir>", args: ["--cwd", "../selected/app"], nested: true },
+    { source: "--cwd=<dir>", args: ["--cwd=../selected"], nested: false },
+  ])(
+    "uses one repository for artifacts and Git when selected by $source",
+    async ({ args, nested }) => {
+      const root = mkdtempSync(join(tmpdir(), "opencode-test-plan-cwd-"));
+      try {
+        const env: NodeJS.ProcessEnv = { ...process.env };
+        const gitLocalVariables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
+          encoding: "utf8",
+        });
+        for (const name of gitLocalVariables.trim().split(/\s+/)) delete env[name];
+        env.GIT_CONFIG_GLOBAL = devNull;
+        env.GIT_CONFIG_NOSYSTEM = "1";
+        const other = join(root, "other");
+        const selected = join(root, "selected");
+        const directory = nested ? join(selected, "app") : selected;
+        commitPlanFixture(other, other, "other.config", "POST /users", env);
+        const head = commitPlanFixture(selected, directory, "selected.config", "GET /users", env);
+        const stderr: string[] = [];
+
+        const result = await runCroco(
+          ["test", "plan", "--changed", "HEAD^", "--out", "plan.json", ...args],
+          {
+            cwd: args.length === 0 ? selected : other,
+            env: { ...env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other },
+            stderr: (message) => stderr.push(message),
+            stdout: () => {},
+          },
+        );
+
+        expect({ ...result, stderr }).toEqual({ exitCode: 0, stderr: [] });
+        expect(JSON.parse(readFileSync(join(directory, "plan.json"), "utf8"))).toMatchObject({
+          head,
+          changedContracts: ["route:UsersController.create"],
+          fallbacks: [
+            {
+              paths: [
+                nested ? "app/executable-assurance.graph.json" : "executable-assurance.graph.json",
+                "selected.config",
+              ],
+            },
+          ],
+        });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("falls back to the full profile when graph history is unavailable", () => {
     const stdout: string[] = [];
@@ -388,6 +445,41 @@ describe("test plan", () => {
     ).toMatchObject({ kind: "run", options: { out: "-plan.json", budgetMs: -0 } });
   });
 });
+
+function commitPlanFixture(
+  repo: string,
+  directory: string,
+  changedPath: string,
+  baseRoute: string,
+  env: NodeJS.ProcessEnv,
+): string {
+  mkdirSync(directory, { recursive: true });
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: repo, encoding: "utf8", env });
+  git("init", "--quiet", "--template=");
+  git("config", "diff.relative", "true");
+  const graphPath = join(directory, "executable-assurance.graph.json");
+  const commit = (message: string) => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "commit",
+      "--quiet",
+      "--no-gpg-sign",
+      "-m",
+      message,
+    );
+  };
+  writeFileSync(graphPath, serializeExecutableAssurance(graph(baseRoute)));
+  commit("base");
+  writeFileSync(graphPath, serializeExecutableAssurance(graph("POST /users")));
+  writeFileSync(join(repo, changedPath), "true\n");
+  commit("head");
+  return git("rev-parse", "HEAD").trim();
+}
 
 function graph(label: string) {
   return createExecutableAssuranceGraph({
