@@ -196,7 +196,7 @@ const list = defineCommand({
       description: "Result offset",
     },
   },
-  async run({ args }) {
+  async run({ args, rawArgs }) {
     const report = await runJobsList(
       readJobsTarget(args.url),
       {
@@ -207,7 +207,7 @@ const list = defineCommand({
         status: readOptionalString(args.status),
         type: readOptionalString(args.type),
         replayOf: readOptionalString(args.replayOf),
-        limit: parseJobsLimit(args.limit),
+        limit: parseJobsLimit(args.limit, rawArgs),
         offset: parseOptionalInteger("offset", args.offset),
       },
     );
@@ -793,8 +793,14 @@ function readOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function parseJobsLimit(value: string | undefined): number | undefined {
+function parseJobsLimit(value: string | undefined, rawArgs: readonly string[]): number | undefined {
   if (value === undefined) return undefined;
+
+  // Citty can replace the empty value in `--limit= 5` with the next token.
+  for (const arg of rawArgs) {
+    if (arg === "--") break;
+    if (arg === "--limit=") throw new InvalidJobsNumberProblem("limit", "");
+  }
 
   const limit = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit) || limit < 1) {

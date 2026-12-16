@@ -362,6 +362,7 @@ describe("jobs command", () => {
       ["--limit", "--json"],
       ["--limit", ""],
       ["--limit="],
+      ["--limit=", "5"],
       ["--limit", "-1"],
       ["--limit", "0"],
       ["--limit", "1e2"],
@@ -392,6 +393,7 @@ describe("jobs command", () => {
       { args: [], query: "" },
       { args: ["--limit", "1", "--offset", "0"], query: "?limit=1&offset=0" },
       { args: ["--limit=5"], query: "?limit=5" },
+      { args: ["--limit=5", "--", "--limit="], query: "?limit=5" },
     ])("preserves the request and failed job exit status for $args", async ({ args, query }) => {
       const manager = new ExecutionManagerImpl(new TestExecutionStore());
       const job = await manager.create({ type: "workflow" });
@@ -401,7 +403,7 @@ describe("jobs command", () => {
       const fetchJobs = vi.fn<JobsStatusFetch>(async () => Response.json(report));
       vi.stubGlobal("fetch", fetchJobs);
       const stdout = vi.fn();
-      const result = await runCroco([...list, ...args, "--json"], { stdout, stderr: vi.fn() });
+      const result = await runCroco([...list, "--json", ...args], { stdout, stderr: vi.fn() });
       expect(fetchJobs.mock.calls[0]?.[0]).toBe(`https://api.example.test/jobs${query}`);
       expect(stdout).toHaveBeenCalledWith(expect.stringContaining(job.id));
       expect(result.exitCode).toBe(1);

@@ -6,7 +6,7 @@
       "classification": "pure-contract",
       "reason": "The CLI validates the jobs list limit before sending a request. The Jobs API and execution stores are unchanged.",
       "files": {
-        "packages/cli/src/commands/jobs.ts": "7db7a42f1f864dae98a7c9dd093c63109f1c109d10e659b736e3e5f30ea8faf3"
+        "packages/cli/src/commands/jobs.ts": "7b2546dc9d7d3ed724f3b4cbd137778edc0a60c55362ed6c08c567fd0b857be0"
       },
       "catalogRuntimes": [],
       "profiles": {
