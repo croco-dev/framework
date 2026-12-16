@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-core",
+      "classification": "pure-contract",
+      "reason": "Offer and referral editors validate integer text before constructing registration inputs. No provider or storage contract changes.",
+      "files": {
+        "packages/admin-core/src/libs/OfferConsole.ts": "e0695ce9a6ccc043f2525e2bad7403f23bd9ed06609d90de861f63d513c336a7",
+        "packages/admin-core/src/libs/ReferralConsole.ts": "902432b1df0691bf7f27e44afdf40ccc3d933afed7046d392dde44dcac008fc1",
+        "packages/admin-core/src/libs/parseEditorInteger.ts": "0d94284246a7026ef0954b627ae1f4ee524941bc35ffff8ea11e526e9e397c0c"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Parsing uses only ECMAScript strings and numbers and needs no Node APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/OfferConsole.ts",
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "packages/admin-core/src/libs/parseEditorInteger.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Parsing uses only ECMAScript strings and numbers and needs no Lambda APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/OfferConsole.ts",
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "packages/admin-core/src/libs/parseEditorInteger.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Parsing uses only ECMAScript strings and numbers and needs no Workers APIs, storage or lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/admin-core/src/libs/OfferConsole.ts",
+            "packages/admin-core/src/libs/ReferralConsole.ts",
+            "packages/admin-core/src/libs/parseEditorInteger.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
