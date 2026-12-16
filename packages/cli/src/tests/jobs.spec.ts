@@ -420,6 +420,21 @@ describe("jobs command", () => {
       jobs: [createHttpJob("exec-1")],
     });
 
+    it("returns success for a healthy report with a positive limit", async () => {
+      const fetchJobs = vi.fn<JobsStatusFetch>(async () => Response.json(validReport()));
+      vi.stubGlobal("fetch", fetchJobs);
+      const stdout = vi.fn();
+      const stderr = vi.fn();
+      const result = await runCroco(
+        ["jobs", "list", "--url", "https://api.example.test", "--limit", "5", "--json"],
+        { stdout, stderr },
+      );
+      expect(fetchJobs.mock.calls[0]?.[0]).toBe("https://api.example.test/jobs?limit=5");
+      expect(JSON.parse(stdout.mock.calls[0]?.[0])).toMatchObject({ summary: "healthy", total: 1 });
+      expect(stderr).not.toHaveBeenCalled();
+      expect(result.exitCode).toBe(0);
+    });
+
     it.each([
       ["missing fields", { summary: "healthy" }],
       ["invalid summary", { ...validReport(), summary: "ok" }],
