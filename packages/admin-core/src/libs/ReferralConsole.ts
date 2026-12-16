@@ -12,6 +12,7 @@ import type {
   RegisterReferralProgramInput,
 } from "@croco/referral-core";
 
+import { parseEditorInteger } from "./parseEditorInteger";
 import type { AdminProblemContract } from "./types";
 
 export const REFERRAL_CONSOLE_READ_PERMISSION = "referrals:read";
@@ -717,8 +718,8 @@ export function validateReferralProgramEditor(
 ): ReferralProgramEditorResult {
   const errors: Record<string, string> = {};
   if (draft.id.trim() === "") errors.id = "a program id is required";
-  const version = Number.parseInt(draft.versionText, 10);
-  if (!Number.isInteger(version) || version < 1) {
+  const version = parseEditorInteger(draft.versionText);
+  if (!Number.isSafeInteger(version) || version < 1) {
     errors.versionText = "version must be a positive integer";
   }
   if (draft.benefitCycleId.trim() === "") {
@@ -736,8 +737,8 @@ export function validateReferralProgramEditor(
   if (startsAt && endsAt && endsAt.getTime() <= startsAt.getTime()) {
     errors.endsAtText = "endsAt must be after startsAt";
   }
-  const perSubjectLimit = Number.parseInt(draft.perSubjectLimitText, 10);
-  if (!Number.isInteger(perSubjectLimit) || perSubjectLimit < 1) {
+  const perSubjectLimit = parseEditorInteger(draft.perSubjectLimitText);
+  if (!Number.isSafeInteger(perSubjectLimit) || perSubjectLimit < 1) {
     errors.perSubjectLimitText = "per-subject limit must be a positive integer";
   }
   if (draft.budgetTotal.trim() === "") errors.budgetTotal = "a total budget is required";

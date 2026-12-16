@@ -198,30 +198,47 @@ describe("Referral console", () => {
     ).toThrow(/recipient/);
   });
 
-  it("rejects program drafts without an explicit benefit cycle", () => {
-    const result = validateReferralProgramEditor({
-      id: "referral-welcome",
-      versionText: "2",
-      familyId: "referral-welcome",
-      benefitCycleId: "",
-      qualifyingAction: "first-purchase",
-      conversionWindowDaysText: "30",
-      referrerKind: "trial-credits",
-      referrerCreditAmount: "10",
-      referrerWalletKey: "referral",
-      recipientKind: "trial-credits",
-      recipientCreditAmount: "5",
-      recipientWalletKey: "welcome",
-      startsAtText: "2026-01-01T00:00:00Z",
-      endsAtText: "2026-12-31T00:00:00Z",
-      perSubjectLimitText: "1",
-      budgetTotal: "1000",
-      budgetPerAttribution: "20",
-      actorId: "operator-1",
-      reason: "next version",
-      idempotencyKey: "program:referral-welcome:2",
+  const programDraft = {
+    id: "referral-welcome",
+    versionText: "2",
+    familyId: "referral-welcome",
+    benefitCycleId: "cycle-1",
+    qualifyingAction: "first-purchase",
+    conversionWindowDaysText: "30",
+    referrerKind: "trial-credits",
+    referrerCreditAmount: "10",
+    referrerWalletKey: "referral",
+    recipientKind: "trial-credits",
+    recipientCreditAmount: "5",
+    recipientWalletKey: "welcome",
+    startsAtText: "2026-01-01T00:00:00Z",
+    endsAtText: "2026-12-31T00:00:00Z",
+    perSubjectLimitText: "1",
+    budgetTotal: "1000",
+    budgetPerAttribution: "20",
+    actorId: "operator-1",
+    reason: "next version",
+    idempotencyKey: "program:referral-welcome:2",
+  } as const;
+
+  it("preserves integer program terms in the registration input", () => {
+    expect(validateReferralProgramEditor(programDraft)).toMatchObject({
+      kind: "ok",
+      input: { version: 2, perSubjectLimit: 1 },
     });
-    expect(result.kind).toBe("errors");
+  });
+
+  it.each([
+    ["benefitCycleId", ""],
+    ["perSubjectLimitText", "1,000"],
+    ["perSubjectLimitText", "1e2"],
+    ["perSubjectLimitText", "9007199254740993"],
+    ["versionText", "2.9"],
+  ])("rejects %s = %s before registering a program", (field, value) => {
+    expect(validateReferralProgramEditor({ ...programDraft, [field]: value })).toEqual({
+      kind: "errors",
+      errors: { [field]: expect.any(String) },
+    });
   });
 
   it("summarizes qualified recipients with masked ids and the next share cycle", () => {

@@ -8,6 +8,7 @@ import type {
   RegisterOfferPolicyInput,
 } from "@croco/promotions-core";
 
+import { parseEditorInteger } from "./parseEditorInteger";
 import type { AdminProblemContract } from "./types";
 
 export type OfferConsoleClaimState = OfferClaimState | "exposed";
@@ -469,12 +470,12 @@ export function validateOfferPolicyEditor(
   now: Date = new Date(),
 ): OfferPolicyEditorResult {
   const fieldErrors: Record<string, string> = {};
-  const version = Number.parseInt(draft.versionText, 10);
-  if (!Number.isInteger(version) || version < 1) {
+  const version = parseEditorInteger(draft.versionText);
+  if (!Number.isSafeInteger(version) || version < 1) {
     fieldErrors.versionText = "use an integer version of at least 1";
   }
-  const perSubjectLimit = Number.parseInt(draft.perSubjectLimitText, 10);
-  if (!Number.isInteger(perSubjectLimit) || perSubjectLimit < 1) {
+  const perSubjectLimit = parseEditorInteger(draft.perSubjectLimitText);
+  if (!Number.isSafeInteger(perSubjectLimit) || perSubjectLimit < 1) {
     fieldErrors.perSubjectLimitText = "a per-subject limit of at least 1 is required";
   }
   const startsAt = new Date(draft.startsAtText);
@@ -485,13 +486,22 @@ export function validateOfferPolicyEditor(
   if (Number.isNaN(endsAt.getTime())) {
     fieldErrors.endsAtText = "use a valid end timestamp";
   }
-  if (draft.benefitKind === "discount-quote") {
-    const percentBps = Number.parseInt(draft.percentBpsText, 10);
-    if (!Number.isInteger(percentBps) || percentBps < 1 || percentBps > 10000) {
+  const discount =
+    draft.benefitKind === "discount-quote"
+      ? {
+          percentBps: parseEditorInteger(draft.percentBpsText),
+          amount: parseEditorInteger(draft.maxDiscountAmountText),
+        }
+      : undefined;
+  if (discount) {
+    if (
+      !Number.isInteger(discount.percentBps) ||
+      discount.percentBps < 1 ||
+      discount.percentBps > 10000
+    ) {
       fieldErrors.percentBpsText = "use integer basis points between 1 and 10000";
     }
-    const maxDiscount = Number.parseInt(draft.maxDiscountAmountText, 10);
-    if (!Number.isInteger(maxDiscount) || maxDiscount <= 0) {
+    if (!Number.isSafeInteger(discount.amount) || discount.amount <= 0) {
       fieldErrors.maxDiscountAmountText = "use a positive whole minor-unit cap";
     }
   }
@@ -517,7 +527,7 @@ export function validateOfferPolicyEditor(
       familyId: draft.familyId.trim() === "" ? undefined : draft.familyId.trim(),
       benefitCycleId: draft.benefitCycleId.trim(),
       benefit:
-        draft.benefitKind === "trial-credits"
+        discount === undefined
           ? {
               kind: "trial-credits",
               creditAmount: draft.creditAmount.trim(),
@@ -525,9 +535,9 @@ export function validateOfferPolicyEditor(
             }
           : {
               kind: "discount-quote",
-              percentBps: Number.parseInt(draft.percentBpsText, 10),
+              percentBps: discount.percentBps,
               maxDiscount: {
-                amount: Number.parseInt(draft.maxDiscountAmountText, 10),
+                amount: discount.amount,
                 currency: draft.currency.trim(),
               },
               currency: draft.currency.trim(),
