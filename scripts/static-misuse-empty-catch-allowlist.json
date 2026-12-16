@@ -8,18 +8,18 @@
       "file": "packages/cache-core/src/libs/CacheInvalidationGraph.ts",
       "line": 699,
       "excerpt": "} catch {",
-      "reason": "Reviewed 2026-09-16: optional telemetry event callbacks must not interrupt remaining invalidations or replace successful cache results. CacheInvalidationGraph.spec.ts verifies both operations complete when each callback throws; no independent non-throwing diagnostic sink exists.",
+      "reason": "Reviewed 2026-12-16 (#4386): recordEvent runs after the applied operation is appended. A synchronous sink exception would classify a successful invalidation as an adapter failure. CacheInvalidationGraph.spec.ts verifies both cache entries are removed and both operations returned when the sink throws twice. There is no independent diagnostic sink.",
       "owner": "framework-error-handling",
-      "expiresOn": "2026-12-15"
+      "expiresOn": "2027-03-12"
     },
     {
       "package": "@croco/cache-core",
       "file": "packages/cache-core/src/libs/CacheInvalidationGraph.ts",
       "line": 711,
       "excerpt": "} catch {",
-      "reason": "Reviewed 2026-09-16: optional telemetry error callbacks must not replace the original adapter Problem or its cause. CacheInvalidationGraph.spec.ts verifies the exact reported Problem is rejected with its original adapter cause when reporting throws; no independent non-throwing diagnostic sink exists.",
+      "reason": "Reviewed 2026-12-16 (#4386): recordError runs before the adapter Problem is collected. Propagating a synchronous reporter failure would lose that Problem and skip later invalidations. CacheInvalidationGraph.spec.ts verifies the same Problem and adapter cause survive and the next key is invalidated. Reporting through the failing sink again is unsafe.",
       "owner": "framework-error-handling",
-      "expiresOn": "2026-12-15"
+      "expiresOn": "2027-03-12"
     },
     {
       "package": "@croco/framework-context",
