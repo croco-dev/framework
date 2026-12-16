@@ -207,7 +207,7 @@ const list = defineCommand({
         status: readOptionalString(args.status),
         type: readOptionalString(args.type),
         replayOf: readOptionalString(args.replayOf),
-        limit: parseOptionalInteger("limit", args.limit),
+        limit: parseJobsLimit(args.limit),
         offset: parseOptionalInteger("offset", args.offset),
       },
     );
@@ -791,6 +791,16 @@ function readJobsTarget(value: unknown): string {
 
 function readOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function parseJobsLimit(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+
+  const limit = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new InvalidJobsNumberProblem("limit", value);
+  }
+  return limit;
 }
 
 function parseOptionalInteger(name: string, value: unknown): number | undefined {

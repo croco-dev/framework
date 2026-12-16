@@ -332,6 +332,11 @@ Newly generated SaaS apps answer `/ops/jobs` only for authenticated principals w
 
 Set `CROCO_JOBS_URL` to omit `--url`. `--json` prints machine-readable output. `list` and `show`
 return a non-zero exit code when any reported job needs operator attention.
+
+For `jobs list`, omit `--limit` to use the server default or pass a positive decimal integer up to
+`9007199254740991`. If the value is missing, empty, zero, or invalid, the CLI reports
+`InvalidJobsNumberProblem` and exits with code 1 without sending a request.
+
 All HTTP jobs commands validate the response fields before formatting or choosing an exit code.
 Unreadable or malformed success responses fail with `CROCO_CLI_JOBS_007`
 (`cli/invalid-jobs-response`) in both human and JSON modes, without echoing the response body.

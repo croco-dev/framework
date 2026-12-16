@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "The CLI validates the jobs list limit before sending a request. The Jobs API and execution stores are unchanged.",
+      "files": {
+        "packages/cli/src/commands/jobs.ts": "7db7a42f1f864dae98a7c9dd093c63109f1c109d10e659b736e3e5f30ea8faf3"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Local argument validation uses no Kubernetes resources or Node host lifecycle hooks.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/jobs.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The CLI checks the limit outside Lambda without invoking a function or accessing storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/jobs.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Parsing runs outside Workers and Containers and requires no Cloudflare bindings.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/commands/jobs.ts"]
+        }
+      }
+    }
+  ]
+}

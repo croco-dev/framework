@@ -354,6 +354,60 @@ describe("jobs command", () => {
     });
   });
 
+  describe("jobs list limit", () => {
+    const list = ["jobs", "list", "--url", "https://api.example.test"];
+
+    it.each([
+      ["--limit"],
+      ["--limit", "--json"],
+      ["--limit", ""],
+      ["--limit="],
+      ["--limit", "-1"],
+      ["--limit", "0"],
+      ["--limit", "1e2"],
+      ["--limit", "9007199254740993"],
+    ])("rejects invalid limit arguments before sending a request (case %#)", async (...args) => {
+      const fetchJobs = vi.fn<JobsStatusFetch>(async () =>
+        Response.json({
+          summary: "healthy",
+          generatedAt: "2026-01-01T00:00:00.000Z",
+          total: 0,
+          attentionCount: 0,
+          jobs: [],
+        }),
+      );
+      vi.stubGlobal("fetch", fetchJobs);
+      const stdout = vi.fn();
+      const stderr = vi.fn();
+      const result = await runCroco([...list, ...args], { stdout, stderr });
+      expect(result.exitCode).toBe(1);
+      expect(fetchJobs).not.toHaveBeenCalled();
+      expect(stdout).not.toHaveBeenCalled();
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining("InvalidJobsNumberProblem: Invalid limit:"),
+      );
+    });
+
+    it.each([
+      { args: [], query: "" },
+      { args: ["--limit", "1", "--offset", "0"], query: "?limit=1&offset=0" },
+      { args: ["--limit=5"], query: "?limit=5" },
+    ])("preserves the request and failed job exit status for $args", async ({ args, query }) => {
+      const manager = new ExecutionManagerImpl(new TestExecutionStore());
+      const job = await manager.create({ type: "workflow" });
+      await manager.start(job.id);
+      await manager.fail(job.id, { message: "sync failed", retryable: false });
+      const report = await createExecutionJobsOperations(manager).list();
+      const fetchJobs = vi.fn<JobsStatusFetch>(async () => Response.json(report));
+      vi.stubGlobal("fetch", fetchJobs);
+      const stdout = vi.fn();
+      const result = await runCroco([...list, ...args, "--json"], { stdout, stderr: vi.fn() });
+      expect(fetchJobs.mock.calls[0]?.[0]).toBe(`https://api.example.test/jobs${query}`);
+      expect(stdout).toHaveBeenCalledWith(expect.stringContaining(job.id));
+      expect(result.exitCode).toBe(1);
+    });
+  });
+
   describe("HTTP response contract", () => {
     const invalidCode = "CROCO_CLI_JOBS_007";
     const validReport = () => ({
