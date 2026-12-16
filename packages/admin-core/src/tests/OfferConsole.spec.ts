@@ -109,6 +109,62 @@ describe("OfferConsole", () => {
     expect(denied.filter((action) => action.kind === "resolve-claim")[0]?.allowed).toBe(false);
   });
 
+  const discountDraft = {
+    id: "welcome-discount",
+    versionText: "2",
+    familyId: "",
+    benefitCycleId: "2026-q4",
+    benefitKind: "discount-quote",
+    creditAmount: "",
+    walletKey: "",
+    percentBpsText: "1000",
+    maxDiscountAmountText: "5000",
+    currency: "USD",
+    supportedProvidersText: "polar",
+    startsAtText: "2026-09-01T00:00:00Z",
+    endsAtText: "2026-12-31T00:00:00Z",
+    perSubjectLimitText: "3",
+    budgetTotal: "50000",
+    budgetPerClaim: "5000",
+    stackingGroup: "",
+    allowStacking: false,
+    eligibilityRevision: "r1",
+    actorId: "operator-1",
+    reason: "welcome discount",
+    idempotencyKey: "policy-v2",
+  } as const;
+
+  it("preserves integer discount terms in the registration input", () => {
+    expect(validateOfferPolicyEditor(discountDraft, policy.startsAt)).toMatchObject({
+      ok: true,
+      input: {
+        version: 2,
+        perSubjectLimit: 3,
+        benefit: { percentBps: 1000, maxDiscount: { amount: 5000 } },
+      },
+    });
+  });
+
+  it.each([
+    ["maxDiscountAmountText", "abc"],
+    ["maxDiscountAmountText", "50.00"],
+    ["maxDiscountAmountText", "5,000"],
+    ["maxDiscountAmountText", "5e3"],
+    ["percentBpsText", "12.5"],
+    ["percentBpsText", "10%"],
+    ["perSubjectLimitText", "1e2"],
+    ["perSubjectLimitText", "1,000"],
+    ["versionText", "2.9"],
+    ["versionText", "9007199254740993"],
+  ])("rejects %s = %s before registering a policy", (field, value) => {
+    expect(
+      validateOfferPolicyEditor({ ...discountDraft, [field]: value }, policy.startsAt),
+    ).toEqual({
+      ok: false,
+      fieldErrors: { [field]: expect.any(String) },
+    });
+  });
+
   it("validates size, period, caps, exclusions, and cost caps per field", () => {
     const valid = validateOfferPolicyEditor(
       {
