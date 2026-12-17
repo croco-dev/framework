@@ -79,14 +79,39 @@ function ExperimentEditor(
   const { snapshot } = props;
   const [reason, setReason] = React.useState("");
   const [sampleId, setSampleId] = React.useState(snapshot.samples[0]?.id ?? "");
-  const [preview, setPreview] = React.useState<ExperimentConsolePreview>();
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string>();
+  const [attempt, setPreview] = React.useState<
+    | { pending: true }
+    | { pending: false; result: ExperimentConsolePreview }
+    | { pending: false; error: string }
+  >();
+  const [operating, setBusy] = React.useState(false);
+  const [operationError, setError] = React.useState<string>();
+  const busy = operating || attempt?.pending === true;
+  const preview = attempt && "result" in attempt ? attempt.result : undefined;
+  const error = attempt && "error" in attempt ? attempt.error : operationError;
+  const fallback = snapshot.samples[0]?.id ?? "";
+  if (sampleId !== fallback && !snapshot.samples.some((sample) => sample.id === sampleId)) {
+    setSampleId(fallback);
+    if (attempt?.pending || preview) setPreview(undefined);
+  }
+  async function previewSample() {
+    const request = { pending: true } as const;
+    setPreview(request);
+    setError(undefined);
+    try {
+      const result = await props.onPreview(sampleId);
+      setPreview((current) => (current === request ? { pending: false, result } : current));
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Experiment operation failed";
+      setPreview((current) => (current === request ? { pending: false, error: message } : current));
+    }
+  }
   // Preserve the key for uncertain network outcomes; a changed payload gets a new key.
   const [pending, setPending] = React.useState<{ fingerprint: string; key: string }>();
   async function run(work: () => Promise<void>): Promise<void> {
     setBusy(true);
     setError(undefined);
+    if (attempt && "error" in attempt) setPreview(undefined);
     try {
       await work();
     } catch (cause) {
@@ -172,7 +197,7 @@ function ExperimentEditor(
             value={sampleId}
             onChange={(event) => {
               setSampleId(event.currentTarget.value);
-              setPreview(undefined);
+              if (preview) setPreview(undefined);
             }}
           >
             {snapshot.samples.map((sample) => (
@@ -186,10 +211,7 @@ function ExperimentEditor(
           type="button"
           disabled={!sampleId}
           onClick={() => {
-            void run(async () => {
-              setPreview(undefined);
-              setPreview(await props.onPreview(sampleId));
-            });
+            void previewSample();
           }}
         >
           Preview sample
