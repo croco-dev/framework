@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackoffPolicy } from "../libs/BackoffPolicy";
-import { FixedBackoff, NoBackoff } from "../libs/BackoffPolicy";
+import { ExponentialBackoff, FixedBackoff, NoBackoff } from "../libs/BackoffPolicy";
 import {
   RetryAbortedProblem,
   RetryCancellationUnsupportedProblem,
@@ -34,6 +34,42 @@ describe("executeRetryLoop", () => {
     retryPolicy = new DefaultRetryPolicy();
     backoffPolicy = new NoBackoff();
     context = new RetryContext("execute", [], 3);
+  });
+
+  it("keeps each approved delay when the second retry waits first", async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const random = vi.fn().mockReturnValueOnce(0.25).mockReturnValueOnce(0.75);
+    const shared = new ExponentialBackoff(
+      { delay: 100 },
+      { random, sleep, sleepSupportsAbortSignal: true },
+    );
+    const signal = new AbortController().signal;
+    const run = (beforeWait: (delay: number) => Promise<boolean>) =>
+      executeRetryLoop(
+        vi.fn().mockRejectedValueOnce(new Error("retry")).mockResolvedValue("ok"),
+        {
+          maxAttempts: 2,
+          retryPolicy,
+          backoffPolicy: shared,
+          context: new RetryContext("run", [], 2),
+          signal,
+        },
+        { beforeWait },
+      );
+    const approved: number[] = [];
+    await run(async (first) => {
+      approved.push(first);
+      await run(async (second) => {
+        approved.push(second);
+        return true;
+      });
+      return true;
+    });
+    expect(approved).toEqual([25, 75]);
+    expect(sleep.mock.calls).toEqual([
+      [75, signal],
+      [25, signal],
+    ]);
   });
 
   it("should succeed on first attempt", async () => {
@@ -333,7 +369,7 @@ describe("executeRetryLoop", () => {
     await expect(execution).rejects.toBeInstanceOf(RetryAbortedProblem);
     await waitStopped.promise;
     expect(callback).toHaveBeenCalledTimes(1);
-    expect(wait).toHaveBeenCalledWith(0, controller.signal);
+    expect(wait).toHaveBeenCalledWith(0, controller.signal, 1000);
     expect(addEventListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
     const abortListener = addEventListener.mock.calls[0]?.[1];
     expect(removeEventListener).toHaveBeenCalledWith("abort", abortListener);

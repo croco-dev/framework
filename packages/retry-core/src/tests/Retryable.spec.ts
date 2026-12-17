@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { Problem, ProblemCategory } from "@croco/problems-core";
 import { describe, expect, it, vi } from "vitest";
-import { NoBackoff } from "../libs/BackoffPolicy";
+import { ExponentialBackoff, NoBackoff } from "../libs/BackoffPolicy";
 import { CircuitBreaker } from "../libs/CircuitBreaker";
 import { InMemoryCircuitBreakerStateStore } from "../libs/CircuitBreakerState";
 import {
@@ -1231,6 +1231,31 @@ describe("@Retryable", () => {
 
       return TestService;
     }).toThrow(DuplicateRecoverHandlerProblem);
+  });
+
+  it("waits only for the jitter approved by the Lambda guard across concurrent calls", async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const random = vi.fn().mockReturnValueOnce(0.01).mockReturnValueOnce(0.9);
+    const backoffPolicy = new ExponentialBackoff({ delay: 20_000 }, { random, sleep });
+    class Service {
+      @Retryable({ maxAttempts: 2, backoffPolicy, lambdaTimeoutReserveMs: 5_000 })
+      async run(operation: () => Promise<string>): Promise<string> {
+        return operation();
+      }
+    }
+
+    const service = new Service();
+    const short = vi.fn().mockRejectedValueOnce(new Error("retry")).mockResolvedValue("ok");
+    const long = vi.fn().mockRejectedValue(new Error("retry"));
+    await runWithLambdaContext({ getRemainingTimeInMillis: () => 6_000 }, async () => {
+      const results = await Promise.allSettled([service.run(short), service.run(long)]);
+      expect(results).toEqual([
+        { status: "fulfilled", value: "ok" },
+        { status: "rejected", reason: expect.any(LambdaTimeoutProblem) },
+      ]);
+    });
+    expect(sleep.mock.calls).toEqual([[200]]);
+    expect(random).toHaveBeenCalledTimes(2);
   });
 
   it("uses lambdaTimeoutReserveMs when lambda context provided", async () => {

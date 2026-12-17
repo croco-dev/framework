@@ -87,7 +87,9 @@ Reset internal state if any
 
 > **wait**(`attempt`, `signal?`): `Promise`\<`void`\>
 
-Wait for the calculated delay, cancelling promptly when the signal aborts.
+Wait for this attempt, cancelling promptly on abort. The engine passes this
+policy's getDelay result as delayMs so jitter need not be sampled again.
+It is not an override: fixed and no-delay policies ignore it.
 
 #### Parameters
 
