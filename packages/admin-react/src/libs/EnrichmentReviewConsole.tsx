@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ClassificationLabel, EnrichmentPage } from "@croco/analytics-core/enrichment";
 
 export type EnrichmentConsoleState =
@@ -62,46 +62,97 @@ function Console(props: EnrichmentReviewConsoleProps) {
   const [reason, setReason] = useState("");
   const [acknowledge, setAcknowledge] = useState(false);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [running, setBusy] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState(false);
+  const busy = running || reloadRequired;
   const [exported, setExported] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const alive = useRef(true);
   const epoch = useRef(0);
+  const pendingVersion = useRef<string | undefined>(undefined);
+  const reloading = useRef(false);
+  const currentPage = useRef({ offset, load: props.onLoad, page });
+  useLayoutEffect(() => {
+    currentPage.current = { offset, load: props.onLoad, page };
+  }, [offset, props.onLoad, page]);
   const commandKeys = useRef(new Map<string, string>());
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     epoch.current++;
     setPage("page" in props.state ? props.state.page : null);
     setExported(null);
     setError("");
-    setBusy(false);
+    if (pendingVersion.current === undefined && !reloading.current) setBusy(false);
     setOffset(0);
   }, [props.state]);
   const definition = props.definitions.find((entry) => entry.version === version);
+  const fallback = props.definitions[0]?.version ?? "";
+  if (!definition && version !== fallback) {
+    setVersion(fallback);
+    setExported(null);
+  }
+  useLayoutEffect(() => {
+    if (pendingVersion.current !== undefined && pendingVersion.current !== version) {
+      epoch.current++;
+    }
+  }, [version]);
   function command(payload: unknown): EnrichmentConsoleCommand {
     const fingerprint = JSON.stringify([page?.revision, reason, payload]);
     const key = commandKeys.current.get(fingerprint) ?? crypto.randomUUID();
     commandKeys.current.set(fingerprint, key);
     return { reason, expectedRevision: page?.revision ?? -1, idempotencyKey: key };
   }
-  async function perform(operation: () => Promise<EnrichmentPage | void>, loadedOffset?: number) {
+  async function reloadCurrentPage() {
+    const latest = currentPage.current;
+    const readEpoch = epoch.current;
+    reloading.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const refreshed = await latest.load(latest.offset);
+      if (!alive.current) return;
+      const displayed = currentPage.current.page;
+      if (readEpoch !== epoch.current) {
+        // A newer parent projection can redact content without changing the run revision.
+        setReloadRequired(!displayed || displayed.revision < refreshed.revision);
+        return;
+      }
+      if (!displayed || refreshed.revision >= displayed.revision) setPage(refreshed);
+      setReloadRequired(false);
+    } catch {
+      if (alive.current) setReloadRequired(true);
+    } finally {
+      reloading.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+  async function perform(
+    operation: () => Promise<EnrichmentPage | void | { exported: unknown }>,
+    loadedOffset?: number,
+    targetVersion?: string,
+  ): Promise<void> {
     const current = ++epoch.current;
+    pendingVersion.current = targetVersion;
     setBusy(true);
     setError("");
     setExported(null);
     try {
-      let result = await operation();
-      if (!alive.current || current !== epoch.current) return;
-      // Mutation responses use the server's first page. Keep the operator on the page
-      // containing the item they acted on, with a fresh authorized bounded read.
-      if (result && loadedOffset === undefined && offset !== 0) result = await props.onLoad(offset);
-      if (alive.current && current === epoch.current && result) {
+      const response = await operation();
+      if (!alive.current || current !== epoch.current || !response) return;
+      const exporting = "exported" in response;
+      const result =
+        exporting || (loadedOffset === undefined && offset !== 0)
+          ? await props.onLoad(offset)
+          : response;
+      if (alive.current && current === epoch.current) {
+        if (exporting) setExported(JSON.stringify(response.exported, null, 2));
         setPage(result);
+        setReloadRequired(false);
         if (loadedOffset !== undefined) setOffset(loadedOffset);
       }
     } catch {
@@ -110,7 +161,12 @@ function Console(props: EnrichmentReviewConsoleProps) {
           "Operation failed. Reload current state before changing a conflicting revision; retrying an unchanged command keeps its key.",
         );
     } finally {
-      if (alive.current && current === epoch.current) setBusy(false);
+      if (alive.current && (current === epoch.current || targetVersion !== undefined)) {
+        // Even a lost response can represent a committed change to the shared run.
+        pendingVersion.current = undefined;
+        if (current !== epoch.current) await reloadCurrentPage();
+        else setBusy(false);
+      }
     }
   }
   if (!page || !("page" in props.state))
@@ -162,13 +218,17 @@ function Console(props: EnrichmentReviewConsoleProps) {
       <p>
         <button
           type="button"
-          disabled={busy}
+          disabled={running}
           onClick={() => {
-            void perform(() => props.onLoad(offset), offset);
+            if (reloadRequired) void reloadCurrentPage();
+            else void perform(() => props.onLoad(offset), offset);
           }}
         >
           Reload
         </button>{" "}
+        {reloadRequired && !running && (
+          <span role="alert">Reload the current page before making changes.</span>
+        )}
         <button
           type="button"
           disabled={busy || !props.canClassify}
@@ -206,9 +266,11 @@ function Console(props: EnrichmentReviewConsoleProps) {
           <pre style={{ whiteSpace: "pre-wrap" }}>{item.original ?? "Original unavailable"}</pre>
           <button
             type="button"
-            disabled={busy || !props.canClassify || item.availability !== "available"}
+            disabled={
+              busy || !definition || !props.canClassify || item.availability !== "available"
+            }
             onClick={() => {
-              void perform(() => props.onClassify(item.itemId, version));
+              void perform(() => props.onClassify(item.itemId, version), undefined, version);
             }}
           >
             Classify with {version}
@@ -309,14 +371,17 @@ function Console(props: EnrichmentReviewConsoleProps) {
                 item.availability === "result-expired"
               }
               onReview={(labelId, evidence) =>
-                perform(() =>
-                  props.onReview({
-                    ...command([item.itemId, version, labelId, evidence]),
-                    itemId: item.itemId,
-                    version,
-                    labelId,
-                    evidence,
-                  }),
+                perform(
+                  () =>
+                    props.onReview({
+                      ...command([item.itemId, version, labelId, evidence]),
+                      itemId: item.itemId,
+                      version,
+                      labelId,
+                      evidence,
+                    }),
+                  undefined,
+                  version,
                 )
               }
             />
@@ -349,16 +414,17 @@ function Console(props: EnrichmentReviewConsoleProps) {
       <p>
         <button
           type="button"
-          disabled={busy || !props.canExport || page.status !== "reviewed" || !reason.trim()}
+          disabled={
+            busy || !definition || !props.canExport || page.status !== "reviewed" || !reason.trim()
+          }
           onClick={() => {
-            void perform(async () => {
-              const current = epoch.current;
-              const result = await props.onExport({ ...command(["export", version]), version });
-              const refreshed = await props.onLoad(offset);
-              if (alive.current && current === epoch.current)
-                setExported(JSON.stringify(result, null, 2));
-              return refreshed;
-            }, offset);
+            void perform(
+              async () => ({
+                exported: await props.onExport({ ...command(["export", version]), version }),
+              }),
+              offset,
+              version,
+            );
           }}
         >
           Export reviewed labels

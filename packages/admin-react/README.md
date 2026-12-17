@@ -567,6 +567,10 @@ submitted batch.
 
 Import `ExperimentConsole` from `@croco/admin-react/experiment-console`. Provide a public `ExperimentAdminSnapshot` from `ExperimentOperations` and authenticated server callbacks for preview, state commands, configuration, and reload. The Console shows registered variants, hypothesis/objective, assignment unit, allocation, eligibility, period, and state.
 
+The console keeps the selected sample across list updates. If it disappears, the first remaining sample becomes the default. An empty list disables preview. Results from a removed sample are discarded.
+
+To run the experiment and enrichment console browser tests, install the workspace dependencies from the repository root with `pnpm install --frozen-lockfile`. The tests use Playwright from `packages/docs`. Run `pnpm --dir packages/docs run playwright:install` to prepare Chromium, then `pnpm --filter @croco/admin-react test`.
+
 Preview uses only server-owned sample identifiers. Start/resume, pause, stop, and new-revision configuration require a change reason. Failed commands retain their idempotency key when retried with the same payload; failures remain visible until the next operation or reload. A changed experiment scope or revision resets the editor. New revision fields live in a keyboard-accessible disclosure below the operating controls.
 
 The component is a view, not an authorization boundary: the server must resolve the actor, app/environment/tenant, and subject ownership and must never trust client-provided variants, handlers, or receipts. The local executable example is `examples/experiment-runtime`.
@@ -747,6 +751,12 @@ usage, manual overrides and candidate differences. Approval requires an audit re
 unreviewed batches cannot be exported by the server. Failed unchanged commands retain their
 idempotency key. Delivery retries do not repeat inference, while an uncertain model retry requires
 an explicit acknowledgement of possible duplicate billing.
+
+The selected definition version survives reordering. If it disappears, the console selects the first
+remaining version and ignores pending results for the removed version. The console waits for the
+operation to finish and reloads the current page even if the response was lost. If that read fails,
+use **Reload** to refresh the page before making further changes.
+Without a definition, operators cannot classify, review or export labels.
 
 Bind callbacks to `EnrichmentOperations` and change `scopeKey` with authenticated tenant or permission
 revision. That epoch discards old drafts, results, exports and pending responses. Loading/denied/error

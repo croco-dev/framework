@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +38,13 @@ const callbacks = {
   onPreview: vi.fn(),
 };
 describe("ExperimentConsole", () => {
+  it("previews only the displayed sample and ignores removed samples", () => {
+    const runner = fileURLToPath(new URL("./consoleOptionsBrowser.cjs", import.meta.url));
+    execFileSync(process.execPath, [runner], {
+      input: JSON.stringify({ kind: "ready", snapshot }),
+      timeout: 30_000,
+    });
+  }, 35_000);
   it("renders registered hypothesis, objective, false variant, ownership and sample preview", () => {
     const html = renderToString(
       h(ExperimentConsole, { state: { kind: "ready", snapshot }, ...callbacks }),

@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -5,6 +7,33 @@ import { EnrichmentReviewConsole } from "../libs/EnrichmentReviewConsole";
 import type { EnrichmentPage } from "@croco/analytics-core/enrichment";
 
 describe("EnrichmentReviewConsole", () => {
+  it("classifies only the displayed definition and ignores removed versions", () => {
+    const page: EnrichmentPage = {
+      runId: "review",
+      revision: 1,
+      requests: 0,
+      reservedTokens: 0,
+      nextOffset: 20,
+      status: "reviewed",
+      items: [
+        {
+          itemId: "a",
+          inputRevision: "r1",
+          sourceRef: "message",
+          original: "Original input",
+          availability: "available",
+          candidates: [],
+          reviewHistory: [],
+        },
+      ],
+    };
+    const runner = fileURLToPath(new URL("./consoleOptionsBrowser.cjs", import.meta.url));
+    execFileSync(process.execPath, [runner], {
+      input: JSON.stringify({ status: "ready", page }),
+      timeout: 30_000,
+    });
+  }, 35_000);
+
   it.each([
     ["purchase", "purchase", "available", undefined],
     ["retired-label", "support", "available", undefined],

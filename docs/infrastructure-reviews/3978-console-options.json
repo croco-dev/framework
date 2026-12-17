@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "admin-react",
+      "classification": "protocol-render",
+      "reason": "Reconcile console selections and pending responses in React without changing server callbacks.",
+      "files": {
+        "packages/admin-react/src/libs/EnrichmentReviewConsole.tsx": "260464523675f932e9d245faf3879f7c6a152f2a1c5505eb6ee95e2eb96663c2",
+        "packages/admin-react/src/libs/ExperimentConsole.tsx": "9bac5d67455b5de3e20fd2252bf16bf7186594e2f74b223af8e727c92d022750"
+      },
+      "catalogRuntimes": ["browser", "node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Browser selection state needs no Node host capability, storage or lifecycle hook.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/admin-react/src/tests/consoleOptionsBrowser.cjs"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Selection changes and stale responses are handled in React without Lambda invocation state or storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/admin-react/src/tests/consoleOptionsBrowser.cjs"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The controls require no Worker binding, container lifecycle or durable storage.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/admin-react/src/tests/consoleOptionsBrowser.cjs"]
+        }
+      }
+    }
+  ]
+}
