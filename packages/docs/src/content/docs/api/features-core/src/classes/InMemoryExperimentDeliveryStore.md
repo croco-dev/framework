@@ -49,7 +49,7 @@ Local reference sink only; replicas/restarts require an application-owned shared
 
 ### read()
 
-> **read**(`token`): `Promise`\<`Readonly`\<\{ `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
+> **read**(`token`): `Promise`\<`Readonly`\<\{ `admittedAtMs?`: `number`; `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
 
 #### Parameters
 
@@ -59,7 +59,7 @@ Local reference sink only; replicas/restarts require an application-owned shared
 
 #### Returns
 
-`Promise`\<`Readonly`\<\{ `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
+`Promise`\<`Readonly`\<\{ `admittedAtMs?`: `number`; `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
 
 #### Implementation of
 

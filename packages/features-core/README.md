@@ -183,7 +183,8 @@ manifest negotiation. Fallback and control have distinct keys and measurement se
 `expose` takes an admitted receipt, a display instance id and its occurrence time. The server resolves
 the original assignment; a client cannot choose a variant. Retransmitting the same delivery/region/
 display instance deduplicates in the assignment reader's exposure sink; a new display instance is a
-new exposure. Late reports remain historical after pause/expiry/source rollback. Pause and expiry
+new exposure. A display before the receipt's admission time fails with `features/experiment/invalid`.
+Late reports remain historical after pause/expiry/source rollback. Pause and expiry
 block new admission, without claiming an already delivered UI or completed command was withdrawn.
 The host verifies the current identity on every request and changes the browser session generation
 on login/logout/tenant transitions. Every cached navigation must go through `admit` before use;
@@ -204,6 +205,9 @@ commands; never retry a purchase because measurement failed.
 
 `InMemoryExperimentDeliveryStore` is a single-process reference receipt store, with no restart,
 replica or retention guarantee. Production hosts supply private shared persistence with unique tokens,
-immutable receipt records and a retention policy that permits their late-report window. Keep public
-variant values free of secrets and sensitive traits. These source/fixture guarantees do not establish
-provider certification, production deployment or npm publication.
+immutable receipt records and a retention policy that permits their late-report window.
+Before upgrading, ensure the store preserves `admittedAtMs` (Unix milliseconds) on private admitted
+receipts. Drain outstanding reports on the previous version first: without an admission time the
+bridge returns `features/experiment/unavailable`. Do not infer admission from assignment or expiry.
+Keep public variant values free of secrets and sensitive traits. These source/fixture guarantees do
+not establish provider certification, production deployment or npm publication.
