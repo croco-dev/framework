@@ -9,5 +9,6 @@ To migrate:
 
 - For images that may be public, call `getPublicUrl(key)` and treat the URL as permanent.
 - For access that must expire, store those objects with a provider that enforces signed URL expiry, such as `@croco/storage-s3`.
+- Images already stored in Cloudflare Images stay reachable at their public delivery URL, and URLs that `getSignedUrl()` returned before this release never expire. Copying an image to another provider does not change that: once the copy is in place, call `delete(key)` on this provider for every image that must stop being reachable. Caches in front of the delivery URL may keep serving a deleted image until they expire or are purged.
 
 The `signingKey` option is deprecated and ignored; it can be removed from configuration. The Problem registry documents how to recover from `storage-cloudflare/unsupported`.
