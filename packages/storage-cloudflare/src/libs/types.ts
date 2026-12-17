@@ -14,6 +14,10 @@ export type CloudflareImagesOptions = {
    */
   apiToken: string;
 
+  /**
+   * @deprecated Ignored. Cloudflare Images cannot require signed URL tokens for custom-ID images, so
+   * `getSignedUrl()` rejects with `storage-cloudflare/unsupported`.
+   */
   signingKey?: string;
 
   /**

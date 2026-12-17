@@ -2203,7 +2203,7 @@
           "image upload",
           "transform URLs",
           "upload intents",
-          "signed URLs",
+          "no signed URLs: custom-ID images cannot require signed tokens",
           "storage conformance",
           "diagnostics",
           "optional live smoke"

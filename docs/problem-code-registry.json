@@ -1,6 +1,6 @@
 {
   "version": "croco.problem-code-registry.v1",
-  "problemCount": 1221,
+  "problemCount": 1222,
   "problems": [
     {
       "code": "ACCESS_DENIED",
@@ -12313,7 +12313,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
-          "line": 251,
+          "line": 252,
           "column": 13,
           "kind": "problem-factory"
         }
@@ -12343,7 +12343,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
-          "line": 544,
+          "line": 533,
           "column": 19,
           "kind": "problem-factory"
         }
@@ -12373,7 +12373,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
-          "line": 650,
+          "line": 639,
           "column": 15,
           "kind": "problem-factory"
         }
@@ -31758,7 +31758,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
-          "line": 46,
+          "line": 48,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -31788,7 +31788,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
-          "line": 79,
+          "line": 81,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -31818,7 +31818,37 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
-          "line": 95,
+          "line": 97,
+          "column": 5,
+          "kind": "problem-constructor"
+        }
+      ]
+    },
+    {
+      "code": "storage-cloudflare/unsupported",
+      "category": "NotImplemented",
+      "status": 501,
+      "title": "Not Implemented",
+      "cookbookPath": "/reference/problem-recovery-cookbook/#storage-cloudflare-unsupported",
+      "recovery": {
+        "cause": "The requested capability is not supported by this runtime or adapter.",
+        "userAction": "Use a supported capability or choose an adapter/runtime that provides it.",
+        "operatorAction": "Check runtime capability declarations and provider maturity documentation.",
+        "retryability": "not-retryable",
+        "redactionPolicy": "public",
+        "telemetry": {
+          "eventName": "croco.problem.info",
+          "severity": "info",
+          "attributes": ["problem.code", "problem.category", "problem.status"]
+        }
+      },
+      "lifecycle": {
+        "status": "active"
+      },
+      "sources": [
+        {
+          "file": "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
+          "line": 116,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -31848,7 +31878,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
-          "line": 66,
+          "line": 68,
           "column": 5,
           "kind": "problem-constructor"
         }
@@ -32028,7 +32058,7 @@
       "sources": [
         {
           "file": "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
-          "line": 595,
+          "line": 584,
           "column": 15,
           "kind": "problem-factory"
         }

@@ -41616,6 +41616,12 @@
               "declarationKind": "class"
             },
             {
+              "name": "CloudflareImagesUnsupportedProblem",
+              "exportKind": "named",
+              "source": "./libs/CloudflareImagesDiagnosticsProvider",
+              "declarationKind": "class"
+            },
+            {
               "name": "CloudflareImagesValidationProblem",
               "exportKind": "named",
               "source": "./libs/CloudflareImagesDiagnosticsProvider",

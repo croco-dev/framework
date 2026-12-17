@@ -3,7 +3,7 @@ import type { PackagedProblemCodeRegistry } from "../libs/ProblemRegistry";
 
 export type CrocoProblemRegistry = {
   readonly version: "croco.problem-code-registry.v1";
-  readonly problemCount: 1221;
+  readonly problemCount: 1222;
   readonly problems: readonly [
     {
       readonly code: "ACCESS_DENIED";
@@ -21508,6 +21508,26 @@ export type CrocoProblemRegistry = {
       readonly lifecycle: { readonly status: "active" };
     },
     {
+      readonly code: "storage-cloudflare/unsupported";
+      readonly category: "NotImplemented";
+      readonly status: 501;
+      readonly title: "Not Implemented";
+      readonly cookbookPath: "/reference/problem-recovery-cookbook/#storage-cloudflare-unsupported";
+      readonly recovery: {
+        readonly cause: "The requested capability is not supported by this runtime or adapter.";
+        readonly userAction: "Use a supported capability or choose an adapter/runtime that provides it.";
+        readonly operatorAction: "Check runtime capability declarations and provider maturity documentation.";
+        readonly retryability: "not-retryable";
+        readonly redactionPolicy: "public";
+        readonly telemetry: {
+          readonly eventName: "croco.problem.info";
+          readonly severity: "info";
+          readonly attributes: readonly ["problem.code", "problem.category", "problem.status"];
+        };
+      };
+      readonly lifecycle: { readonly status: "active" };
+    },
+    {
       readonly code: "storage-cloudflare/validation-failed";
       readonly category: "ValidationError";
       readonly status: 422;
@@ -24808,7 +24828,7 @@ export type CrocoProblemRegistry = {
 
 export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
   version: "croco.problem-code-registry.v1",
-  problemCount: 1221,
+  problemCount: 1222,
   problems: [
     {
       code: "ACCESS_DENIED",
@@ -49799,6 +49819,29 @@ export const CROCO_PROBLEM_CODE_REGISTRY: CrocoProblemRegistry = {
         telemetry: {
           eventName: "croco.problem.error",
           severity: "error",
+          attributes: ["problem.code", "problem.category", "problem.status"],
+        },
+      },
+      lifecycle: {
+        status: "active",
+      },
+    },
+    {
+      code: "storage-cloudflare/unsupported",
+      category: "NotImplemented",
+      status: 501,
+      title: "Not Implemented",
+      cookbookPath: "/reference/problem-recovery-cookbook/#storage-cloudflare-unsupported",
+      recovery: {
+        cause: "The requested capability is not supported by this runtime or adapter.",
+        userAction: "Use a supported capability or choose an adapter/runtime that provides it.",
+        operatorAction:
+          "Check runtime capability declarations and provider maturity documentation.",
+        retryability: "not-retryable",
+        redactionPolicy: "public",
+        telemetry: {
+          eventName: "croco.problem.info",
+          severity: "info",
           attributes: ["problem.code", "problem.category", "problem.status"],
         },
       },

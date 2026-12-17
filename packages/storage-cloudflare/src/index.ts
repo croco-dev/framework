@@ -7,6 +7,7 @@ export {
   CloudflareImagesMissingConfigProblem,
   CloudflareImagesRetryableUpstreamProblem,
   CloudflareImagesTerminalUpstreamProblem,
+  CloudflareImagesUnsupportedProblem,
   CloudflareImagesValidationProblem,
   createCloudflareImagesResponseProblem,
   normalizeCloudflareImagesError,

@@ -41,7 +41,7 @@ const transformUrl = provider.getTransformUrl("avatars/user-1.jpg", {
 | `accountHash`    | 공개 URL 생성에 쓰는 계정 해시       |
 | `defaultVariant` | 기본 variant 이름, 기본값은 `public` |
 | `customDomain`   | 커스텀 도메인 사용 시 지정           |
-| `signingKey`     | `getSignedUrl()`에 필요한 HMAC 키    |
+| `signingKey`     | deprecated. 더 이상 사용하지 않음    |
 | `maxUploadBytes` | 스트림 업로드 최대 크기              |
 | `ttl`            | 업로드 인텐트 만료 시간, 초 단위     |
 
@@ -84,12 +84,13 @@ const health = await diagnostics.getHealth();
 
 ## 실패 코드
 
-| 코드                                    | 의미                                                          |
-| --------------------------------------- | ------------------------------------------------------------- |
-| `storage-cloudflare/missing-config`     | `accountId`, `apiToken`, `accountHash` 중 하나가 없음         |
-| `storage-cloudflare/validation-failed`  | 4xx 응답, 잘못된 TTL, 서명 키 누락 등 복구 불가능한 입력 실패 |
-| `storage-cloudflare/retryable-upstream` | 408, 425, 429, 5xx 또는 네트워크 계열 재시도 가능 실패        |
-| `storage-cloudflare/terminal-upstream`  | 재시도 대상으로 분류되지 않는 Cloudflare/fetch 실패           |
+| 코드                                    | 의미                                                            |
+| --------------------------------------- | --------------------------------------------------------------- |
+| `storage-cloudflare/missing-config`     | `accountId`, `apiToken`, `accountHash` 중 하나가 없음           |
+| `storage-cloudflare/validation-failed`  | 4xx 응답, 잘못된 TTL 등 복구 불가능한 입력 실패                 |
+| `storage-cloudflare/unsupported`        | `getSignedUrl()`처럼 이 provider가 강제할 수 없는 기능을 호출함 |
+| `storage-cloudflare/retryable-upstream` | 408, 425, 429, 5xx 또는 네트워크 계열 재시도 가능 실패          |
+| `storage-cloudflare/terminal-upstream`  | 재시도 대상으로 분류되지 않는 Cloudflare/fetch 실패             |
 
 ## 선택적 live smoke
 
@@ -114,5 +115,5 @@ pnpm --filter @croco/storage-cloudflare test -- CloudflareImagesLiveSmoke
 - direct-upload intent는 Images v2 multipart 계약을 사용해 caller key를 custom ID로 보존하고, 2분 이상 6시간 이하의 TTL에 전송 여유를 반영한 ISO expiry를 전송합니다. UUID custom ID와 1,024-byte를 넘는 metadata는 요청 전에 거부합니다.
 - `StorageProvider`의 `list()` 계약은 아직 존재하지 않으므로 provider도 목록 조회를 제공하지 않습니다.
 - `put()`의 `contentType`은 업로드 파일 MIME으로만 전달됩니다. `getMetadata()`는 현재 size와 upload time만 반환하며, content type과 custom metadata 보존은 지원하지 않습니다.
-- 서명 URL은 `signingKey`가 없으면 생성할 수 없습니다.
+- `getSignedUrl()`은 URL을 만들지 않고 `storage-cloudflare/unsupported`로 실패합니다. Cloudflare Images는 custom ID로 올린 이미지에 signed URL token을 요구하도록 설정할 수 없어, 서명 query를 붙여도 그 query를 뗀 공개 전달 주소로 계속 열립니다. 공개해도 되는 이미지는 `getPublicUrl()`을 쓰고, 만료되는 접근이 필요하면 `@croco/storage-s3`처럼 서명 URL의 만료를 실제로 강제하는 provider를 씁니다. `signingKey`는 받아도 사용하지 않습니다.
 - `inside`는 `scale-down`, `outside`는 `cover`로 매핑합니다.

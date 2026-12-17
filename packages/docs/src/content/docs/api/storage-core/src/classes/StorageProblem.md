@@ -19,6 +19,7 @@ Storage 관련 기반 Problem 클래스
 - [`InvalidSignedUrlExpiryProblem`](/api/storage-core/src/classes/invalidsignedurlexpiryproblem/)
 - [`StorageOperationAbortedProblem`](/api/storage-core/src/classes/storageoperationabortedproblem/)
 - [`UploadFailedProblem`](/api/storage-core/src/classes/uploadfailedproblem/)
+- [`CloudflareImagesUnsupportedProblem`](/api/storage-cloudflare/src/classes/cloudflareimagesunsupportedproblem/)
 - [`EmptyR2BodyProblem`](/api/storage-r2/src/classes/emptyr2bodyproblem/)
 - [`MissingR2ConfigProblem`](/api/storage-r2/src/classes/missingr2configproblem/)
 - [`R2BucketNotFoundProblem`](/api/storage-r2/src/classes/r2bucketnotfoundproblem/)

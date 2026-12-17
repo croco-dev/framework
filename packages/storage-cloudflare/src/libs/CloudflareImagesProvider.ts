@@ -21,6 +21,7 @@ import {
 } from "@croco/storage-core";
 import {
   CloudflareImagesRetryableUpstreamProblem,
+  CloudflareImagesUnsupportedProblem,
   CloudflareImagesValidationProblem,
   createCloudflareImagesResponseProblem,
   normalizeCloudflareImagesError,
@@ -460,29 +461,17 @@ export class CloudflareImagesProvider extends BaseStorageProvider implements Ima
     return this.buildImageUrl(key, this.options.defaultVariant ?? "public", "public-url");
   }
 
+  /**
+   * Cloudflare Images does not apply signed URL tokens to images uploaded with custom IDs, and this
+   * provider always uploads under the caller key. A query-signed URL would therefore remain
+   * reachable without its token, so expiring access is rejected instead.
+   */
   async getSignedUrl(key: string, options: SignedUrlOptions): Promise<string> {
     return await this.runCancellable(options, "getSignedUrl", key, async () => {
       this.validateKey(key);
-      const expiresIn = validateSignedUrlExpiry(options.expiresIn);
+      validateSignedUrlExpiry(options.expiresIn);
 
-      const baseUrl = this.buildImageUrl(
-        key,
-        this.options.defaultVariant ?? "public",
-        "signed-url",
-      );
-      const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
-
-      const url = new URL(baseUrl);
-      url.searchParams.set("exp", String(expiresAt));
-
-      const signature = await this.generateSignature(
-        key,
-        `${url.pathname}?${url.searchParams.toString()}`,
-      );
-
-      url.searchParams.set("sig", signature);
-
-      return url.toString();
+      throw new CloudflareImagesUnsupportedProblem("signed-url", "getSignedUrl");
     });
   }
 
@@ -1003,36 +992,6 @@ export class CloudflareImagesProvider extends BaseStorageProvider implements Ima
       default:
         return undefined;
     }
-  }
-
-  private async generateSignature(key: string, urlPath: string): Promise<string> {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(urlPath);
-
-    const signature = await crypto.subtle.sign("HMAC", await this.getSigningKey(key), data);
-
-    const signatureArray = Array.from(new Uint8Array(signature));
-    const signatureHex = signatureArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-
-    return signatureHex;
-  }
-
-  private async getSigningKey(key: string): Promise<CryptoKey> {
-    const { signingKey } = this.options;
-    if (!signingKey) {
-      throw createCloudflareImagesResponseProblem({
-        operation: "signed-url",
-        key,
-        upstreamCode: "missing-signing-key",
-        detail: "Cloudflare signingKey is required for signed URL generation",
-      });
-    }
-
-    const keyData = new TextEncoder().encode(signingKey);
-
-    return crypto.subtle.importKey("raw", keyData, { name: "HMAC", hash: "SHA-256" }, false, [
-      "sign",
-    ]);
   }
 
   private async fetchCloudflare(
