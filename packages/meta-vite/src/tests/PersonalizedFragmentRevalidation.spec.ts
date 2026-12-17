@@ -355,6 +355,20 @@ describe("Personalized fragment revalidation", () => {
     expect(await f.cache.get(f.key)).toMatchObject({ bytes: JSON.stringify("initial") });
   });
 
+  it.each(["getOrSet", "get"])("recovers via %s at the stale-if-error deadline", async (path) => {
+    const f = fixture("background");
+    await f.run(async () => "initial");
+    f.advance(1200);
+    const result = await f.run(async () => {
+      if (path === "get")
+        vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(new Error("read failed"));
+      f.advance(5100);
+      throw new Error("source unavailable");
+    });
+    expect(result).toMatchObject({ public: "initial", cache: { publicSource: "cache" } });
+    expect(await f.cache.get(f.key)).toMatchObject({ bytes: JSON.stringify("initial") });
+  });
+
   it.each(["background", "foreground"] as const)(
     "keeps legacy-store %s refreshes request-local",
     async (mode) => {
