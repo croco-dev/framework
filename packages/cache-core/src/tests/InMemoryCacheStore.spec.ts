@@ -184,6 +184,31 @@ describe("InMemoryCacheStore", () => {
       expect(await cache.get("Order:getOrder:789")).toBe("order1");
     });
 
+    it.each(["\n", "\r", "\u2028", "\u2029"])(
+      "matches line terminator %j inside a wildcard",
+      async (separator) => {
+        const key = `tenant.1:a${separator}b`;
+        await cache.set(key, "old");
+        await cache.set("tenant.1:plain", "plain");
+        await cache.set("tenantX1:plain", "other");
+
+        expect(await cache.invalidatePattern("tenant.1:*")).toBe(2);
+        expect(await cache.get(key)).toBeUndefined();
+        expect(await cache.get("tenantX1:plain")).toBe("other");
+      },
+    );
+
+    it("prevents a pending load from restoring a multiline key after wildcard eviction", async () => {
+      const key = "user:a\nb:1";
+      const result = await cache.getOrSet(key, async () => {
+        await cache.invalidatePattern("user:*:1");
+        return "stale";
+      });
+
+      expect(result).toBeUndefined();
+      expect(await cache.get(key)).toBeUndefined();
+    });
+
     it("deletes exact match when no wildcard", async () => {
       await cache.set("key1", "value1");
       await cache.set("key2", "value2");
