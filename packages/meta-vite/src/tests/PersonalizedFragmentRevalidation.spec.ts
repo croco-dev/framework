@@ -102,8 +102,8 @@ function fixture(
     run,
     refreshes,
     events,
-    advance: () => {
-      now = 200;
+    advance: (time = 200) => {
+      now = time;
       vi.setSystemTime(now);
     },
   };
@@ -191,6 +191,86 @@ describe("Personalized fragment revalidation", () => {
     f.advance();
     expect((await f.run(async () => "updated")).public).toBe("updated");
     expect((await f.run(async () => "unexpected-load")).public).toBe("updated");
+  });
+
+  it("starts freshness when a slow fill completes", async () => {
+    const f = fixture("foreground");
+    await f.run(async () => {
+      f.advance(500);
+      return "initial";
+    });
+    f.advance(600);
+    expect((await f.run(async () => "replacement")).public).toBe("initial");
+  });
+
+  it.each(["getOrSet", "get"])(
+    "checks the stale deadline after a failed refresh via %s",
+    async (path) => {
+      const f = fixture("background");
+      await f.run(async () => "initial");
+      f.advance(1200);
+      const failure = new Error("source unavailable");
+      const refresh = f.run(async () => {
+        if (path === "get") vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(failure);
+        f.advance(5101);
+        throw failure;
+      });
+      await expect(refresh).rejects.toBe(failure);
+      expect(await f.cache.get(f.key)).toMatchObject({ value: "initial" });
+      f.advance(6100);
+      expect(await f.cache.get(f.key)).toBeUndefined();
+    },
+  );
+
+  it.each(["price", "eligibility", "balance"])("never recovers stale %s data", async (domain) => {
+    const f = fixture("foreground");
+    await f.run(async () => "initial", { domain });
+    f.advance();
+    const failure = new Error("source unavailable");
+    await expect(
+      f.run(
+        async () => {
+          throw failure;
+        },
+        { domain },
+      ),
+    ).rejects.toBe(failure);
+  });
+
+  it("rechecks the variant window after waiting for public content", async () => {
+    const f = fixture("background");
+    const policy = definePersonalizedCachePolicy({
+      scope: f.policy.scope,
+      revision: "r1",
+      freshness: { ttlMs: 100, staleWhileRevalidateMs: 1000, staleIfErrorMs: 5000 },
+      zones: [{ zone: "public" }, { zone: "variant", variant: "headline-a" }],
+    });
+    const run = (time: number, value: string) =>
+      loadPersonalizedFragments({
+        store: f.store,
+        policy,
+        now: () => Date.now(),
+        publicLoader: {
+          zone: "public",
+          load: async () => {
+            f.advance(time);
+            return { value, bytes: JSON.stringify(value) };
+          },
+        },
+        allowedVariants: ["headline-a"],
+        variantLoader: {
+          zone: "variant",
+          load: async () => ({ value, bytes: JSON.stringify(value) }),
+        },
+        privateLoader: { zone: "private", load: async () => "private" },
+      });
+    await run(0, "initial");
+    await invalidatePersonalizedFragment(f.cache, policy, "public");
+    f.advance(50);
+    expect(await run(1101, "updated")).toMatchObject({
+      variant: "updated",
+      cache: { variantSource: "render" },
+    });
   });
 
   it("preserves bounded stale-if-error recovery after a refresh fails", async () => {
