@@ -36,6 +36,7 @@ export type ExperimentRenderDecision = Readonly<{
 export type ExperimentDeliveryReceipt = Readonly<{
   decision: ExperimentRenderDecision;
   assignment: ExperimentAssignment;
+  admittedAtMs?: number;
 }>;
 /** Private receipt persistence. Implementations must preserve token uniqueness and immutable decisions. */
 export interface ExperimentDeliveryStore {
@@ -179,7 +180,8 @@ export class ExperimentDeliveryBridge {
           else {
             if (experimentHash(admitted.assignment) !== experimentHash(result.assignment))
               throw new ExperimentProblem("conflict", "Admission changed frozen assignment");
-            if (signal?.aborted || Date.parse(base.validUntil) <= this.clock.now().getTime())
+            const now = this.clock.now().getTime();
+            if (signal?.aborted || Date.parse(base.validUntil) <= now)
               throw new ExperimentProblem("unavailable", "Delivery expired or aborted");
             const token = randomUUID();
             decision = Object.freeze({
@@ -192,6 +194,7 @@ export class ExperimentDeliveryBridge {
             await this.options.store.create(token, {
               decision,
               assignment: result.assignment,
+              ...(phase === "admitted" && { admittedAtMs: now }),
             });
             if (signal?.aborted || Date.parse(base.validUntil) <= this.clock.now().getTime())
               throw new ExperimentProblem(
@@ -295,7 +298,8 @@ export class ExperimentDeliveryBridge {
       });
     if (experimentHash(result.assignment) !== experimentHash(receipt.assignment))
       throw new ExperimentProblem("conflict", "Admission changed frozen assignment");
-    if (signal?.aborted || Date.parse(original.validUntil) <= this.clock.now().getTime())
+    const admittedAtMs = this.clock.now().getTime();
+    if (signal?.aborted || Date.parse(original.validUntil) <= admittedAtMs)
       return Object.freeze({
         ...original,
         status: "fallback",
@@ -313,6 +317,7 @@ export class ExperimentDeliveryBridge {
     await this.options.store.create(admittedToken, {
       ...receipt,
       decision,
+      admittedAtMs,
     });
     if (signal?.aborted || Date.parse(original.validUntil) <= this.clock.now().getTime())
       return Object.freeze({
@@ -343,6 +348,12 @@ export class ExperimentDeliveryBridge {
       throw new ExperimentProblem("invalid", "Display instance identity is required");
     const started = performance.now();
     try {
+      const { admittedAtMs } = receipt;
+      if (admittedAtMs === undefined || !Number.isSafeInteger(admittedAtMs))
+        throw new ExperimentProblem("unavailable", "Delivery admission time is unavailable");
+      const displayedAt = typeof occurredAt === "string" ? Date.parse(occurredAt) : NaN;
+      if (!Number.isFinite(displayedAt) || displayedAt < admittedAtMs)
+        throw new ExperimentProblem("invalid", "Display time must be at or after admission");
       const exposure = await this.options.reader.recordExposure({
         ...receipt.assignment,
         ...identity,

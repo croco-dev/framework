@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "features-core",
+      "classification": "pure-contract",
+      "reason": "The bridge compares the display timestamp with the private receipt's admission time, independently of the current TTL or host clock.",
+      "files": {
+        "packages/features-core/src/libs/ExperimentDelivery.ts": "304e82eadba46b9584b399bf7d161f58e0e6ff4461fd62456535d2fcb435a23a"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The time comparison uses no Node host or cluster API.",
+          "providers": ["ExperimentDeliveryStore"],
+          "constraints": ["Replicas must share admittedAtMs through the private receipt store."],
+          "references": ["packages/features-core/src/libs/ExperimentDelivery.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The comparison is independent of invocation lifetime.",
+          "providers": ["ExperimentDeliveryStore"],
+          "constraints": ["Retain admittedAtMs across invocations for late reports."],
+          "references": ["packages/features-core/src/libs/ExperimentDelivery.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The time comparison requires no Workers binding or lifecycle change.",
+          "providers": ["ExperimentDeliveryStore"],
+          "constraints": ["Receipt storage must preserve admittedAtMs across isolates."],
+          "references": ["packages/features-core/src/libs/ExperimentDelivery.ts"]
+        }
+      }
+    }
+  ]
+}

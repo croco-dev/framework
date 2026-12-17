@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cache-core",
+      "classification": "pure-contract",
+      "reason": "Wildcard matching now includes line terminators in stored and pending keys. No key encoding, storage provider or host lifecycle changes.",
+      "files": {
+        "packages/cache-core/src/libs/InMemoryCacheStore.ts": "5a821aef7b68be14df80b7bfa267afc13af7ac9919be9274c4e7e5768a6155b1"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Matching JavaScript strings in memory does not involve the Node host or pod lifecycle.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": ["Invalidation does not propagate to other pods."],
+          "references": ["packages/cache-core/src/libs/InMemoryCacheStore.ts"]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The matcher acts on one store instance independently of Lambda invocation boundaries.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": ["No invalidation across execution environments."],
+          "references": ["packages/cache-core/src/libs/InMemoryCacheStore.ts"]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The in-memory matcher uses no Workers binding or host storage API.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": ["No invalidation across isolates."],
+          "references": ["packages/cache-core/src/libs/InMemoryCacheStore.ts"]
+        }
+      }
+    }
+  ]
+}

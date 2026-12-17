@@ -783,6 +783,30 @@ describe("@CacheEvict", () => {
     expect(await cache.get("other-key")).toBe("other");
   });
 
+  it.each(["\u2028", "\u2029"])(
+    "evicts cached arguments containing %j by namespace",
+    async (separator) => {
+      let revision = "first";
+      class TestService {
+        @Cacheable({ store: cache, namespace: "users" })
+        async getUser(_id: string): Promise<string> {
+          return revision;
+        }
+
+        @CacheEvict({ store: cache, namespace: "users", allEntries: true })
+        async clearUsers(): Promise<void> {}
+      }
+
+      const service = new TestService();
+      const id = `a${separator}b`;
+      expect(await service.getUser(id)).toBe("first");
+      revision = "second";
+      expect(await service.getUser(id)).toBe("first");
+      await service.clearUsers();
+      expect(await service.getUser(id)).toBe("second");
+    },
+  );
+
   it("evicts by pattern with wildcard", async () => {
     await cache.set("user:123", "data1");
     await cache.set("user:456", "data2");
