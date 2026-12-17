@@ -77,7 +77,7 @@ Reset internal state if any
 
 > **wait**(`_attempt`, `_signal?`): `Promise`\<`void`\>
 
-Wait for the calculated delay, cancelling promptly when the signal aborts.
+Use the delay approved for this retry when supplied, cancelling promptly on abort.
 
 #### Parameters
 

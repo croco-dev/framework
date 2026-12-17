@@ -96,7 +96,7 @@ Reset (no-op for stateless implementation).
 
 ### wait()
 
-> **wait**(`attempt`, `signal?`): `Promise`\<`void`\>
+> **wait**(`attempt`, `signal?`, `delayMs?`): `Promise`\<`void`\>
 
 Wait for the calculated delay.
 
@@ -109,6 +109,10 @@ Wait for the calculated delay.
 ##### signal?
 
 `AbortSignal`
+
+##### delayMs?
+
+`number` = `...`
 
 #### Returns
 

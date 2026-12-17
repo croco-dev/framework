@@ -65,9 +65,9 @@ Reset internal state if any
 
 ### wait()
 
-> **wait**(`attempt`, `signal?`): `Promise`\<`void`\>
+> **wait**(`attempt`, `signal?`, `delayMs?`): `Promise`\<`void`\>
 
-Wait for the calculated delay, cancelling promptly when the signal aborts.
+Use the delay approved for this retry when supplied, cancelling promptly on abort.
 
 #### Parameters
 
@@ -78,6 +78,10 @@ Wait for the calculated delay, cancelling promptly when the signal aborts.
 ##### signal?
 
 `AbortSignal`
+
+##### delayMs?
+
+`number`
 
 #### Returns
 
