@@ -29,8 +29,12 @@ export interface BackoffPolicy<T = unknown> {
   /** Calculate delay for the given attempt (0-based) */
   getDelay(attempt: number): number;
 
-  /** Wait for the calculated delay, cancelling promptly when the signal aborts. */
-  wait(attempt: number, signal?: AbortSignal): Promise<void>;
+  /**
+   * Wait for this attempt, cancelling promptly on abort. The engine passes this
+   * policy's getDelay result as delayMs so jitter need not be sampled again.
+   * It is not an override: fixed and no-delay policies ignore it.
+   */
+  wait(attempt: number, signal?: AbortSignal, delayMs?: number): Promise<void>;
 
   /** Reset internal state if any */
   reset(): void;
@@ -137,8 +141,11 @@ export class ExponentialBackoff implements BackoffPolicy {
   /**
    * Wait for the calculated delay.
    */
-  async wait(attempt: number, signal?: AbortSignal): Promise<void> {
-    const delayMs = this.computedDelays.get(attempt) ?? this.getDelay(attempt);
+  async wait(
+    attempt: number,
+    signal?: AbortSignal,
+    delayMs = this.computedDelays.get(attempt) ?? this.getDelay(attempt),
+  ): Promise<void> {
     if (delayMs > 0) {
       if (signal) {
         await this.sleep(delayMs, signal);

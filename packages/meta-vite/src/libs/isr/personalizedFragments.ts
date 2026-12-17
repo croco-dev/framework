@@ -138,7 +138,7 @@ type StoredFragment = {
 export async function loadPersonalizedFragments<TPublic, TVariant, TPrivate>(
   options: PersonalizedFragmentCacheOptions<TPublic, TVariant, TPrivate>,
 ): Promise<PersonalizedFragmentResult<TPublic, TVariant, TPrivate>> {
-  const nowMs = options.now?.() ?? Date.now();
+  const now = options.now?.bind(options) ?? Date.now;
   const publicZone = options.policy.zones["public"];
   const variantZone = options.policy.zones["variant"];
   const privateZone = options.policy.zones["private"];
@@ -161,7 +161,7 @@ export async function loadPersonalizedFragments<TPublic, TVariant, TPrivate>(
     representation,
     authorization: options.authorization,
     signal: options.signal,
-    nowMs,
+    now,
     inspect: options.inspect,
   });
 
@@ -227,7 +227,7 @@ export async function loadPersonalizedFragments<TPublic, TVariant, TPrivate>(
         representation,
         authorization: options.authorization,
         signal: options.signal,
-        nowMs,
+        now,
         inspect: options.inspect,
       });
       variantEntry = { value: resolved.value, source: resolved.source, key: variantKey };
@@ -344,7 +344,7 @@ async function resolveFragment<T>(input: {
     readonly zone: PersonalizedCacheZone;
   }) => boolean | Promise<boolean>;
   readonly signal?: AbortSignal;
-  readonly nowMs: number;
+  readonly now: () => number;
   readonly inspect?: (event: PersonalizedFragmentInspectEvent) => void;
 }): Promise<{ readonly value: T; readonly source: "cache" | "render" }> {
   const keyHash = hashKey(input.key);
@@ -388,7 +388,7 @@ async function resolveFragment<T>(input: {
     // otherwise surface the error without publishing a partial payload.
     // InMemory-like stores may throw the probe signal instead of returning
     // a value, so fall back to a direct stale read when getOrSet rejects.
-    const stale = (await readStaleIfAllowed(input)) ?? (await readStaleDirect(input));
+    const stale = await readStaleIfAllowed(input);
     if (stale !== undefined) {
       input.inspect?.({ ...base, outcome: "hit", reason: "stale-if-error" });
       return { value: parseValue<T>(stale.bytes, stale.value), source: "cache" };
@@ -411,7 +411,7 @@ async function resolveFragment<T>(input: {
   const freshness = isPersonalizedCacheFresh(
     {
       cachedAtMs: stored.cachedAtMs,
-      nowMs: input.nowMs,
+      nowMs: input.now(),
       revision: stored.revision,
       expectedRevision: input.expectedRevision,
       dependencies: stored.dependencies,
@@ -446,7 +446,7 @@ async function resolveFragment<T>(input: {
   } catch (error) {
     // Genuinely expired with no SWR: still allow one bounded stale-if-error
     // read of the previous full fragment when the domain permits it.
-    const stale = (await readStaleIfAllowed(input)) ?? (await readStaleDirect(input));
+    const stale = await readStaleIfAllowed(input);
     if (stale !== undefined) {
       input.inspect?.({ ...base, outcome: "hit", reason: "stale-if-error" });
       return { value: parseValue<T>(stale.bytes, stale.value), source: "cache" };
@@ -463,7 +463,7 @@ async function fillFragment<T>(input: {
   readonly key: string;
   readonly expectedDependencies: readonly PersonalizedCacheDependency[];
   readonly expectedRevision: string;
-  readonly nowMs: number;
+  readonly now: () => number;
   readonly loader: PersonalizedFragmentLoader<T>;
   readonly signal?: AbortSignal;
 }): Promise<StoredFragment> {
@@ -489,7 +489,7 @@ async function fillFragment<T>(input: {
     bytes: loaded.bytes,
     value: loaded.value,
     valueHash: hashKey(loaded.bytes),
-    cachedAtMs: input.nowMs,
+    cachedAtMs: input.now(),
     revision: input.expectedRevision,
     dependencies: [...input.expectedDependencies],
   };
@@ -503,7 +503,7 @@ async function refreshFragment<T>(
     readonly expectedDependencies: readonly PersonalizedCacheDependency[];
     readonly expectedRevision: string;
     readonly freshness: PersonalizedCacheFreshnessPolicy;
-    readonly nowMs: number;
+    readonly now: () => number;
     readonly signal?: AbortSignal;
   },
   onCacheFailure?: (reason: string) => void,
@@ -571,7 +571,7 @@ async function readStaleIfAllowed<T>(input: {
   readonly expectedRevision: string;
   readonly freshness: PersonalizedCacheFreshnessPolicy;
   readonly loader: PersonalizedFragmentLoader<T>;
-  readonly nowMs: number;
+  readonly now: () => number;
 }): Promise<StoredFragment | undefined> {
   const budgetMs = input.freshness.staleIfErrorMs ?? 0;
   if (budgetMs <= 0) {
@@ -585,6 +585,23 @@ async function readStaleIfAllowed<T>(input: {
   ) {
     return undefined;
   }
+  const allowed = (stale: StoredFragment, direct: boolean) => {
+    const nowMs = input.now();
+    const freshness = isPersonalizedCacheFresh(
+      {
+        cachedAtMs: stale.cachedAtMs,
+        nowMs,
+        revision: stale.revision,
+        expectedRevision: input.expectedRevision,
+        dependencies: stale.dependencies,
+        expectedDependencies: input.expectedDependencies,
+        domain: input.loader.domain,
+      },
+      input.freshness,
+    );
+    if (nowMs - stale.cachedAtMs > input.freshness.ttlMs + budgetMs) return false;
+    return freshness.fresh ? !direct : freshness.reason === "expired";
+  };
   let stale: StoredFragment | undefined;
   try {
     stale = await input.store.getOrSet<StoredFragment>(
@@ -596,86 +613,16 @@ async function readStaleIfAllowed<T>(input: {
       },
       { ttlMs: retentionMs(input.freshness) },
     );
-  } catch (error) {
-    void error;
+  } catch {
+    stale = undefined;
+  }
+  if (stale !== undefined && allowed(stale, false)) return stale;
+  try {
+    stale = await input.store.get?.<StoredFragment>(input.key);
+  } catch {
     return undefined;
   }
-  if (stale === undefined) {
-    return undefined;
-  }
-  const freshness = isPersonalizedCacheFresh(
-    {
-      cachedAtMs: stale.cachedAtMs,
-      nowMs: input.nowMs,
-      revision: stale.revision,
-      expectedRevision: input.expectedRevision,
-      dependencies: stale.dependencies,
-      expectedDependencies: input.expectedDependencies,
-      domain: input.loader.domain,
-    },
-    input.freshness,
-  );
-  if (freshness.fresh) {
-    return stale;
-  }
-  if (freshness.reason !== "expired") {
-    return undefined;
-  }
-  if (input.nowMs - stale.cachedAtMs > input.freshness.ttlMs + budgetMs) {
-    return undefined;
-  }
-  // Expired but inside the explicit stale-if-error bound with matching
-  // revision/dependencies: safe to serve once while the source recovers.
-  return stale;
-}
-
-async function readStaleDirect<T>(input: {
-  readonly store: PersonalizedFragmentStore;
-  readonly key: string;
-  readonly expectedDependencies: readonly PersonalizedCacheDependency[];
-  readonly expectedRevision: string;
-  readonly freshness: PersonalizedCacheFreshnessPolicy;
-  readonly loader: PersonalizedFragmentLoader<T>;
-  readonly nowMs: number;
-}): Promise<StoredFragment | undefined> {
-  if (typeof input.store.get !== "function") {
-    return undefined;
-  }
-  const stale = await input.store.get<StoredFragment>(input.key);
-  if (stale === undefined) {
-    return undefined;
-  }
-  const budgetMs = input.freshness.staleIfErrorMs ?? 0;
-  if (budgetMs <= 0) {
-    return undefined;
-  }
-  if (
-    input.freshness.noStaleDomains?.includes(input.loader.domain ?? "") === true ||
-    input.loader.domain === "price" ||
-    input.loader.domain === "eligibility" ||
-    input.loader.domain === "balance"
-  ) {
-    return undefined;
-  }
-  const freshness = isPersonalizedCacheFresh(
-    {
-      cachedAtMs: stale.cachedAtMs,
-      nowMs: input.nowMs,
-      revision: stale.revision,
-      expectedRevision: input.expectedRevision,
-      dependencies: stale.dependencies,
-      expectedDependencies: input.expectedDependencies,
-      domain: input.loader.domain,
-    },
-    input.freshness,
-  );
-  if (freshness.fresh || freshness.reason !== "expired") {
-    return undefined;
-  }
-  if (input.nowMs - stale.cachedAtMs > input.freshness.ttlMs + budgetMs) {
-    return undefined;
-  }
-  return stale;
+  return stale !== undefined && allowed(stale, true) ? stale : undefined;
 }
 
 function retentionMs(freshness: PersonalizedCacheFreshnessPolicy): number {

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "meta-vite",
+      "classification": "protocol-render",
+      "reason": "개인화 조각을 생성한 시각부터 유효 기간을 계산하고 캐시 조회 후 만료 여부를 판정한다. 저장 형식과 호스트 지원 범위는 바뀌지 않는다.",
+      "files": {
+        "packages/meta-vite/src/libs/isr/personalizedFragments.ts": "27b04e6ddfa3b064655c0cfdc7f127adc437f3310668c622aef603129490088f"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Node Host에서 기존 시계와 캐시 계약을 사용하며 저장소 연결이나 수명주기 요구 사항을 추가하지 않는다.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": [
+            "물리적 보존 기간과 별개로 각 조회가 끝날 때 논리적 만료 시각을 검사한다. 배포 환경의 시계 동기화는 검증하지 않는다."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/personalizedFragments.ts",
+            "packages/meta-vite/src/tests/PersonalizedFragmentRevalidation.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Lambda Host에서 기존 시계와 캐시 계약을 사용하며 저장소 연결이나 수명주기 요구 사항을 추가하지 않는다.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": [
+            "물리적 보존 기간과 별개로 각 조회가 끝날 때 논리적 만료 시각을 검사한다. 배포 환경의 시계 동기화는 검증하지 않는다."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/personalizedFragments.ts",
+            "packages/meta-vite/src/tests/PersonalizedFragmentRevalidation.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Workers Host에서 기존 시계와 캐시 계약을 사용하며 저장소 연결이나 수명주기 요구 사항을 추가하지 않는다.",
+          "providers": ["@croco/cache-core/InMemoryCacheStore"],
+          "constraints": [
+            "물리적 보존 기간과 별개로 각 조회가 끝날 때 논리적 만료 시각을 검사한다. 배포 환경의 시계 동기화는 검증하지 않는다."
+          ],
+          "references": [
+            "packages/meta-vite/src/libs/isr/personalizedFragments.ts",
+            "packages/meta-vite/src/tests/PersonalizedFragmentRevalidation.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

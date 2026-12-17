@@ -1,5 +1,7 @@
 import type { DiagnosticsProvider, HealthStatus } from "@croco/diagnostics-core";
 import { Problem, ProblemCategory } from "@croco/problems-core";
+import type { StorageOperation } from "@croco/storage-core";
+import { StorageProblem } from "@croco/storage-core";
 import type { CloudflareImagesOptions } from "./types";
 
 export type CloudflareImagesErrorContext = {
@@ -100,6 +102,28 @@ export class CloudflareImagesTerminalUpstreamProblem extends Problem {
         extensions: {
           ...toCloudflareImagesExtensions(context),
           retryable: false,
+        },
+      },
+    );
+  }
+}
+
+/**
+ * Problem raised when a storage capability cannot be enforced for Cloudflare Images stored under custom IDs.
+ */
+export class CloudflareImagesUnsupportedProblem extends StorageProblem {
+  constructor(capability: "signed-url", operation: StorageOperation) {
+    super(
+      "storage-cloudflare/unsupported",
+      ProblemCategory.NotImplemented,
+      "Cloudflare Images cannot enforce expiring access for images stored under custom IDs. " +
+        "Use getPublicUrl() for images that may be public, or a storage provider that enforces " +
+        "signed URL expiry, such as @croco/storage-s3.",
+      {
+        extensions: {
+          provider: "cloudflare-images",
+          operation,
+          capability,
         },
       },
     );
