@@ -197,7 +197,9 @@ FileNotFoundProblem - 파일이 존재하지 않을 때
 
 > **getSignedUrl**(`key`, `options`): `Promise`\<`string`\>
 
-서명된 URL 반환 (임시 액세스)
+Cloudflare Images does not apply signed URL tokens to images uploaded with custom IDs, and this
+provider always uploads under the caller key. A query-signed URL would therefore remain
+reachable without its token, so expiring access is rejected instead.
 
 #### Parameters
 
@@ -205,19 +207,13 @@ FileNotFoundProblem - 파일이 존재하지 않을 때
 
 `string`
 
-파일 식별자
-
 ##### options
 
 [`SignedUrlOptions`](/api/storage-core/src/type-aliases/signedurloptions/)
 
-만료 시간 등 옵션
-
 #### Returns
 
 `Promise`\<`string`\>
-
-서명된 URL
 
 #### Overrides
 

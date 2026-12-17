@@ -65,9 +65,14 @@ Cloudflare API Token (Images API 권한 필요)
 
 ---
 
-### signingKey?
+### ~~signingKey?~~
 
 > `optional` **signingKey?**: `string`
+
+:::caution[Deprecated]
+Ignored. Cloudflare Images cannot require signed URL tokens for custom-ID images, so
+`getSignedUrl()` rejects with `storage-cloudflare/unsupported`.
+:::
 
 ---
 

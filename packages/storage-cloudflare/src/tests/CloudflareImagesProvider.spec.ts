@@ -70,12 +70,12 @@ describe("CloudflareImagesProvider", () => {
   });
 
   describe("storage provider conformance", () => {
+    // Custom-ID images cannot require signed URLs, so the shared signed-URL success case is
+    // replaced by the explicit rejection assertions in the getSignedUrl block.
     it.each(
       createStorageProviderConformanceSuite({
         createProvider: () => {
           useInMemoryCloudflareImagesBackend(mockFetch, mockOptions.accountHash);
-          mockCryptoImportKey.mockResolvedValue({} as CryptoKey);
-          mockCryptoSign.mockResolvedValue(new ArrayBuffer(32));
           return provider;
         },
         keyPrefix: "cloudflare-images-conformance",
@@ -85,10 +85,23 @@ describe("CloudflareImagesProvider", () => {
         },
         providerName: "storage-cloudflare",
         publicUrl: "https://imagedelivery.net/test-account-hash/",
-        signedUrl: /sig=/,
-      }).cases,
+      }).cases.filter(
+        ({ name }) => name !== "creates public and signed URLs without leaking object contents",
+      ),
     )("$name", async ({ run }) => {
       await run();
+    });
+
+    it("keeps public URLs free of object contents", async () => {
+      useInMemoryCloudflareImagesBackend(mockFetch, mockOptions.accountHash);
+      await provider.put("cloudflare-images-conformance/url", Buffer.from("url target"));
+
+      const publicUrl = provider.getPublicUrl("cloudflare-images-conformance/url");
+
+      expect(publicUrl).toBe(
+        "https://imagedelivery.net/test-account-hash/cloudflare-images-conformance/url/public",
+      );
+      expect(publicUrl).not.toContain("url target");
     });
   });
 
@@ -1204,146 +1217,52 @@ describe("CloudflareImagesProvider", () => {
   });
 
   describe("getSignedUrl", () => {
-    beforeEach(() => {
-      const mockKey = {} as CryptoKey;
-      mockCryptoImportKey.mockResolvedValue(mockKey);
-      mockCryptoSign.mockResolvedValue(new ArrayBuffer(32));
+    const optionsWithoutSigningKey = {
+      accountId: "test-account-id",
+      apiToken: "test-api-token",
+      accountHash: "test-account-hash",
+      defaultVariant: "public",
+    };
+
+    it.each([
+      ["with a signing key", mockOptions],
+      ["without a signing key", optionsWithoutSigningKey],
+      ["with a custom domain", mockOptionsWithCustomDomain],
+    ])(
+      "rejects expiring access %s because custom-ID images stay publicly deliverable",
+      async (_label, options) => {
+        const signedUrlProvider = new CloudflareImagesProvider(options);
+
+        await expect(
+          signedUrlProvider.getSignedUrl("test-image-id", { expiresIn: 3600 }),
+        ).rejects.toMatchObject({
+          code: "storage-cloudflare/unsupported",
+          status: 501,
+          extensions: {
+            provider: "cloudflare-images",
+            operation: "getSignedUrl",
+            capability: "signed-url",
+          },
+        });
+        expect(mockFetch).not.toHaveBeenCalled();
+        expect(mockCryptoImportKey).not.toHaveBeenCalled();
+        expect(mockCryptoSign).not.toHaveBeenCalled();
+      },
+    );
+
+    it("names the supported alternatives in the Problem detail", async () => {
+      await expect(provider.getSignedUrl("test-image-id", { expiresIn: 60 })).rejects.toThrow(
+        /getPublicUrl\(\)[\s\S]*signed URL/,
+      );
     });
 
-    it("should generate signed URL with exp and sig query parameters", async () => {
-      const mockSignature = Buffer.alloc(32, "ab").toString("hex");
-      mockCryptoSign.mockResolvedValue(new Uint8Array(Buffer.from(mockSignature, "hex")).buffer);
-
-      const url = await provider.getSignedUrl("test-image-id", { expiresIn: 3600 });
-
-      expect(url).toContain("https://imagedelivery.net/test-account-hash/test-image-id/public");
-      expect(url).toContain("exp=");
-      expect(url).toContain("sig=");
-    });
-
-    it("should include correct expiration timestamp in exp parameter", async () => {
-      const now = Date.now();
-      vi.spyOn(Date, "now").mockReturnValue(now);
-
-      mockCryptoSign.mockResolvedValue(new ArrayBuffer(32));
-
-      const url = await provider.getSignedUrl("test-image-id", {
-        expiresIn: MAX_SIGNED_URL_EXPIRY_SECONDS,
+    it("validates the key and expiry before reporting the unsupported capability", async () => {
+      await expect(provider.getSignedUrl("folder/../image.jpg", { expiresIn: 60 })).rejects.toThrow(
+        InvalidKeyProblem,
+      );
+      await expect(provider.getSignedUrl("test-image-id", { expiresIn: 0 })).rejects.toMatchObject({
+        code: "STORAGE_INVALID_SIGNED_URL_EXPIRY",
       });
-      const expectedExpires = Math.floor(now / 1000) + MAX_SIGNED_URL_EXPIRY_SECONDS;
-
-      expect(url).toContain(`exp=${expectedExpires}`);
-
-      vi.restoreAllMocks();
-    });
-
-    it("should use custom domain when configured", async () => {
-      const providerWithCustomDomain = new CloudflareImagesProvider(mockOptionsWithCustomDomain);
-      const mockKey = {} as CryptoKey;
-      mockCryptoImportKey.mockResolvedValue(mockKey);
-      mockCryptoSign.mockResolvedValue(new ArrayBuffer(32));
-
-      const url = await providerWithCustomDomain.getSignedUrl("test-image-id", { expiresIn: 3600 });
-
-      expect(url).toContain("cdn.example.com");
-    });
-
-    it("should sign the pathname and exp query, not the raw key", async () => {
-      const now = Date.now();
-      vi.spyOn(Date, "now").mockReturnValue(now);
-      const expectedExp = Math.floor(now / 1000) + 3600;
-
-      const url = await provider.getSignedUrl("folder/50% café?#.jpg", { expiresIn: 3600 });
-
-      expect(url).toContain(
-        "https://imagedelivery.net/test-account-hash/folder/50%25%20caf%C3%A9%3F%23.jpg/public",
-      );
-      const signedData = mockCryptoSign.mock.calls[0]?.[2] as Uint8Array;
-      const decoded = new TextDecoder().decode(signedData);
-      expect(decoded).toBe(
-        `/test-account-hash/folder/50%25%20caf%C3%A9%3F%23.jpg/public?exp=${expectedExp}`,
-      );
-
-      vi.restoreAllMocks();
-    });
-
-    it("should throw validation provider Problem when signingKey is missing", async () => {
-      const providerWithoutSigningKey = new CloudflareImagesProvider({
-        accountId: "test-account-id",
-        apiToken: "test-api-token",
-        accountHash: "test-account-hash",
-        defaultVariant: "public",
-      });
-
-      await expect(
-        providerWithoutSigningKey.getSignedUrl("test-image-id", { expiresIn: 3600 }),
-      ).rejects.toMatchObject({
-        code: "storage-cloudflare/validation-failed",
-      });
-    });
-
-    it("should produce deterministic private URL with exp and sig for known inputs", async () => {
-      vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-
-      const deterministicDigest = new Uint8Array([0xab, 0xcd, 0xef, 0x01]).buffer;
-      mockCryptoSign.mockResolvedValue(deterministicDigest);
-
-      const url = await provider.getSignedUrl("image-id/private", { expiresIn: 60 });
-
-      expect(url).toBe(
-        "https://imagedelivery.net/test-account-hash/image-id/private/public?exp=1700000060&sig=abcdef01",
-      );
-
-      const signedPayload = new TextDecoder().decode(
-        mockCryptoSign.mock.calls[0]?.[2] as Uint8Array,
-      );
-      expect(signedPayload).toBe("/test-account-hash/image-id/private/public?exp=1700000060");
-
-      vi.restoreAllMocks();
-    });
-
-    it("should use custom domain in signed path when configured", async () => {
-      vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-      mockCryptoSign.mockResolvedValue(new Uint8Array([0xaa]).buffer);
-
-      const providerWithCustomDomain = new CloudflareImagesProvider(mockOptionsWithCustomDomain);
-      const url = await providerWithCustomDomain.getSignedUrl("image-id", { expiresIn: 60 });
-
-      const parsed = new URL(url);
-      expect(parsed.origin).toBe("https://cdn.example.com");
-      expect(parsed.searchParams.get("exp")).toBe("1700000060");
-      expect(parsed.searchParams.get("sig")).toBe("aa");
-
-      const signedPayload = new TextDecoder().decode(
-        mockCryptoSign.mock.calls[0]?.[2] as Uint8Array,
-      );
-      expect(signedPayload).toBe(
-        "/cdn-cgi/imagedelivery/test-account-hash/image-id/public?exp=1700000060",
-      );
-
-      vi.restoreAllMocks();
-    });
-
-    it("should include variant name in signed path", async () => {
-      const providerWithVariant = new CloudflareImagesProvider({
-        ...mockOptions,
-        defaultVariant: "thumbnail",
-      });
-      vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-      mockCryptoSign.mockResolvedValue(new Uint8Array([0xbb]).buffer);
-
-      const url = await providerWithVariant.getSignedUrl("image-id", { expiresIn: 60 });
-
-      const parsed = new URL(url);
-      expect(parsed.pathname).toContain("/thumbnail");
-      expect(parsed.searchParams.get("exp")).toBe("1700000060");
-
-      const signedPayload = new TextDecoder().decode(
-        mockCryptoSign.mock.calls[0]?.[2] as Uint8Array,
-      );
-      expect(signedPayload).toBe("/test-account-hash/image-id/thumbnail?exp=1700000060");
-
-      vi.restoreAllMocks();
     });
   });
 

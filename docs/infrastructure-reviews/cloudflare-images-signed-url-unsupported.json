@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "storage-cloudflare",
+      "classification": "runtime-adapter",
+      "reason": "getSignedUrl validates the key and expiry inside the existing cancellable operation and then rejects with storage-cloudflare/unsupported instead of appending exp and sig to the public delivery URL. Images uploaded under custom IDs cannot require signed URL tokens, so the previous URL never enforced its expiry. The HMAC signing path and its Web Crypto use are removed; no network call, credential, storage dependency or lifecycle operation is added, and the catalog runtime claim is unchanged.",
+      "files": {
+        "packages/storage-cloudflare/src/index.ts": "0e45332ac021e7a98104d73cf2b15f3f46442c22b86671462cf50a1fcda5ebda",
+        "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts": "1bd927e436ba452e1a979d414d4b5739b19319df9b12d652907455066e0cb1f2",
+        "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts": "a42db0847ac76bca755a21d7fd1e27d120e5d4acc762a8feb855b4ffbe28ac39",
+        "packages/storage-cloudflare/src/libs/types.ts": "5ef0a2630cc4e6fd6390a7808a3a4635fc6352d8be8f4a979bbad6e18f64e79f"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The existing Node Host path reuses the fetch-based provider. The rejection runs before any request and adds no host capability; no Kubernetes host execution is included.",
+          "providers": ["@croco/storage-cloudflare", "@croco/preset-node"],
+          "constraints": [
+            "Expiring access is unsupported on every host; use getPublicUrl for public images or a provider that enforces signed URL expiry. No live Cloudflare Images or Kubernetes deployment is certified."
+          ],
+          "references": [
+            "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
+            "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
+            "packages/storage-core/src/libs/BaseStorageProvider.ts",
+            "packages/preset-node/src/index.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "The Lambda-compatible provider rejects inside the awaited storage operation and adds no new invocation owner. The Lambda Host path is not executed by the local fixtures.",
+          "providers": ["@croco/storage-cloudflare", "@croco/preset-lambda"],
+          "constraints": [
+            "Expiring access is unsupported on every host. No live AWS or Cloudflare Images certification."
+          ],
+          "references": [
+            "packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts",
+            "packages/storage-cloudflare/src/libs/CloudflareImagesDiagnosticsProvider.ts",
+            "packages/storage-core/src/libs/BaseStorageProvider.ts",
+            "packages/preset-lambda/src/index.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Cloudflare Images provider declares Node and Lambda compatibility only. Rejecting signed URLs does not establish Worker isolate support.",
+          "providers": ["@croco/storage-cloudflare"],
+          "constraints": ["No Cloudflare Workers or Node Container deployment support is added."],
+          "references": ["packages/storage-cloudflare/src/libs/CloudflareImagesProvider.ts"]
+        }
+      }
+    },
+    {
+      "package": "problems-core",
+      "classification": "pure-contract",
+      "reason": "The generated Problem registry adds the storage-cloudflare/unsupported code and its recovery guidance.",
+      "files": {
+        "packages/problems-core/src/generated/problem-code-registry.ts": "16f772741fd502baaf3ff1f394a09d89c44e7156652577d7dca228d01c434562"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The generated registry entry is static data without a host capability, storage dependency or lifecycle operation.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/problems-core/src/generated/problem-code-registry.ts",
+            "docs/problem-code-registry.json"
+          ]
+        }
+      }
+    }
+  ]
+}
