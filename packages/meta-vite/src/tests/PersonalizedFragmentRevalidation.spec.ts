@@ -200,19 +200,35 @@ describe("Personalized fragment revalidation", () => {
       return "initial";
     });
     f.advance(600);
+    vi.setSystemTime(750);
     expect((await f.run(async () => "replacement")).public).toBe("initial");
   });
 
-  it.each(["getOrSet", "get"])(
-    "checks the stale deadline after a failed refresh via %s",
+  it.each(["loader", "getOrSet", "get"])(
+    "rejects stale recovery when the deadline passes during %s",
     async (path) => {
       const f = fixture("background");
       await f.run(async () => "initial");
       f.advance(1200);
       const failure = new Error("source unavailable");
       const refresh = f.run(async () => {
-        if (path === "get") vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(failure);
-        f.advance(5101);
+        if (path === "loader") f.advance(5101);
+        if (path === "getOrSet") {
+          const read = f.store.getOrSet;
+          f.store.getOrSet = async (key, factory, options) => {
+            const stored = await read(key, factory, options);
+            f.advance(5101);
+            return stored;
+          };
+        }
+        if (path === "get") {
+          vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(failure);
+          f.store.get = async <V>(key: string) => {
+            const stored = await f.cache.get(key);
+            f.advance(5101);
+            return stored as V | undefined;
+          };
+        }
         throw failure;
       });
       await expect(refresh).rejects.toBe(failure);
