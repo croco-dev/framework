@@ -29,7 +29,11 @@ export interface BackoffPolicy<T = unknown> {
   /** Calculate delay for the given attempt (0-based) */
   getDelay(attempt: number): number;
 
-  /** Use the delay approved for this retry when supplied, cancelling promptly on abort. */
+  /**
+   * Wait for this attempt, cancelling promptly on abort. The engine passes this
+   * policy's getDelay result as delayMs so jitter need not be sampled again.
+   * It is not an override: fixed and no-delay policies ignore it.
+   */
   wait(attempt: number, signal?: AbortSignal, delayMs?: number): Promise<void>;
 
   /** Reset internal state if any */
