@@ -57,8 +57,8 @@
   "devDependencies": {
     "@croco/protocols-rest": "workspace:*",
     "@croco/transports-http": "workspace:*",
-    "@redocly/cli": "^2.30.3",
-    "orval": "8.24.0",
+    "@redocly/cli": "^2.94.0",
+    "orval": "8.53.0",
     "reflect-metadata": "^0.2.2",
     "vitest": "4.1.8"
   },
