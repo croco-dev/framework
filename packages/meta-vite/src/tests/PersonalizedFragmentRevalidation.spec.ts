@@ -326,7 +326,16 @@ describe("Personalized fragment revalidation", () => {
     await run(0, "initial");
     await invalidatePersonalizedFragment(f.cache, policy, "public");
     f.advance(50);
-    expect(await run(1101, "updated")).toMatchObject({
+    expect(await run(200, "refreshed")).toMatchObject({
+      variant: "initial",
+      cache: { variantSource: "cache" },
+    });
+    await Promise.all(f.refreshes);
+    expect((await run(200, "unexpected")).variant).toBe("refreshed");
+
+    await invalidatePersonalizedFragment(f.cache, policy, "public");
+    f.advance(250);
+    expect(await run(1301, "updated")).toMatchObject({
       variant: "updated",
       cache: { variantSource: "render" },
     });
