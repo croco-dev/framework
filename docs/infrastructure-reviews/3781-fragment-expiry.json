@@ -6,7 +6,7 @@
       "classification": "protocol-render",
       "reason": "개인화 조각을 생성한 시각부터 유효 기간을 계산하고 캐시 조회 후 만료 여부를 판정한다. 저장 형식과 호스트 지원 범위는 바뀌지 않는다.",
       "files": {
-        "packages/meta-vite/src/libs/isr/personalizedFragments.ts": "9d11a4bdf12a9e1ad27f715d1a9c4920b8bea4e5ad7756d5d13b2a117748417b"
+        "packages/meta-vite/src/libs/isr/personalizedFragments.ts": "4b3aaedbd3d3baed67e7032c0ff04ac8b69178ecd844b82f1947949a9fb15f19"
       },
       "catalogRuntimes": ["node", "lambda", "cloudflare-workers", "browser"],
       "profiles": {

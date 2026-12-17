@@ -138,7 +138,7 @@ type StoredFragment = {
 export async function loadPersonalizedFragments<TPublic, TVariant, TPrivate>(
   options: PersonalizedFragmentCacheOptions<TPublic, TVariant, TPrivate>,
 ): Promise<PersonalizedFragmentResult<TPublic, TVariant, TPrivate>> {
-  const now = options.now ?? Date.now;
+  const now = options.now?.bind(options) ?? Date.now;
   const publicZone = options.policy.zones["public"];
   const variantZone = options.policy.zones["variant"];
   const privateZone = options.policy.zones["private"];
