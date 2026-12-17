@@ -229,6 +229,52 @@ describe("ExperimentDeliveryBridge", () => {
       bridge.expose("invented", identity, "display", clock.now().toISOString()),
     ).rejects.toThrow("Unknown");
   });
+  it.each(["direct", "prefetch"])(
+    "rejects displays before %s admission without consuming the display id",
+    async (path) => {
+      const { bridge, runtime, clock, advance, pause, options } = await fixture();
+      const october = clock.now().getTime();
+      const june = Date.parse("2026-06-01T00:00:00Z");
+      advance(june - october);
+      const original = await runtime.assign({ ...target, ...identity });
+      if (original.status !== "assigned") throw new Error("Expected a June assignment");
+      advance(october - june);
+      const [prefetch] =
+        path === "prefetch" ? await bridge.prepare(["hero"], identity, "speculative") : [];
+      advance(200);
+      const decision = prefetch
+        ? await bridge.admit(token(prefetch), identity)
+        : (await bridge.prepare(["hero"], identity, "admitted"))[0];
+      const receipt = token(decision);
+      const admitted = clock.now().toISOString();
+      for (const time of ["2026-07-01T00:00:00Z", "2026-10-01T10:00:00.199Z"]) {
+        await expect(bridge.expose(receipt, identity, "screen", time)).rejects.toMatchObject({
+          code: "features/experiment/invalid",
+        });
+      }
+      await pause();
+      advance(2000);
+      const restored = new ExperimentDeliveryBridge({ ...options, ttlMs: 5000 });
+      const late = await restored.expose(receipt, identity, "screen", admitted);
+      expect(late).toMatchObject({ assignmentId: original.assignment.id, occurredAt: admitted });
+      expect(await restored.expose(receipt, identity, "screen", admitted)).toEqual(late);
+    },
+  );
+  it("refuses historical reports when a shared store omits the admission time", async () => {
+    const { bridge, options, clock } = await fixture();
+    const [shown] = await bridge.prepare(["hero"], identity, "admitted");
+    const receipt = await options.store.read(token(shown));
+    if (!receipt) throw new Error("Expected an admitted receipt");
+    await options.store.create("legacy", {
+      assignment: receipt.assignment,
+      decision: receipt.decision,
+    });
+    await expect(
+      bridge.expose("legacy", identity, "screen", clock.now().toISOString()),
+    ).rejects.toMatchObject({
+      code: "features/experiment/unavailable",
+    });
+  });
   it("blocks stale prefetch after pause or expiry but accepts a late historical report", async () => {
     const { bridge, pause, advance, clock } = await fixture();
     const [prefetch] = await bridge.prepare(["hero"], identity, "speculative");

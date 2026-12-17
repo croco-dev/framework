@@ -31,7 +31,7 @@ Private receipt persistence. Implementations must preserve token uniqueness and 
 
 ### read()
 
-> **read**(`token`): `Promise`\<`Readonly`\<\{ `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
+> **read**(`token`): `Promise`\<`Readonly`\<\{ `admittedAtMs?`: `number`; `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
 
 #### Parameters
 
@@ -41,4 +41,4 @@ Private receipt persistence. Implementations must preserve token uniqueness and 
 
 #### Returns
 
-`Promise`\<`Readonly`\<\{ `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
+`Promise`\<`Readonly`\<\{ `admittedAtMs?`: `number`; `assignment`: [`ExperimentAssignment`](/api/features-core/src/type-aliases/experimentassignment/); `decision`: [`ExperimentRenderDecision`](/api/features-core/src/type-aliases/experimentrenderdecision/); \}\> \| `undefined`\>
