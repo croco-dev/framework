@@ -102,8 +102,8 @@ function fixture(
     run,
     refreshes,
     events,
-    advance: () => {
-      now = 200;
+    advance: (time = 200) => {
+      now = time;
       vi.setSystemTime(now);
     },
   };
@@ -193,6 +193,154 @@ describe("Personalized fragment revalidation", () => {
     expect((await f.run(async () => "unexpected-load")).public).toBe("updated");
   });
 
+  it("starts freshness when a slow fill completes", async () => {
+    const f = fixture("foreground");
+    await f.run(async () => {
+      f.advance(500);
+      return "initial";
+    });
+    f.advance(600);
+    vi.setSystemTime(750);
+    expect((await f.run(async () => "replacement")).public).toBe("initial");
+  });
+
+  it.each(["loader", "getOrSet", "get"])(
+    "rejects stale recovery when the deadline passes during %s",
+    async (path) => {
+      const f = fixture("background");
+      await f.run(async () => "initial");
+      f.advance(1200);
+      const failure = new Error("source unavailable");
+      const refresh = f.run(async () => {
+        if (path === "loader") f.advance(5101);
+        if (path === "getOrSet") {
+          const read = f.store.getOrSet;
+          f.store.getOrSet = async (key, factory, options) => {
+            const stored = await read(key, factory, options);
+            f.advance(5101);
+            return stored;
+          };
+        }
+        if (path === "get") {
+          vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(failure);
+          f.store.get = async <V>(key: string) => {
+            const stored = await f.cache.get(key);
+            f.advance(5101);
+            return stored as V | undefined;
+          };
+        }
+        throw failure;
+      });
+      await expect(refresh).rejects.toBe(failure);
+      expect(await f.cache.get(f.key)).toMatchObject({ value: "initial" });
+      f.advance(6100);
+      expect(await f.cache.get(f.key)).toBeUndefined();
+    },
+  );
+
+  it("preserves the source error if the direct fallback read fails", async () => {
+    const f = fixture("background");
+    await f.run(async () => "initial");
+    f.advance(1200);
+    const failure = new Error("source unavailable");
+    await expect(
+      f.run(async () => {
+        f.advance(5101);
+        vi.spyOn(f.store, "get").mockRejectedValueOnce(new Error("cache unavailable"));
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+  });
+
+  it("does not extend error recovery to the longer SWR deadline", async () => {
+    const f = fixture("background");
+    const policy = definePersonalizedCachePolicy({
+      scope: f.policy.scope,
+      revision: "r1",
+      freshness: { ttlMs: 100, staleWhileRevalidateMs: 1000, staleIfErrorMs: 200 },
+      zones: [{ zone: "public" }],
+    });
+    const failure = new Error("source unavailable");
+    const run = () =>
+      loadPersonalizedFragments({
+        store: f.store,
+        policy,
+        now: () => Date.now(),
+        publicLoader: {
+          zone: "public",
+          load: async () => ({ value: "old", bytes: JSON.stringify("old") }),
+        },
+        privateLoader: { zone: "private", load: async () => "private" },
+      });
+    await run();
+    f.advance(150);
+    vi.spyOn(f.store, "getOrSet").mockImplementationOnce(async () => {
+      f.advance(301);
+      throw failure;
+    });
+    await expect(run()).rejects.toBe(failure);
+  });
+
+  it.each(["price", "eligibility", "balance"])("never recovers stale %s data", async (domain) => {
+    const f = fixture("foreground");
+    await f.run(async () => "initial", { domain });
+    f.advance();
+    const failure = new Error("source unavailable");
+    await expect(
+      f.run(
+        async () => {
+          throw failure;
+        },
+        { domain },
+      ),
+    ).rejects.toBe(failure);
+  });
+
+  it("rechecks the variant window after waiting for public content", async () => {
+    const f = fixture("background");
+    const policy = definePersonalizedCachePolicy({
+      scope: f.policy.scope,
+      revision: "r1",
+      freshness: { ttlMs: 100, staleWhileRevalidateMs: 1000, staleIfErrorMs: 5000 },
+      zones: [{ zone: "public" }, { zone: "variant", variant: "headline-a" }],
+    });
+    const run = (time: number, value: string) =>
+      loadPersonalizedFragments({
+        store: f.store,
+        policy,
+        now: () => Date.now(),
+        publicLoader: {
+          zone: "public",
+          load: async () => {
+            f.advance(time);
+            return { value, bytes: JSON.stringify(value) };
+          },
+        },
+        allowedVariants: ["headline-a"],
+        variantLoader: {
+          zone: "variant",
+          load: async () => ({ value, bytes: JSON.stringify(value) }),
+        },
+        privateLoader: { zone: "private", load: async () => "private" },
+      });
+    await run(0, "initial");
+    await invalidatePersonalizedFragment(f.cache, policy, "public");
+    f.advance(50);
+    expect(await run(200, "refreshed")).toMatchObject({
+      variant: "initial",
+      cache: { variantSource: "cache" },
+    });
+    await Promise.all(f.refreshes);
+    expect((await run(200, "unexpected")).variant).toBe("refreshed");
+
+    await invalidatePersonalizedFragment(f.cache, policy, "public");
+    f.advance(250);
+    expect(await run(1301, "updated")).toMatchObject({
+      variant: "updated",
+      cache: { variantSource: "render" },
+    });
+  });
+
   it("preserves bounded stale-if-error recovery after a refresh fails", async () => {
     const f = fixture("foreground");
     await f.run(async () => "initial");
@@ -204,6 +352,20 @@ describe("Personalized fragment revalidation", () => {
         })
       ).public,
     ).toBe("initial");
+    expect(await f.cache.get(f.key)).toMatchObject({ bytes: JSON.stringify("initial") });
+  });
+
+  it.each(["getOrSet", "get"])("recovers via %s at the stale-if-error deadline", async (path) => {
+    const f = fixture("background");
+    await f.run(async () => "initial");
+    f.advance(1200);
+    const result = await f.run(async () => {
+      if (path === "get")
+        vi.spyOn(f.store, "getOrSet").mockRejectedValueOnce(new Error("read failed"));
+      f.advance(5100);
+      throw new Error("source unavailable");
+    });
+    expect(result).toMatchObject({ public: "initial", cache: { publicSource: "cache" } });
     expect(await f.cache.get(f.key)).toMatchObject({ bytes: JSON.stringify("initial") });
   });
 
