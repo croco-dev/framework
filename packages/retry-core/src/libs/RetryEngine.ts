@@ -30,11 +30,12 @@ function throwIfAborted(signal: AbortSignal | undefined, context: RetryContext):
 async function waitForBackoff(
   backoffPolicy: BackoffPolicy,
   attempt: number,
+  delay: number,
   signal: AbortSignal | undefined,
   context: RetryContext,
 ): Promise<void> {
   if (!signal) {
-    await backoffPolicy.wait(attempt);
+    await backoffPolicy.wait(attempt, signal, delay);
     return;
   }
 
@@ -50,7 +51,7 @@ async function waitForBackoff(
   });
 
   try {
-    await Promise.race([backoffPolicy.wait(attempt, signal), abortPromise]);
+    await Promise.race([backoffPolicy.wait(attempt, signal, delay), abortPromise]);
     throwIfAborted(signal, context);
   } finally {
     if (abortListener) {
@@ -137,7 +138,7 @@ export async function executeRetryLoop<T>(
       const shouldWait = (await retryHooks.beforeWait?.(delay, context)) ?? true;
 
       if (shouldWait) {
-        await waitForBackoff(backoffPolicy, retryAttempt, signal, context);
+        await waitForBackoff(backoffPolicy, retryAttempt, delay, signal, context);
       }
 
       continue;

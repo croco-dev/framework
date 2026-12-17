@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "retry-core",
+      "classification": "pure-contract",
+      "reason": "Pass the sampled delay through the retry loop so concurrent calls cannot replace it while hooks run.",
+      "files": {
+        "packages/retry-core/src/libs/BackoffPolicy.ts": "9362fea40ce0ec028eac4120abf7dd72ab2897eb69d162443daf6b88d6872905",
+        "packages/retry-core/src/libs/RetryEngine.ts": "3b797ab2d3c78f00fc83119259629cf04ec618c60c4d65b132adb69bc1df87d5"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The Node host needs no new timer or storage capability.",
+          "providers": ["@croco/retry-core:ExponentialBackoff"],
+          "constraints": [
+            "Delay selection is local to each retry loop; no host support or live execution is claimed."
+          ],
+          "references": [
+            "packages/retry-core/src/libs/BackoffPolicy.ts",
+            "packages/retry-core/src/libs/RetryEngine.ts",
+            "packages/retry-core/src/tests/RetryEngine.spec.ts",
+            "packages/retry-core/src/tests/Retryable.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The existing timeout guard checks the same delay used for sleep. Invocation context and reserve handling are unchanged.",
+          "providers": ["@croco/retry-core:ExponentialBackoff"],
+          "constraints": [
+            "Delay selection is local to each retry loop; no host support or live execution is claimed."
+          ],
+          "references": [
+            "packages/retry-core/src/libs/BackoffPolicy.ts",
+            "packages/retry-core/src/libs/RetryEngine.ts",
+            "packages/retry-core/src/tests/RetryEngine.spec.ts",
+            "packages/retry-core/src/tests/Retryable.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "No Workers or Node Container APIs are added or changed.",
+          "providers": ["@croco/retry-core:ExponentialBackoff"],
+          "constraints": [
+            "Delay selection is local to each retry loop; no host support or live execution is claimed."
+          ],
+          "references": [
+            "packages/retry-core/src/libs/BackoffPolicy.ts",
+            "packages/retry-core/src/libs/RetryEngine.ts",
+            "packages/retry-core/src/tests/RetryEngine.spec.ts",
+            "packages/retry-core/src/tests/Retryable.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}
