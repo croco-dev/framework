@@ -155,6 +155,11 @@ describe("E2E Advanced: generate()", () => {
     // All DBs
     expect(existsSync(join(testDir, "libs", "shared", "provider-mongodb"))).toBe(true);
     expect(existsSync(join(testDir, "libs", "shared", "provider-redis"))).toBe(true);
+    const mongoProvider = JSON.parse(
+      readFileSync(join(testDir, "libs", "shared", "provider-mongodb", "package.json"), "utf8"),
+    ) as PackageJson;
+    // Driver releases before 7.8.0 accept SRV records that redirect outside the expected domain.
+    expect(mongoProvider.dependencies?.mongodb).toBe("^7.10.1");
     assertNoTailwindReferences(testDir);
   });
 
