@@ -222,6 +222,49 @@ describe("Personalized fragment revalidation", () => {
     },
   );
 
+  it("preserves the source error if the direct fallback read fails", async () => {
+    const f = fixture("background");
+    await f.run(async () => "initial");
+    f.advance(1200);
+    const failure = new Error("source unavailable");
+    await expect(
+      f.run(async () => {
+        f.advance(5101);
+        vi.spyOn(f.store, "get").mockRejectedValueOnce(new Error("cache unavailable"));
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+  });
+
+  it("does not extend error recovery to the longer SWR deadline", async () => {
+    const f = fixture("background");
+    const policy = definePersonalizedCachePolicy({
+      scope: f.policy.scope,
+      revision: "r1",
+      freshness: { ttlMs: 100, staleWhileRevalidateMs: 1000, staleIfErrorMs: 200 },
+      zones: [{ zone: "public" }],
+    });
+    const failure = new Error("source unavailable");
+    const run = () =>
+      loadPersonalizedFragments({
+        store: f.store,
+        policy,
+        now: () => Date.now(),
+        publicLoader: {
+          zone: "public",
+          load: async () => ({ value: "old", bytes: JSON.stringify("old") }),
+        },
+        privateLoader: { zone: "private", load: async () => "private" },
+      });
+    await run();
+    f.advance(150);
+    vi.spyOn(f.store, "getOrSet").mockImplementationOnce(async () => {
+      f.advance(301);
+      throw failure;
+    });
+    await expect(run()).rejects.toBe(failure);
+  });
+
   it.each(["price", "eligibility", "balance"])("never recovers stale %s data", async (domain) => {
     const f = fixture("foreground");
     await f.run(async () => "initial", { domain });

@@ -599,10 +599,8 @@ async function readStaleIfAllowed<T>(input: {
       },
       input.freshness,
     );
-    if (freshness.fresh) return !direct;
-    return (
-      freshness.reason === "expired" && nowMs - stale.cachedAtMs <= input.freshness.ttlMs + budgetMs
-    );
+    if (nowMs - stale.cachedAtMs > input.freshness.ttlMs + budgetMs) return false;
+    return freshness.fresh ? !direct : freshness.reason === "expired";
   };
   let stale: StoredFragment | undefined;
   try {
@@ -619,8 +617,12 @@ async function readStaleIfAllowed<T>(input: {
     stale = undefined;
   }
   if (stale !== undefined && allowed(stale, false)) return stale;
-  const direct = await input.store.get?.<StoredFragment>(input.key);
-  return direct !== undefined && allowed(direct, true) ? direct : undefined;
+  try {
+    stale = await input.store.get?.<StoredFragment>(input.key);
+  } catch {
+    return undefined;
+  }
+  return stale !== undefined && allowed(stale, true) ? stale : undefined;
 }
 
 function retentionMs(freshness: PersonalizedCacheFreshnessPolicy): number {
