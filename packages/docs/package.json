@@ -17,8 +17,8 @@
     "test:integration": "playwright test e2e/verify-starlight.spec.ts"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.40.0",
-    "astro": "^6.4.6",
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
     "sharp": "^0.35.4",
     "starlight-typedoc": "0.23.0",
     "typedoc": "0.28.19",

@@ -25,7 +25,8 @@ export default defineConfig({
   webServer: {
     command:
       "pnpm --workspace-root turbo run docs:api:model --env-mode=loose --output-logs=errors-only && pnpm exec astro dev --host 127.0.0.1 --port 4321",
-    env: { CROCO_DOCS_BUILD_ROOT: isolatedBuildRoot },
+    // Astro 7 may detach `astro dev` into the background; keep it in the foreground so Playwright stops it.
+    env: { ASTRO_DEV_BACKGROUND: "0", CROCO_DOCS_BUILD_ROOT: isolatedBuildRoot },
     reuseExistingServer: false,
     timeout: 600_000,
     url: "http://127.0.0.1:4321/en/",
