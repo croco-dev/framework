@@ -42,7 +42,7 @@ function escapePattern(pattern: string): string {
 
 function createPatternRegex(pattern: CachePattern): RegExp {
   const escapedPattern = escapePattern(pattern).replace(/\\\*/g, ".*");
-  return new RegExp(`^${escapedPattern}$`);
+  return new RegExp(`^${escapedPattern}$`, "s");
 }
 
 function assertValidTtl(ttlMs: number | undefined): void {
