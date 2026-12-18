@@ -103,7 +103,7 @@ describe("dependency-audit-policy.mts", () => {
         .map((key) => key.slice(name.length + 1));
 
     for (const [name, patchedRange] of [
-      ["vite", "^6.4.6 || ^7.3.8 || >=8.0.0"],
+      ["vite", "^6.4.6 || ^7.3.8 || ~8.1.7 || ~8.2.5 || >=8.3.7"],
       ["sharp", ">=0.35.5"],
       ["svgo", ">=4.1.0"],
       ["fast-uri", ">=3.1.9"],
