@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import semver from "semver";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
 
@@ -87,6 +88,36 @@ describe("dependency-audit-policy.mts", () => {
       ["@graphql-tools/utils", "12.1.0"],
     ]) {
       expect(packages.filter((key) => key.startsWith(`${name}@`))).toEqual([`${name}@${version}`]);
+    }
+  });
+
+  it("resolves critical and high transitive advisories to patched releases of each major", () => {
+    const lockfile = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .at(-1)
+      ?.toJS() as { readonly packages: Readonly<Record<string, unknown>> };
+    const resolvedVersions = (name: string): readonly string[] =>
+      Object.keys(lockfile.packages)
+        .filter((key) => key.startsWith(`${name}@`))
+        .map((key) => key.slice(name.length + 1));
+
+    for (const [name, patchedRange] of [
+      ["vite", "^6.4.6 || ^7.3.8 || >=8.0.0"],
+      ["sharp", ">=0.35.5"],
+      ["svgo", ">=4.1.0"],
+      ["fast-uri", ">=3.1.9"],
+      ["undici", ">=7.30.1 <8.0.0 || >=8.14.1"],
+      ["ws", ">=8.23.0"],
+      ["cross-spawn", ">=7.1.1"],
+      ["websocket-driver", ">=0.8.3"],
+    ]) {
+      const versions = resolvedVersions(name);
+      expect(versions.length, name).toBeGreaterThan(0);
+      expect(
+        versions.filter((version) => !semver.satisfies(version, patchedRange)),
+        name,
+      ).toEqual([]);
     }
   });
 
