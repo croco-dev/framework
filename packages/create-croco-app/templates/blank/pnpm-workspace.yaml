@@ -3,7 +3,7 @@ packages:
   - "libs/**/*"
 
 overrides:
-  postcss: 8.5.18
+  postcss: 8.5.35
   sharp: 0.35.5
   graphql-scalars: 2.0.1
   systeminformation: 5.33.16

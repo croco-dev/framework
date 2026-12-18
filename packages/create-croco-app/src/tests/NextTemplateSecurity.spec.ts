@@ -62,7 +62,7 @@ describe("Next.js addon templates", () => {
       template === "spa-be-split" ? "pnpm-workspace.yaml.hbs" : "pnpm-workspace.yaml";
     const workspace = readFileSync(join(TEMPLATES_DIR, template, workspaceName), "utf8");
 
-    expect(workspace).toMatch(/overrides:\n  postcss: 8\.5\.18/);
+    expect(workspace).toMatch(/overrides:\n  postcss: 8\.5\.35/);
   });
 
   it.each(SHARP_WORKSPACE_TEMPLATES)(
