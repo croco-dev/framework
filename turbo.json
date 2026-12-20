@@ -215,6 +215,27 @@
         "$TURBO_ROOT$/test-support/**"
       ]
     },
+    "@croco/tx-drizzle#test:coverage": {
+      "cache": true,
+      "dependsOn": [
+        "build",
+        "^build",
+        "@croco/cohort-drizzle#build",
+        "@croco/engagement-drizzle#build",
+        "@croco/execution-drizzle#build",
+        "@croco/features-drizzle#build"
+      ],
+      "env": ["NODE_ENV", "VITEST_MAX_WORKERS"],
+      "outputs": ["coverage/coverage-summary.json"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/scripts/core-coverage-config.mts",
+        "$TURBO_ROOT$/test-support/**",
+        "$TURBO_ROOT$/packages/cohort-drizzle/src/tests/fixtures/**",
+        "$TURBO_ROOT$/packages/execution-drizzle/src/tests/fixtures/**"
+      ]
+    },
     "@croco/protocols-core#test:coverage": {
       "cache": false,
       "dependsOn": ["build", "^build"],
@@ -281,6 +302,23 @@
     "@croco/docs#typecheck": {
       "cache": true,
       "dependsOn": ["^build", "^typecheck"]
+    },
+    "@croco/tx-drizzle#typecheck": {
+      "cache": true,
+      "dependsOn": [
+        "build",
+        "^build",
+        "^typecheck",
+        "@croco/cohort-drizzle#build",
+        "@croco/engagement-drizzle#build",
+        "@croco/execution-drizzle#build",
+        "@croco/features-drizzle#build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/cohort-drizzle/src/tests/fixtures/cohortMaterialization.ts",
+        "$TURBO_ROOT$/packages/execution-drizzle/src/tests/fixtures/executionsSchema.ts"
+      ]
     }
   }
 }

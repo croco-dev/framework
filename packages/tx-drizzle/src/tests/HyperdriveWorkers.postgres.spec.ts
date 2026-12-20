@@ -8,6 +8,7 @@ import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
 import { build } from "esbuild";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Miniflare } from "miniflare";
 import { parseConfigFileTextToJson } from "typescript";
 import { Pool } from "pg";
@@ -15,6 +16,30 @@ import { GenericContainer, Wait } from "testcontainers";
 import type { StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runHyperdriveSmoke } from "../../smoke/verify.mts";
+import { createEngagementSchema } from "../../../engagement-drizzle/src/index";
+import { executionsSchema } from "../../../execution-drizzle/src/tests/fixtures/executionsSchema";
+import { createFeaturesSchema } from "../../../features-drizzle/src/index";
+
+async function bundleWorker(fixture: string): Promise<string> {
+  const bundle = await build({
+    entryPoints: [resolve(import.meta.dirname, "fixtures", fixture)],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    external: ["node:*", "cloudflare:sockets", "pg-native"],
+    conditions: ["workerd", "module"],
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
+    },
+    alias: {
+      "@croco/problems-core": resolve(import.meta.dirname, "../../../problems-core/src/index.ts"),
+    },
+  });
+  const output = bundle.outputFiles[0];
+  if (!output) throw new Error("Missing Worker bundle");
+  return output.text;
+}
 
 // This is local workerd → PostgreSQL. It does not exercise the deployed Hyperdrive proxy/cache.
 const workers: Miniflare[] = [];
@@ -46,10 +71,11 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
     async function worker(
       binding: string | undefined = connectionString,
       native = true,
+      workerScript = script,
     ): Promise<Miniflare> {
       const instance = new Miniflare({
         modules: true,
-        script,
+        script: workerScript,
         compatibilityDate: "2026-03-12",
         compatibilityFlags: ["nodejs_compat"],
         ...(binding
@@ -100,27 +126,7 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
       await pool.query("grant usage on schema croco_hyperdrive_smoke to smoke_observer_readonly");
       await pool.query("grant select on croco_hyperdrive_smoke.claims to smoke_observer_readonly");
       connectionString = `postgres://worker_login:worker-secret@${host}:${port}/fixture`;
-      const bundle = await build({
-        entryPoints: [resolve(import.meta.dirname, "fixtures/hyperdriveWorker.ts")],
-        bundle: true,
-        write: false,
-        platform: "node",
-        format: "esm",
-        external: ["node:*", "cloudflare:sockets", "pg-native"],
-        conditions: ["workerd", "module"],
-        banner: {
-          js: "import { createRequire } from 'node:module'; const require = createRequire('/');",
-        },
-        alias: {
-          "@croco/problems-core": resolve(
-            import.meta.dirname,
-            "../../../problems-core/src/index.ts",
-          ),
-        },
-      });
-      const output = bundle.outputFiles[0];
-      if (!output) throw new Error("Missing Worker bundle");
-      script = output.text;
+      script = await bundleWorker("hyperdriveWorker.ts");
       const directory = await mkdtemp(resolve(tmpdir(), "croco-hyperdrive-bundle-"));
       try {
         const parsed = parseConfigFileTextToJson(
@@ -475,6 +481,233 @@ describe.skipIf(process.env.CROCO_TEST_REAL_RESOURCES !== "1")(
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     }, 30_000);
+
+    describe("request-owned domain adapters", () => {
+      let first: Miniflare;
+      let second: Miniflare;
+
+      beforeAll(async () => {
+        const adapterScript = await bundleWorker("hyperdriveAdapterWorker.ts");
+        await pool.query(executionsSchema);
+        await pool.query(
+          await readFile(
+            resolve(import.meta.dirname, "../../../cohort-drizzle/migrations/0001_cohort.up.sql"),
+            "utf8",
+          ),
+        );
+        await pool.query(`
+          create table cohort_source (
+            id text, snapshot_id text, app_id text, environment text, tenant_id text,
+            subject_kind text, plan text, events jsonb, coverage jsonb, memberships jsonb
+          );
+          insert into cohort_source values
+            ('a-paid', 'source-1', 'app', 'test', 'tenant', 'customer', 'paid', '[]', '[]', '[]'),
+            ('b-trial', 'source-1', 'app', 'test', 'tenant', 'customer', 'trial', '[]', '[]', '[]');
+        `);
+        const db = drizzle(pool);
+        await createFeaturesSchema(db);
+        await createEngagementSchema(db);
+        await pool.query(`
+          grant select, insert, update on executions, cohort_source, croco_cohort_definitions,
+            croco_cohort_runs, croco_cohort_members, croco_cohort_erased,
+            croco_feature_policy_revisions, croco_feature_policy_heads,
+            croco_feature_policy_command_receipts, croco_feature_policy_activations,
+            croco_feature_policy_audit to worker_login;
+          grant select, insert, update, delete on engagement_dispatches, engagement_dispatch_targets to worker_login;
+        `);
+        first = await worker(connectionString, true, adapterScript);
+        second = await worker(connectionString, true, adapterScript);
+      }, 30_000);
+
+      async function dispatch(instance: Miniflare, path: string, status = 200): Promise<unknown> {
+        const response = await instance.dispatchFetch(`https://fixture/${path}`);
+        const body: unknown = await response.json();
+        expect(response.status, JSON.stringify(body)).toBe(status);
+        return body;
+      }
+
+      async function expectLateRollback(action: string) {
+        const body = await dispatch(first, `${action}?contender=aborted&rollback`, 503);
+        expect(body).toMatchObject({ phase: "transaction", outcome: "unknown", aborted: true });
+        expect(JSON.stringify(body)).not.toMatch(/private-adapter-abort|worker-secret|postgres:/);
+      }
+
+      async function contend(
+        action: string,
+        secondStatus: number,
+        observeBeforeCommit: () => Promise<void>,
+      ) {
+        const gate = await pool.connect();
+        const requests: Promise<unknown>[] = [];
+        async function waitForBlockedRequest(contender: string, blockerPid: number) {
+          return vi.waitFor(
+            async () => {
+              const { rows } = await pool.query<{ pid: number }>(
+                `select pid from pg_stat_activity
+               where application_name = $1 and $2 = any(pg_blocking_pids(pid))`,
+                [`adapter-${contender}`, blockerPid],
+              );
+              expect(rows).toEqual([{ pid: expect.any(Number) }]);
+              return rows[0].pid;
+            },
+            { timeout: 3_000 },
+          );
+        }
+        try {
+          await gate.query("begin");
+          const { rows } = await gate.query<{ pid: number }>(
+            "select pg_advisory_xact_lock(3542, 1), pg_backend_pid() as pid",
+          );
+          const winner = dispatch(first, `${action}?contender=first&hold`);
+          requests.push(winner);
+          void winner.catch(() => undefined);
+          const winnerPid = await waitForBlockedRequest("first", rows[0].pid);
+          await observeBeforeCommit();
+          const loser = dispatch(second, `${action}?contender=second`, secondStatus);
+          requests.push(loser);
+          void loser.catch(() => undefined);
+          await waitForBlockedRequest("second", winnerPid);
+        } finally {
+          gate.release(true);
+          await Promise.allSettled(requests);
+        }
+        return Promise.all(requests);
+      }
+
+      it("execution-drizzle deduplicates concurrent keyed creates and rolls back a successful create", async () => {
+        const read = async () =>
+          (await pool.query("select id, idempotency_key, payload from executions")).rows;
+        const expectEmpty = async () => expect(await read()).toEqual([]);
+        await expectLateRollback("execution");
+        await expectEmpty();
+        const [winner, replay] = await contend("execution", 200, expectEmpty);
+        expect(winner).toEqual({ id: expect.any(String), payload: { contender: "first" } });
+        expect(replay).toEqual(winner);
+        const rows = await read();
+        expect(rows).toEqual([
+          { ...(winner as { id: string; payload: unknown }), idempotency_key: "shared-execution" },
+        ]);
+      });
+
+      it("cohort-drizzle commits one checkpoint revision and rolls back membership with the checkpoint", async () => {
+        await dispatch(first, "cohort-seed");
+        const readRun = async () =>
+          (
+            await pool.query(
+              "select revision, checkpoint, status from croco_cohort_runs where id = 'cohort-run'",
+            )
+          ).rows;
+        const readMembers = async () =>
+          (
+            await pool.query(
+              "select run_id, subject_id, member->>'result' as result from croco_cohort_members order by subject_id",
+            )
+          ).rows;
+        const expectUnchanged = async () => {
+          expect(await readRun()).toEqual([{ revision: 0, checkpoint: null, status: "running" }]);
+          expect(await readMembers()).toEqual([]);
+        };
+        await expectLateRollback("cohort");
+        await expectUnchanged();
+        const [winner, stale] = await contend("cohort", 409, expectUnchanged);
+        expect(winner).toMatchObject({
+          revision: 1,
+          complete: false,
+          members: [{ subjectId: "a-paid", result: "no_match" }],
+        });
+        expect(stale).toEqual({ revisionConflict: true });
+        expect(await readRun()).toEqual([{ revision: 1, checkpoint: "a-paid", status: "running" }]);
+        expect(await readMembers()).toEqual([
+          { run_id: "cohort-run", subject_id: "a-paid", result: "no_match" },
+        ]);
+      });
+
+      it("features-drizzle publishes one head revision and rolls back its activation, receipt and audit", async () => {
+        await dispatch(first, "features-seed");
+        const read = async () => {
+          const { rows } = await pool.query(`select
+            (select revision from croco_feature_policy_heads where policy_id = 'banner') as head,
+            (select jsonb_agg(id order by revision) from croco_feature_policy_revisions) as revisions,
+            (select jsonb_agg(jsonb_build_array(active_revision, active_hash, status)) from croco_feature_policy_activations) as activations,
+            (select jsonb_agg(idempotency_key) from croco_feature_policy_command_receipts) as receipts,
+            (select jsonb_agg(jsonb_build_array(action, revision_id)) from croco_feature_policy_audit) as audit`);
+          return rows;
+        };
+        const expectUnchanged = async () => {
+          expect(await read()).toEqual([
+            {
+              head: 1,
+              revisions: ["banner-reviewed"],
+              activations: null,
+              receipts: null,
+              audit: null,
+            },
+          ]);
+        };
+        await expectLateRollback("features");
+        await expectUnchanged();
+        const [winner, stale] = await contend("features", 409, expectUnchanged);
+        expect(winner).toMatchObject({ id: "receipt-first", revision: 2, hash: "hash-first" });
+        expect(stale).toEqual({ revisionConflict: true });
+        expect(await dispatch(second, "features")).toEqual(winner);
+        expect(await read()).toEqual([
+          {
+            head: 2,
+            revisions: ["banner-reviewed", "banner-first"],
+            activations: [[2, "hash-first", "active"]],
+            receipts: ["publish-first"],
+            audit: [["publish", "banner-first"]],
+          },
+        ]);
+      });
+
+      it("engagement-drizzle serializes a dispatch identity and rolls back the dispatch with its targets", async () => {
+        const readDispatches = async () =>
+          (
+            await pool.query(
+              "select id, tenant_id, semantic_key, outcome from engagement_dispatches",
+            )
+          ).rows;
+        const readTargets = async () =>
+          (
+            await pool.query(
+              "select dispatch_id, endpoint_id, endpoint_version, execution_id from engagement_dispatch_targets",
+            )
+          ).rows;
+        const expectEmpty = async () => {
+          expect(await readDispatches()).toEqual([]);
+          expect(await readTargets()).toEqual([]);
+        };
+        await expectLateRollback("engagement");
+        await expectEmpty();
+        const [winner, replay] = await contend("engagement", 200, expectEmpty);
+        expect(winner).toMatchObject({
+          id: expect.any(String),
+          outcome: { kind: "queued", executionIds: ["send-first"] },
+          targets: [
+            { endpointId: "endpoint-first", endpointVersion: 3, executionId: "send-first" },
+          ],
+        });
+        expect(replay).toEqual(winner);
+        const id = (winner as { id: string }).id;
+        expect(await readDispatches()).toEqual([
+          {
+            id,
+            tenant_id: "tenant-a",
+            semantic_key: "shared-dispatch",
+            outcome: { kind: "queued", executionIds: ["send-first"] },
+          },
+        ]);
+        expect(await readTargets()).toEqual([
+          {
+            dispatch_id: id,
+            endpoint_id: "endpoint-first",
+            endpoint_version: 3,
+            execution_id: "send-first",
+          },
+        ]);
+      });
+    });
 
     it("redacts absent bindings and rejected credentials", async () => {
       const missing = await worker("");

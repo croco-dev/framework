@@ -6,6 +6,7 @@ import {
   createExecutionCheckpointStoreConformanceSuite,
 } from "@croco/execution-core";
 import { DrizzleExecutionStore } from "../libs/DrizzleExecutionStore";
+import { executionsSchema } from "./fixtures/executionsSchema";
 import type { PoolClient } from "pg";
 import type { Execution, ReplayExecutionParams } from "@croco/execution-core";
 
@@ -45,36 +46,7 @@ describe.skipIf(connectionString.length === 0)(
     beforeAll(async () => {
       pool = new Pool({ connectionString, max: 6 });
       store = new DrizzleExecutionStore(drizzle(pool) as never);
-      await pool.query(`
-        create table if not exists executions (
-          id varchar(26) primary key,
-          type text not null,
-          status text not null,
-          payload json,
-          result json,
-          error json,
-          attempts integer not null default 0,
-          max_attempts integer not null default 1,
-          created_at timestamp not null default now(),
-          started_at timestamp,
-          completed_at timestamp,
-          scheduled_for timestamp,
-          timeout bigint,
-          idempotency_key varchar(255),
-          request_fingerprint varchar(64),
-          replay_of varchar(26),
-          logs jsonb,
-          parent_id varchar(26),
-          metadata json,
-          checkpoints json,
-          progress json,
-          continuation jsonb
-        )
-      `);
-      await pool.query(`
-        create unique index if not exists executions_idempotency_key_idx
-        on executions (idempotency_key)
-      `);
+      await pool.query(executionsSchema);
       await pool.query("alter table executions alter column timeout type bigint");
     });
 

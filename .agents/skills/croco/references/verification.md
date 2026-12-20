@@ -148,12 +148,15 @@ from these local results.
 ## Hyperdrive transaction local evidence
 
 `@croco/tx-drizzle/hyperdrive` is an experimental opt-in, request-owned transaction
-boundary. In the framework checkout only, run `pnpm --filter @croco/tx-drizzle test` for deterministic lifecycle/error
-cases and `pnpm --filter @croco/tx-drizzle test:workers` with Docker for local workerd
-and PostgreSQL. Native binding emulation bypasses the deployed Hyperdrive proxy.
-Keep live deployment, proxy pooling/cache/failover, domain adapter conformance and
-profile integration explicitly unverified. Do not promote the root transaction plugin
-or durable adapter runtime claims from these local tests. Application authorization,
+boundary. In the framework checkout only, run `pnpm --filter @croco/tx-drizzle test` for deterministic
+lifecycle and error cases. With Docker, run the local workerd and PostgreSQL suite. Its workspace
+build prerequisites and its coverage of selected `execution-drizzle`, `cohort-drizzle`,
+`features-drizzle` and `engagement-drizzle` store operations are documented in the
+[tx-drizzle README](https://github.com/croco-dev/framework/tree/trunk/packages/tx-drizzle#hyperdrive-local-validation-experimental).
+Native binding emulation bypasses the deployed Hyperdrive proxy. Keep live deployment, proxy
+pooling/cache/failover, full adapter conformance, and profile integration unverified. The Worker-only
+entrypoint does not apply to Kubernetes Node or AWS Lambda Hosts. Do not promote the root transaction
+plugin or durable adapter runtime claims from these tests. Application authorization,
 transaction-local tenant settings, concurrency admission and reconciliation of an
 unknown outcome remain application responsibilities; never retry a committed outcome.
 

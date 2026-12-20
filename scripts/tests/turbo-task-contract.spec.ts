@@ -159,6 +159,18 @@ describe("Turbo task contract", () => {
           "@croco/health-core#build",
         ],
       }),
+      "@croco/tx-drizzle#test:coverage": override({
+        dependsOn: [
+          "@croco/cohort-drizzle#build",
+          "@croco/engagement-drizzle#build",
+          "@croco/execution-drizzle#build",
+          "@croco/features-drizzle#build",
+        ],
+        inputs: [
+          "$TURBO_ROOT$/packages/cohort-drizzle/src/tests/fixtures/**",
+          "$TURBO_ROOT$/packages/execution-drizzle/src/tests/fixtures/**",
+        ],
+      }),
       // Their tests scan or pack other packages and read root files, which no input list keeps complete.
       "@croco/protocols-core#test:coverage": { ...coverage, cache: false },
       "@croco/cli#test:coverage": { ...coverage, cache: false },
