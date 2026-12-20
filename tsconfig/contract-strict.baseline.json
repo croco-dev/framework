@@ -1181,7 +1181,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/createDomain.ts",
-      "line": 147,
+      "line": 148,
       "column": 67,
       "code": "TS2379",
       "message": "Argument of type '{ dryRun: boolean; overwrite: boolean; cwd: string | undefined; register: boolean; }' is not assignable to parameter of type 'RunCreateDomainOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
@@ -2637,7 +2637,7 @@
     {
       "packageName": "@croco/cli",
       "file": "packages/cli/src/commands/makeController.ts",
-      "line": 121,
+      "line": 88,
       "column": 70,
       "code": "TS2379",
       "message": "Argument of type '{ dryRun: boolean; overwrite: boolean; cwd: string | undefined; }' is not assignable to parameter of type 'GenerateControllerOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties."
