@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "cli",
+      "classification": "pure-contract",
+      "reason": "두 CLI 명령이 생성하는 REST 컨트롤러에 경로와 본문 바인딩, 응답 스키마 및 Problem 계약을 선언한다. 생성 시점의 소스 변경으로 배포 대상이나 런타임 지원 범위는 바뀌지 않는다.",
+      "files": {
+        "packages/cli/src/commands/createDomain.ts": "725d38587a4f040101a1c1b136c757f02bd9c061b86109010282e62750c4b217",
+        "packages/cli/src/commands/makeController.ts": "d2baee35a79d3de506d6ab432006461fe52c8836d0056828838eb0c3ba324632",
+        "packages/cli/src/libs/controllerTemplate.ts": "eb4675a8c952ca7d51e8e86a37d51b351469836caae67edc293f0122036c8445"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "컨트롤러 소스 생성은 개발 환경에서 수행하며 Kubernetes의 Node 호스트 기능, 저장소 또는 수명주기에 의존하지 않는다.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/libs/controllerTemplate.ts",
+            "packages/cli/src/commands/makeController.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "라우트 계약은 Lambda 호출 전에 생성되며 호출 컨텍스트, 저장소 또는 종료 시점 처리에 의존하지 않는다.",
+          "providers": [],
+          "constraints": [],
+          "references": [
+            "packages/cli/src/libs/controllerTemplate.ts",
+            "packages/cli/src/commands/createDomain.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "CLI는 Workers와 컨테이너 외부에서 소스를 생성하며 Cloudflare 바인딩, 저장소 또는 요청 수명주기를 사용하지 않는다.",
+          "providers": [],
+          "constraints": [],
+          "references": ["packages/cli/src/libs/controllerTemplate.ts"]
+        }
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { CliError } from "../libs/CliError.js";
 import { registerController } from "../libs/codemods/registerController.js";
 import type { RegisterControllerResult } from "../libs/codemods/registerController.js";
 import { resolveControllerRegistrationTarget } from "../libs/controllerRegistrationTarget.js";
+import { renderControllerTemplate } from "../libs/controllerTemplate.js";
 import type { WriteResult } from "../libs/fileWriter.js";
 import { write as fileWriterWrite } from "../libs/fileWriter.js";
 import { getCrocoCommandRuntime, logWriteResult } from "../libs/cliRuntime.js";
@@ -67,7 +68,7 @@ export async function runCreateDomain(
   const generatedSources = [
     {
       path: join(domainDir, `${className}Controller.ts`),
-      content: controllerTemplate(className, kebab),
+      content: renderControllerTemplate(className, kebab),
     },
     {
       path: join(domainDir, `${className}Service.ts`),
@@ -154,44 +155,6 @@ export const createDomain = defineCommand({
     logCreateDomainResult(result);
   },
 });
-
-function controllerTemplate(className: string, kebab: string): string {
-  return `import { Controller, Ctx, Get, Post, Put, Delete } from "@croco/protocols-rest";
-import type { CrocoHttpContext } from "@croco/transports-http";
-
-@Controller("/${kebab}")
-export class ${className}Controller {
-  @Post("/")
-  async create(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Get("/")
-  async findAll(@Ctx() ctx: CrocoHttpContext): Promise<unknown[]> {
-    void ctx;
-    return [];
-  }
-
-  @Get("/:id")
-  async findById(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Put("/:id")
-  async update(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Delete("/:id")
-  async delete(@Ctx() ctx: CrocoHttpContext): Promise<void> {
-    void ctx;
-  }
-}
-`;
-}
 
 function serviceTemplate(className: string): string {
   return `import { Component } from "@croco/framework-context";

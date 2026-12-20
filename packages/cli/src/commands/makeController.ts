@@ -4,6 +4,7 @@ import { CliError } from "../libs/CliError.js";
 import type { WriteResult } from "../libs/fileWriter.js";
 import { write as fileWriterWrite } from "../libs/fileWriter.js";
 import { getCrocoCommandRuntime, logWriteResult } from "../libs/cliRuntime.js";
+import { renderControllerTemplate } from "../libs/controllerTemplate.js";
 import { assertGeneratedImportDependencies } from "../libs/generatedImportContract.js";
 import { normalize, validate } from "../libs/naming.js";
 import { detect } from "../libs/workspace.js";
@@ -53,41 +54,7 @@ export async function generateController(
     "controllers",
     `${className}Controller.ts`,
   );
-  const content = `import { Controller, Ctx, Get, Post, Put, Delete } from "@croco/protocols-rest";
-import type { CrocoHttpContext } from "@croco/transports-http";
-
-@Controller("/${routeName}")
-export class ${className}Controller {
-  @Post("/")
-  async create(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Get("/")
-  async findAll(@Ctx() ctx: CrocoHttpContext): Promise<unknown[]> {
-    void ctx;
-    return [];
-  }
-
-  @Get("/:id")
-  async findById(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Put("/:id")
-  async update(@Ctx() ctx: CrocoHttpContext): Promise<unknown> {
-    void ctx;
-    return {};
-  }
-
-  @Delete("/:id")
-  async delete(@Ctx() ctx: CrocoHttpContext): Promise<void> {
-    void ctx;
-  }
-}
-`;
+  const content = renderControllerTemplate(className, routeName);
 
   await assertGeneratedImportDependencies({
     manifestPath: join(workspace.root, workspace.apiServerDir, "package.json"),

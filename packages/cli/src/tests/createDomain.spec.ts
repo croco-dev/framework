@@ -1,11 +1,22 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildContractGraph } from "@croco/protocols-core";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createCrocoCommandRuntime, runWithCrocoCommandRuntime } from "../libs/cliRuntime.js";
 import { runCreateDomain } from "../commands/createDomain.js";
+
+const testsDir = path.dirname(fileURLToPath(import.meta.url));
+const protocolsRestEntry = path.resolve(testsDir, "../../../protocols-rest/src/index.ts");
+const generatedModuleDirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of generatedModuleDirs.splice(0)) {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
 
 describe("runCreateDomain", () => {
   it.each(["api", "server", "backend"])("should generate in detected apps/%s", async (app) => {
@@ -76,13 +87,21 @@ describe("runCreateDomain", () => {
     expect(result?.registration?.status).toBe("updated");
     expect(controllerContent).toContain('@Controller("/user")');
     expect(controllerContent).toContain("export class UserController");
-    expect(controllerContent).toContain("import { Controller, Ctx, Get, Post, Put, Delete }");
-    expect(controllerContent).toContain(
-      'import type { CrocoHttpContext } from "@croco/transports-http";',
-    );
-    expect(controllerContent).toContain(
-      "async create(@Ctx() ctx: CrocoHttpContext): Promise<unknown>",
-    );
+    expect(controllerContent).toContain("defineRouteContract");
+    expect(controllerContent).toContain("@Post(createUserRoute)");
+    expect(controllerContent).toContain("@Get(findAllUserRoute)");
+    expect(controllerContent).toContain("@Get(findUserByIdRoute)");
+    expect(controllerContent).toContain("@Put(updateUserRoute)");
+    expect(controllerContent).toContain("@Delete(deleteUserRoute)");
+    expect(controllerContent).toContain('@Param(findUserByIdRoute, "id")');
+    expect(controllerContent).toContain('@Param(updateUserRoute, "id")');
+    expect(controllerContent).toContain('@Param(deleteUserRoute, "id")');
+    expect(controllerContent).toContain("@Body(createUserRoute)");
+    expect(controllerContent).toContain("@Body(updateUserRoute)");
+    expect(controllerContent).toContain("problems: []");
+    expect(controllerContent).toContain("RouteParam<typeof ");
+    expect(controllerContent).toContain("RouteBody<typeof ");
+    expect(controllerContent).toContain("RouteResponse<typeof ");
     expect(controllerContent).not.toContain("RouteContext");
     expect(serviceContent).toContain("export class UserService");
     expect(repositoryContent).toContain(
@@ -107,6 +126,71 @@ describe("runCreateDomain", () => {
       "import { UserController } from './domains/user/UserController';",
     );
     expect(entryContent).toContain("app.addControllers([UserController]);");
+  });
+
+  it("emits a domain controller that passes strict contract graph validation", async () => {
+    const cwd = await createWorkspace();
+    try {
+      await runCreateDomain("Invoice", { cwd });
+      const controllerPath = path.join(
+        cwd,
+        "apps",
+        "api-server",
+        "src",
+        "domains",
+        "invoice",
+        "InvoiceController.ts",
+      );
+      const InvoiceController = await importGeneratedController(
+        controllerPath,
+        "InvoiceController",
+      );
+
+      const graph = buildContractGraph([InvoiceController], {
+        strictProblemResponses: true,
+        strictSchemas: true,
+      });
+
+      expect(
+        graph.diagnostics.map(
+          (diagnostic) =>
+            `${diagnostic.severity.toUpperCase()} ${diagnostic.code} ${diagnostic.message}`,
+        ),
+      ).toEqual([]);
+      expect(graph.controllers).toHaveLength(1);
+      expect(graph.routes.map((route) => `${route.httpMethod} ${route.path}`)).toEqual([
+        "POST /invoice",
+        "GET /invoice",
+        "GET /invoice/:id",
+        "PUT /invoice/:id",
+        "DELETE /invoice/:id",
+      ]);
+
+      for (const key of ["POST /invoice", "PUT /invoice/:id"]) {
+        const route = graph.routes.find(
+          (candidate) => `${candidate.httpMethod} ${candidate.path}` === key,
+        );
+        expect(route?.params.some((param) => param.kind === "body")).toBe(true);
+        expect(route?.inputSchemas.body).toBe(route?.routeContract?.inputSchemas.body);
+      }
+
+      for (const key of ["GET /invoice/:id", "PUT /invoice/:id", "DELETE /invoice/:id"]) {
+        const route = graph.routes.find(
+          (candidate) => `${candidate.httpMethod} ${candidate.path}` === key,
+        );
+        const idParam = route?.params.find((param) => param.kind === "path" && param.name === "id");
+        expect(idParam?.contractSchema).toBe(route?.routeContract?.inputSchemas.path);
+        expect(idParam?.contractSchema).toBeTruthy();
+      }
+
+      for (const route of graph.routes) {
+        expect(route.outputSchema).toBeTruthy();
+        expect(route.outputSchema).toBe(route.routeContract?.outputSchema);
+        expect(route.routeContract?.problemResponsesDeclared).toBe(true);
+      }
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -260,7 +344,7 @@ export const app = createApp({ controllers: [] });
     const domainDir = path.join(cwd, "apps", "api-server", "src", "domains", "user");
 
     await expect(runCreateDomain("User", { cwd })).rejects.toThrow(
-      "Missing dependencies in apps/api-server/package.json for generated imports: @croco/protocols-rest, @croco/transports-http, @croco/framework-context, @croco/repository-core.",
+      "Missing dependencies in apps/api-server/package.json for generated imports: @croco/protocols-rest, zod, @croco/framework-context, @croco/repository-core.",
     );
     await expect(fs.access(path.join(domainDir, "UserController.ts"))).rejects.toThrow();
     await expect(fs.access(path.join(domainDir, "UserService.ts"))).rejects.toThrow();
@@ -388,16 +472,60 @@ function expectToTypecheck(configPath: string): void {
   // This fixture checks application-relative resolution; generated dependency contracts have their own tests.
   const packageTypes = path.join(path.dirname(configPath), "fixture-packages.d.ts");
   const declarations = `
+declare module "zod" {
+  export type ZodOutput<T> = T extends { readonly _output: infer Output } ? Output : never;
+  export interface ZodObject<Shape = Record<string, unknown>> {
+    readonly shape: Shape;
+    readonly _output: { readonly [K in keyof Shape]: ZodOutput<Shape[K]> };
+  }
+  export interface ZodArray<T = unknown> {
+    readonly element: T;
+    readonly _output: ZodOutput<T>[];
+  }
+  export interface ZodString {
+    readonly type: "string";
+    readonly _output: string;
+  }
+  export const z: {
+    object<Shape extends Record<string, unknown>>(shape: Shape): ZodObject<Shape>;
+    array<T>(item: T): ZodArray<T>;
+    string(): ZodString;
+  };
+}
 declare module "@croco/framework-context" {
   export function Component(): ClassDecorator;
 }
 declare module "@croco/protocols-rest" {
+  export enum HttpMethod {
+    DELETE = "DELETE",
+    GET = "GET",
+    POST = "POST",
+    PUT = "PUT",
+  }
+  export type RouteContractFixture = {
+    readonly path: string;
+    readonly params?: unknown;
+    readonly body?: unknown;
+    readonly response?: unknown;
+    readonly problems?: readonly unknown[];
+  };
+  export function defineRouteContract<const TContract extends RouteContractFixture>(
+    contract: TContract,
+  ): TContract;
+  export type RouteParam<TContract extends RouteContractFixture, Name extends string> = string;
+  export type RouteBody<TContract extends RouteContractFixture> = Record<string, never>;
+  export type RouteResponse<TContract extends RouteContractFixture> = TContract extends {
+    readonly response: { readonly _output: infer Output };
+  }
+    ? Output
+    : never;
   export function Controller(path: string): ClassDecorator;
-  export function Ctx(): ParameterDecorator;
-  export function Get(path: string): MethodDecorator;
-  export function Post(path: string): MethodDecorator;
-  export function Put(path: string): MethodDecorator;
-  export function Delete(path: string): MethodDecorator;
+  export function Get(path: string | RouteContractFixture): MethodDecorator;
+  export function Post(path: string | RouteContractFixture): MethodDecorator;
+  export function Put(path: string | RouteContractFixture): MethodDecorator;
+  export function Delete(path: string | RouteContractFixture): MethodDecorator;
+  export function Param(contract: RouteContractFixture, name: string): ParameterDecorator;
+  export function Body(contract: RouteContractFixture): ParameterDecorator;
 }
 declare module "@croco/transports-http" {
   export type CrocoHttpContext = unknown;
@@ -429,6 +557,7 @@ async function createWorkspace(options: { apiServerManifest?: string } = {}): Pr
         "@croco/transports-http",
         "@croco/repository-core",
         "@croco/framework-context",
+        "zod",
       ]),
   );
   await fs.writeFile(
@@ -481,4 +610,25 @@ async function createProductionAppWorkspace(): Promise<string> {
     await fs.copyFile(path.join(spaBackendTemplateSrc, file), path.join(src, file));
   }
   return cwd;
+}
+
+async function importGeneratedController(
+  sourcePath: string,
+  exportName: string,
+): Promise<new () => unknown> {
+  const source = await fs.readFile(sourcePath, "utf-8");
+  const moduleDir = await fs.mkdtemp(path.join(testsDir, ".generated-controller-"));
+  generatedModuleDirs.push(moduleDir);
+  const modulePath = path.join(moduleDir, path.basename(sourcePath));
+  await fs.writeFile(
+    modulePath,
+    source.replace('"@croco/protocols-rest"', JSON.stringify(protocolsRestEntry)),
+  );
+  const module = (await import(pathToFileURL(modulePath).href)) as Record<
+    string,
+    new () => unknown
+  >;
+  const controller = module[exportName];
+  if (!controller) throw new Error(`${exportName} was not exported from the generated controller`);
+  return controller;
 }

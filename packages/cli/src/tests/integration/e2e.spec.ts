@@ -344,10 +344,19 @@ declare module '@croco/protocols-rest' {
     contract: TContract,
   ): TContract;
   export function defineRouteProblem(problem: Function, metadata: unknown): unknown;
+  export type RouteParam<TContract extends RouteContractFixture, Name extends string> = string;
+  export type RouteBody<TContract extends RouteContractFixture> = Record<string, never>;
+  export type RouteResponse<TContract extends RouteContractFixture> = TContract extends {
+    readonly response: { readonly _output: infer Output };
+  }
+    ? Output
+    : never;
   export function Delete(path: string | RouteContractFixture): MethodDecorator;
   export function Get(path: string | RouteContractFixture): MethodDecorator;
   export function Post(path: string | RouteContractFixture): MethodDecorator;
   export function Put(path: string | RouteContractFixture): MethodDecorator;
+  export function Param(contract: RouteContractFixture, name: string): ParameterDecorator;
+  export function Body(contract: RouteContractFixture): ParameterDecorator;
   export function ProblemResponses(...responses: readonly unknown[]): MethodDecorator;
   export class RequestValidationProblem {
     constructor(
@@ -449,17 +458,22 @@ declare module '@croco/meta-vite' {
 }
 
 declare module 'zod' {
-  export type ZodTypeAny = {
+  export type ZodOutput<T> = T extends { readonly _output: infer Output } ? Output : never;
+
+  export type ZodTypeAny<Output = unknown> = {
+    readonly _output: Output;
     nullable(): ZodTypeAny;
   };
 
   export const z: {
-    array(item: ZodTypeAny): ZodTypeAny;
-    boolean(): ZodTypeAny;
-    enum(values: readonly string[]): ZodTypeAny;
-    number(): ZodTypeAny;
-    object(shape: Record<string, ZodTypeAny>): ZodTypeAny;
-    string(): ZodTypeAny;
+    array<Output>(item: ZodTypeAny<Output>): ZodTypeAny<Output[]>;
+    boolean(): ZodTypeAny<boolean>;
+    enum(values: readonly string[]): ZodTypeAny<string>;
+    number(): ZodTypeAny<number>;
+    object<Shape extends Record<string, ZodTypeAny<unknown>>>(
+      shape: Shape,
+    ): ZodTypeAny<{ readonly [K in keyof Shape]: ZodOutput<Shape[K]> }>;
+    string(): ZodTypeAny<string>;
   };
 }
 

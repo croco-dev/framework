@@ -309,6 +309,7 @@ function createCliWorkspace(): string {
         "@croco/repository-core": "workspace:*",
         "@croco/protocols-rest": "workspace:*",
         "@croco/transports-http": "workspace:*",
+        zod: "4.6.6",
       },
     }),
   );

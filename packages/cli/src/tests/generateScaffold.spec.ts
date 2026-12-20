@@ -70,6 +70,7 @@ async function createWorkspace(options: { consoleWeb?: boolean } = {}): Promise<
       "@croco/repository-core",
       "@croco/transports-http",
       "@croco/framework-context",
+      "zod",
     ]),
   );
   await fs.writeFile(

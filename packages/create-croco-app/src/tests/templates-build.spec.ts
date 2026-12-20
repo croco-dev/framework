@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { renderHandlebars } from "../helpers/fs.js";
 import { getSaasProviderPackageDependencyRange } from "../saas-provider-profiles.js";
@@ -991,9 +991,6 @@ function checkSaasStructure() {
   const rootPackageJson = readJsonTemplate("saas", "package.json.hbs");
   expect(rootPackageJson).toMatchObject({
     scripts: expect.objectContaining({
-      "contract:check": expect.stringMatching(
-        /^croco-rpc-codegen[\s\S]*--check[\s\S]*--strict-schemas[\s\S]*--fail-on-diagnostics$/,
-      ),
       "contract:snapshot": expect.stringMatching(
         /^croco contracts check[\s\S]*--strict-schemas[\s\S]*--json --out contract-graph\.snapshot\.json$/,
       ),
@@ -1100,6 +1097,7 @@ function checkSaasStructure() {
       "@croco/protocols-core": "workspace:*",
       "@croco/protocols-rest": "workspace:*",
       "@croco/ratelimit-core": "workspace:*",
+      "@croco/repository-core": "workspace:*",
       "@croco/telemetry-api": "workspace:*",
       "@croco/telemetry-sdk-node": "workspace:*",
       "@croco/transports-http": "workspace:*",
@@ -1951,6 +1949,34 @@ describe.each(["ssr-lambda", "container-fullstack"])("Compatibility fixture: %s"
 
     checkContainerFullstackStructure();
   });
+});
+
+it("checks SaaS controller sources without loading unrelated domain modules", () => {
+  const { scripts } = readJsonTemplate("saas", "package.json.hbs") as {
+    scripts: Record<string, string>;
+  };
+  const controllersGlob =
+    /^croco-rpc-codegen --controllers "([^"]+)" --check --strict-schemas --fail-on-diagnostics$/.exec(
+      scripts["contract:check"],
+    )?.[1];
+  assert(controllersGlob, "Expected a strict SaaS contract:check script with a controller glob");
+
+  const sources = [
+    "controllers/InvoiceController.ts",
+    "controllers/billing/monetization.ts",
+    "domains/payment/PaymentController.ts",
+    "domains/payment/PaymentService.ts",
+    "domains/payment/PaymentService.spec.ts",
+    "domains/payment/PaymentController.spec.ts",
+    "domains/payment/index.ts",
+  ];
+  expect(
+    sources.filter((source) => posix.matchesGlob(`apps/api-server/src/${source}`, controllersGlob)),
+  ).toEqual([
+    "controllers/InvoiceController.ts",
+    "controllers/billing/monetization.ts",
+    "domains/payment/PaymentController.ts",
+  ]);
 });
 
 describe("generated workspace package manager", () => {
