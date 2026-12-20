@@ -11,8 +11,15 @@ import { validateCrocoSkill } from "./croco-skill.mts";
 import { effectivePublishManifest } from "./package-manifest-contracts.mjs";
 import { VerificationProblem, formatVerificationProblem } from "./verification-problem.mts";
 
-export const REVIEW_DIRECTORY = "docs/infrastructure-reviews/";
-const PROFILES = ["kubernetes", "aws-lambda", "cloudflare"] as const;
+import {
+  INFRASTRUCTURE_REVIEW_PROFILES as PROFILES,
+  infrastructureReviewGit as git,
+  isInfrastructureReviewPath,
+  isReviewObject as object,
+  matchGeneratedProfileEvidence,
+  readInfrastructureReviewBlob as at,
+  requiresGeneratedProfileEvidence,
+} from "./infrastructure-review-selection.mts";
 const RESULTS = ["supported", "conditional", "unsupported", "unverified", "not-applicable"];
 const CLASSIFICATIONS = [
   "pure-contract",
@@ -32,30 +39,8 @@ export type InfrastructureReviewReport = {
   diagnostics: { code: string; path: string; message: string }[];
 };
 
-function object(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function text(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-function git(root: string, args: string[]): string {
-  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
-  if (result.status !== 0)
-    throw new VerificationProblem("INFRA_GIT_FAILED", "input", result.stderr);
-  return result.stdout;
-}
-function at(root: string, ref: string, path: string): string | null {
-  const result = spawnSync("git", ["show", `${ref}:${path}`], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (result.error)
-    throw new VerificationProblem("INFRA_GIT_FAILED", "input", result.error.message);
-  if (result.status === 0) return result.stdout;
-  if (git(root, ["ls-tree", ref, "--", path]).trim())
-    throw new VerificationProblem("INFRA_GIT_FAILED", "input", result.stderr);
-  return null;
 }
 export function contentHash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -261,10 +246,8 @@ export function inspectInfrastructureReview(
     if (JSON.stringify(roles[pkg]) !== JSON.stringify(previousRoles[pkg]))
       add(pkg, "docs/package-catalog.json");
   }
-  const records: { path: string; value: JsonObject }[] = [];
-  for (const path of changed.filter(
-    (path) => path.startsWith(REVIEW_DIRECTORY) && path.endsWith(".json"),
-  )) {
+  const records: { path: string; value: JsonObject; prior?: JsonObject }[] = [];
+  for (const path of changed.filter(isInfrastructureReviewPath)) {
     const value = at(root, head, path);
     if (value === null) {
       diagnostic(
@@ -317,7 +300,12 @@ export function inspectInfrastructureReview(
           );
           continue;
         }
-        records.push({ path, value });
+        const prior = Array.isArray(previous.changes)
+          ? previous.changes.find(
+              (old: unknown): old is JsonObject => object(old) && old.package === value.package,
+            )
+          : undefined;
+        records.push({ path, value, prior });
       }
     } catch (error) {
       diagnostic("INFRA_REVIEW_INVALID", path, formatVerificationProblem(error));
@@ -348,7 +336,7 @@ export function inspectInfrastructureReview(
     }
     const record = matches[0];
     if (!record) continue;
-    const { value, path } = record;
+    const { value, path, prior } = record;
     report.reviews.push(value);
     const role = object(roles[pkg]) ? roles[pkg] : {};
     const runtimes = Array.isArray(role.runtimes) ? role.runtimes : [];
@@ -439,7 +427,12 @@ export function inspectInfrastructureReview(
             path,
             "Conditional support requires explicit constraints.",
           );
-        if (decision.result === "supported") {
+        const requiresGeneratedEvidence = requiresGeneratedProfileEvidence(value, prior, profile);
+        if (requiresGeneratedEvidence) {
+          const generated = matchGeneratedProfileEvidence(profile, decision);
+          if (!generated.id) diagnostic(generated.code, path, generated.message);
+        }
+        if (decision.result === "supported" || requiresGeneratedEvidence) {
           const evidence = decision.evidence;
           if (
             !object(evidence) ||
@@ -455,7 +448,7 @@ export function inspectInfrastructureReview(
             diagnostic(
               "INFRA_EXECUTION_REQUIRED",
               path,
-              `${profile}: supported needs a pinned named host-runtime or live-infrastructure test; mock evidence is insufficient.`,
+              `${profile}: ${decision.result} needs a pinned named host-runtime or live-infrastructure test; mock evidence is insufficient.`,
             );
             continue;
           }

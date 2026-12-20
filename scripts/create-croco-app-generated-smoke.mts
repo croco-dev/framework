@@ -71,6 +71,15 @@ import {
 } from "./create-croco-app-generated-smoke-support.mts";
 import { assertGeneratedSmokeCaseDependencyMapping } from "./create-croco-app-generated-smoke-dependencies.mts";
 import {
+  collectInfrastructureProfileEvidence,
+  createInfrastructureProfileReport,
+} from "./create-croco-app-generated-smoke-infrastructure.mts";
+import {
+  INFRASTRUCTURE_PROFILE_REPORT,
+  INFRASTRUCTURE_PROFILE_SCENARIOS,
+} from "./create-croco-app-generated-smoke-infrastructure-scenarios.mts";
+import type { InfrastructureProfileEvidence } from "./create-croco-app-generated-smoke-infrastructure.mts";
+import {
   combineGeneratedSmokeCaseTiming,
   generatedSmokeCaseResourceLocks,
   isTrustedWorkerVerification,
@@ -263,6 +272,7 @@ type SmokeCaseResult = {
   error?: string;
   artifactBundle?: SmokeCaseArtifactBundle;
   failureClassification?: SmokeFailureClassification;
+  infrastructureEvidence?: InfrastructureProfileEvidence;
 };
 
 type SmokeGateResult = {
@@ -340,6 +350,18 @@ const generatedAppTemplatesDir = join(rootDir, "packages", "create-croco-app", "
 const generatedSmokeReportDir = resolve(
   process.env.CROCO_GENERATED_SMOKE_REPORT_DIR ?? join(rootDir, "ci-reports", "generated-apps"),
 );
+const infrastructureSelectionPrefix = "--infrastructure-profiles=";
+const infrastructureSelectionArguments = process.argv
+  .slice(2)
+  .filter((argument) => argument.startsWith(infrastructureSelectionPrefix));
+const infrastructureSelectionArgument = infrastructureSelectionArguments[0];
+const requestedInfrastructureIds =
+  infrastructureSelectionArgument?.slice(infrastructureSelectionPrefix.length).split(",") ?? [];
+const infrastructureScenarios = INFRASTRUCTURE_PROFILE_SCENARIOS.filter(({ id }) =>
+  requestedInfrastructureIds.includes(id),
+);
+const infrastructureCaseNames = new Set<string>(infrastructureScenarios.map(({ id }) => id));
+
 export const RESOLVED_PLAYWRIGHT_BROWSERS_PATH =
   process.env.PLAYWRIGHT_BROWSERS_PATH ??
   (process.platform === "win32"
@@ -2337,12 +2359,6 @@ const smokeCaseDefinitionsWithoutLint: readonly Omit<SmokeCase, "tier" | "adviso
       runtimeCapabilityManifestValidation("saas-cloudflare"),
       { label: "typecheck", args: ["typecheck"] },
       { label: "build", args: ["build"], paths: ["apps/api-server/dist/worker.mjs"] },
-      { label: "advertised Worker build", args: ["build:worker"] },
-      {
-        label: "Wrangler workerd runtime smoke",
-        packagePath: ["apps", "api-server"],
-        args: ["worker:smoke"],
-      },
       {
         label: "Contract snapshot",
         args: ["contract:snapshot"],
@@ -2360,6 +2376,18 @@ const smokeCaseDefinitionsWithoutLint: readonly Omit<SmokeCase, "tier" | "adviso
         expectFailure: {
           outputIncludes: ["CROCO_SAAS_PROFILE_RUNTIME_UNAVAILABLE", "saas-cloudflare"],
         },
+      },
+      {
+        label: "advertised Worker build",
+        args: ["build:worker"],
+        paths: ["apps/api-server/dist/wrangler/worker.js"],
+        env: { WRANGLER_SEND_METRICS: "false" },
+      },
+      {
+        label: "Wrangler workerd runtime smoke",
+        packagePath: ["apps", "api-server"],
+        args: ["worker:smoke", "--artifact"],
+        env: { WRANGLER_SEND_METRICS: "false" },
       },
     ],
   },
@@ -2542,8 +2570,14 @@ export function prepareGeneratedSmokeDependencyOverrides(
   rangeOverrides: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
   let installedRanges = rangeOverrides;
-  if (smokeCaseName === "lambda-api") {
-    const packageDirectory = join(projectDir, ".croco", "smoke-packages");
+  const localPackPath =
+    smokeCaseName === "lambda-api"
+      ? ".croco/smoke-packages"
+      : smokeCaseName === "kubernetes-node-api" && infrastructureCaseNames.has(smokeCaseName)
+        ? "patches/.croco-smoke-packages"
+        : undefined;
+  if (localPackPath) {
+    const packageDirectory = join(projectDir, localPackPath);
     mkdirSync(packageDirectory, { recursive: true });
     installedRanges = Object.fromEntries(
       Object.entries(rangeOverrides).map(([name, range]) => {
@@ -2552,7 +2586,7 @@ export function prepareGeneratedSmokeDependencyOverrides(
         const source = range.slice(5);
         const filename = basename(source);
         copyFileSync(source, join(packageDirectory, filename));
-        return [name, `file:.croco/smoke-packages/${filename}`];
+        return [name, `file:${localPackPath}/${filename}`];
       }),
     );
   }
@@ -2842,26 +2876,40 @@ if (isMainModule() && !generatedSmokeWorkerJobPath) {
     assertGeneratedTemplateLintContracts(generatedAppTemplatesDir);
 
     const smokeSelection = selectGeneratedSmokeMatrixCases(selectableSmokeCases, {
-      args: process.argv.slice(2).filter((argument) => argument !== "--full-matrix"),
+      args: process.argv
+        .slice(2)
+        .filter(
+          (argument) =>
+            argument !== "--full-matrix" && !argument.startsWith(infrastructureSelectionPrefix),
+        ),
       env: process.env,
     });
-    const selectedSmokeCases = smokeSelection.cases.filter(
-      (smokeCase) => smokeCase.name !== REST_SPA_CONTRACT_SMOKE_CASE_NAME,
+    if (
+      infrastructureSelectionArguments.length > 1 ||
+      requestedInfrastructureIds.length !== infrastructureCaseNames.size ||
+      requestedInfrastructureIds.some((id) => !infrastructureCaseNames.has(id))
+    ) {
+      throw new Error("--infrastructure-profiles must name distinct infrastructure cases");
+    }
+    const baseCaseNames = new Set(smokeSelection.cases.map(({ name }) => name));
+    const cases = selectableSmokeCases.filter(
+      ({ name }) => baseCaseNames.has(name) || infrastructureCaseNames.has(name),
     );
-    const shouldRunRestSpaContracts = smokeSelection.cases.some(
-      (smokeCase) => smokeCase.name === REST_SPA_CONTRACT_SMOKE_CASE_NAME,
+    const selectedSmokeCases = cases.filter(
+      ({ name }) => name !== REST_SPA_CONTRACT_SMOKE_CASE_NAME,
     );
+    const shouldRunRestSpaContracts = baseCaseNames.has(REST_SPA_CONTRACT_SMOKE_CASE_NAME);
     const isFilteredRun = smokeSelection.filteredRun;
 
     assertGeneratedVerificationValidationsAreReadOnly(
-      smokeSelection.cases.flatMap(({ validations }) => validations),
+      cases.flatMap(({ validations }) => validations),
     );
 
     assertGraphQLSmokeContractCoverage(selectedSmokeCases);
 
     if (isFilteredRun) {
       console.log(
-        `create-croco-app-generated-smoke: selected cases ${smokeSelection.cases.map(({ name }) => name).join(", ")}`,
+        `create-croco-app-generated-smoke: selected cases ${cases.map(({ name }) => name).join(", ")}`,
       );
     } else {
       assertSmokeCoverage(smokeCases);
@@ -2870,7 +2918,7 @@ if (isMainModule() && !generatedSmokeWorkerJobPath) {
     }
 
     smokeReport = createGeneratedSmokeReport(
-      smokeSelection.cases,
+      cases,
       isFilteredRun,
       smokeSelection.selectedTier,
       smokeSelection.requestedCaseNames,
@@ -2984,6 +3032,15 @@ if (isMainModule() && !generatedSmokeWorkerJobPath) {
         `Generated app smoke completed with ${smokeCaseFailures.length} case failure(s) and ${failedGates.length} gate failure(s)`,
       );
     }
+    if (
+      infrastructureCaseNames.size &&
+      createInfrastructureProfileReport(infrastructureCaseNames, smokeReport.cases).status !==
+        "passed"
+    ) {
+      throw new Error(
+        "Generated infrastructure smoke did not produce all selected scenario receipts",
+      );
+    }
 
     smokeReport.status = "passed";
     writeGeneratedTestMaterializationEvidence();
@@ -3031,6 +3088,7 @@ type SmokeCaseVerification = {
   readonly artifactBundle?: SmokeCaseArtifactBundle;
   readonly failureClassification?: SmokeFailureClassification;
   readonly reportFailure?: string;
+  readonly infrastructureEvidence?: InfrastructureProfileEvidence;
 };
 
 type GeneratedSmokeWorkerJob = {
@@ -3121,6 +3179,7 @@ function toSmokeCaseVerification(
     artifactBundle: caseResult.artifactBundle,
     failureClassification: caseResult.failureClassification,
     reportFailure: report.failure,
+    infrastructureEvidence: caseResult.infrastructureEvidence,
   };
 }
 
@@ -3177,9 +3236,16 @@ function verifyPreparedSmokeCase(
     const commandsProvenBy = proofReuse.commandsProvenBy
       ? findSmokeCase(proofReuse.commandsProvenBy)
       : undefined;
+    const infrastructureScenario = infrastructureScenarios.find(({ id }) => id === smokeCase.name);
+    const requiredSteps: readonly string[] | undefined = infrastructureScenario && [
+      infrastructureScenario.schemaCheck,
+      infrastructureScenario.profileCheck,
+      ...infrastructureScenario.hostChecks,
+    ];
     const reusedCommandLabels: string[] = [];
     for (const validation of smokeCase.validations) {
       if (
+        !requiredSteps?.includes(validation.label) &&
         isStepProvenByCase(validation, commandsProvenBy, proofReuse.manifestStepsProven === true)
       ) {
         reusedCommandLabels.push(validation.label);
@@ -3203,6 +3269,14 @@ function verifyPreparedSmokeCase(
       runGeneratedBrowserContractDriftCanaries(projectDir, smokeCase, report, caseResult);
     }
     runGraphQLContractDriftCanaries(projectDir, smokeCase, report, caseResult);
+    if (infrastructureScenario) {
+      runInfrastructureValidation(projectDir, infrastructureScenario.id, report, caseResult);
+      caseResult.infrastructureEvidence = collectInfrastructureProfileEvidence(
+        infrastructureScenario,
+        projectDir,
+        caseResult.steps,
+      );
+    }
     caseResult.status = "passed";
     caseResult.timing = finalizeSmokeCaseTiming(caseResult.steps, performance.now());
   } catch (error) {
@@ -3230,6 +3304,7 @@ function applySmokeCaseVerification(
   caseResult.steps.push(...verification.steps);
   caseResult.status = verification.status;
   caseResult.timing = combineGeneratedSmokeCaseTiming(prepared.preparation, verification.timing);
+  caseResult.infrastructureEvidence = verification.infrastructureEvidence;
   if (verification.status === "passed") {
     recordGeneratedTestMaterialization(
       prepared.projectDir,
@@ -3382,15 +3457,23 @@ async function verifyPreparedSmokeCaseInWorker(
   };
   writeFileSync(jobPath, `${JSON.stringify(job)}\n`);
 
-  const child = spawn(process.execPath, [...process.execArgv, __filename], {
-    cwd: rootDir,
-    env: {
-      ...process.env,
-      [GENERATED_SMOKE_WORKER_JOB_ENV]: jobPath,
-      CROCO_GENERATED_SMOKE_REPORT_DIR: generatedSmokeReportDir,
+  const child = spawn(
+    process.execPath,
+    [
+      ...process.execArgv,
+      __filename,
+      ...(infrastructureSelectionArgument ? [infrastructureSelectionArgument] : []),
+    ],
+    {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        [GENERATED_SMOKE_WORKER_JOB_ENV]: jobPath,
+        CROCO_GENERATED_SMOKE_REPORT_DIR: generatedSmokeReportDir,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
     },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  );
   const stderrTail: string[] = [];
   forwardPrefixedOutput(child, caseName, stderrTail);
   const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
@@ -3545,9 +3628,15 @@ function writeGeneratedSmokeReport(report: GeneratedSmokeReport): void {
   if (unpublishedSmokeReports.has(report)) return;
   mkdirSync(generatedSmokeReportDir, { recursive: true });
   refreshGeneratedSmokeReportStatus(report);
+  if (infrastructureCaseNames.size) {
+    writeFileSync(
+      join(generatedSmokeReportDir, INFRASTRUCTURE_PROFILE_REPORT),
+      `${JSON.stringify(createInfrastructureProfileReport(infrastructureCaseNames, report.cases), null, 2)}\n`,
+    );
+  }
 
   const tiersToWrite = report.selectedTier
-    ? [report.selectedTier]
+    ? new Set([report.selectedTier, ...report.cases.map(({ tier }) => tier)])
     : (["spine-blocking", "ecosystem-advisory"] as const);
   for (const tier of tiersToWrite) {
     const tierReport = createGeneratedSmokeMatrixTierReport(
@@ -3606,7 +3695,9 @@ function writeGeneratedSmokeReport(report: GeneratedSmokeReport): void {
 
   writeCanonicalGeneratedSmokeJourneyBundle({
     selection: {
-      selectedCaseNames: report.cases.map(({ name }) => name),
+      selectedCaseNames: report.cases
+        .filter(({ tier }) => tier === "spine-blocking")
+        .map(({ name }) => name),
       spineCaseNames: spineSmokeCaseNames,
       selectedTier: report.selectedTier,
       requestedCaseNames: report.requestedCaseNames,
@@ -4554,6 +4645,72 @@ function collectGeneratedSecurityValidationScanFiles(directory: string): string[
       ? [entryPath]
       : [];
   });
+}
+
+function runInfrastructureValidation(
+  projectDir: string,
+  scenario: (typeof INFRASTRUCTURE_PROFILE_SCENARIOS)[number]["id"],
+  report: GeneratedSmokeReport,
+  caseResult: SmokeCaseResult,
+): void {
+  if (scenario === "kubernetes-node-api") {
+    const runner = join(rootDir, "scripts/create-croco-app-generated-smoke-kubernetes.mts");
+    for (const [selector, label] of [
+      ["schema", "Kubernetes resource schema"],
+      ["container", "Kubernetes Docker Node Host smoke"],
+    ]) {
+      runSmokeCaseCommand(
+        report,
+        caseResult,
+        projectDir,
+        label,
+        process.execPath,
+        ["--experimental-strip-types", runner, selector],
+        projectDir,
+      );
+    }
+  } else if (scenario === "lambda-api") {
+    runSmokeCaseCommand(
+      report,
+      caseResult,
+      projectDir,
+      "Lambda SAM schema",
+      "env",
+      [
+        "-u",
+        "AWS_PROFILE",
+        "-u",
+        "AWS_DEFAULT_PROFILE",
+        "-u",
+        "AWS_ACCESS_KEY_ID",
+        "-u",
+        "AWS_SECRET_ACCESS_KEY",
+        "-u",
+        "AWS_SESSION_TOKEN",
+        "-u",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "-u",
+        "AWS_ROLE_ARN",
+        "-u",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+        "-u",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+        "sam",
+        "validate",
+        "--lint",
+        "--template-file",
+        "lambda/template.json",
+      ],
+      projectDir,
+      {
+        AWS_CONFIG_FILE: "/dev/null",
+        AWS_SHARED_CREDENTIALS_FILE: "/dev/null",
+        AWS_DEFAULT_REGION: "us-east-1",
+        AWS_EC2_METADATA_DISABLED: "true",
+        SAM_CLI_TELEMETRY: "0",
+      },
+    );
+  }
 }
 
 function runValidation(

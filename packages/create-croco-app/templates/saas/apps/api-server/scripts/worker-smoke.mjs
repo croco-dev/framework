@@ -1,6 +1,11 @@
 import { createServer } from "node:http";
 import { unstable_dev } from "wrangler";
+const artifact = process.argv.includes("--artifact");
+const entry = artifact ? "dist/wrangler/worker.js" : "src/worker.ts";
 const options = {
+  bundle: !artifact,
+  port: 0,
+  inspectorPort: 0,
   config: "wrangler.toml",
   local: true,
   logLevel: "error",
@@ -12,17 +17,24 @@ const options = {
   },
   experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false },
 };
-const worker = await unstable_dev("src/worker.ts", options);
+const worker = await unstable_dev(entry, options);
 try {
-  const response = await worker.fetch("http://example.com/ops/health");
-  const body = await response.json();
-  if (
-    response.status !== 200 ||
-    body.scope !== "bootstrap-only" ||
-    body.fullSaas !== false ||
-    body.capabilities.filter((entry) => entry.state === "unavailable").length !== 8
-  )
-    throw new Error(`Invalid bootstrap readiness: ${JSON.stringify(body)}`);
+  await Promise.all(
+    ["fixture-request-one", "fixture-request-two"].map(async (requestId) => {
+      const response = await worker.fetch("http://example.com/ops/health", {
+        headers: { "x-request-id": requestId },
+      });
+      const body = await response.json();
+      if (
+        response.status !== 200 ||
+        body.requestId !== requestId ||
+        body.scope !== "bootstrap-only" ||
+        body.fullSaas !== false ||
+        body.capabilities.filter((entry) => entry.state === "unavailable").length !== 8
+      )
+        throw new Error(`Invalid bootstrap readiness or request scope: ${JSON.stringify(body)}`);
+    }),
+  );
   const denied = await worker.fetch("http://example.com/webhooks/polar", {
     method: "POST",
     headers: { "polar-signature": "private-worker-binding" },
@@ -38,7 +50,7 @@ try {
 } finally {
   await worker.stop();
 }
-const invalid = await unstable_dev("src/worker.ts", {
+const invalid = await unstable_dev(entry, {
   ...options,
   vars: { ...options.vars, SAAS_PROVIDER_PROFILE: "private-invalid-profile" },
 });
@@ -81,7 +93,7 @@ let configured;
 let timeout;
 try {
   const { port } = collector.address();
-  configured = await unstable_dev("src/worker.ts", {
+  configured = await unstable_dev(entry, {
     ...options,
     vars: {
       ...options.vars,

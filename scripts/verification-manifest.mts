@@ -3,9 +3,15 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
+  GENERATED_TEMPLATE_PREFIX,
   selectGeneratedSmokeCasesForChangedFiles,
   selectGeneratedTestPathsForSmokeCases,
 } from "./create-croco-app-generated-smoke-dependencies.mts";
+import {
+  INFRASTRUCTURE_PROFILE_REPORT,
+  INFRASTRUCTURE_PROFILE_SCENARIOS,
+} from "./create-croco-app-generated-smoke-infrastructure-scenarios.mts";
+import { selectReviewedGeneratedProfileScenarios } from "./infrastructure-review-selection.mts";
 import { CORE_COVERAGE_PACKAGE_DIRECTORIES } from "./core-coverage-config.mts";
 import { GENERATED_SMOKE_MATRIX_CASES } from "./create-croco-app-generated-smoke-matrix.mts";
 import {
@@ -153,9 +159,11 @@ export const VERIFICATION_LANE_OWNERSHIP = {
 
 export type VerificationContext = {
   readonly allowPendingReleaseMetadata?: boolean;
+  readonly fullInfrastructureMatrix?: boolean;
   readonly base?: string;
   readonly changedFiles?: readonly string[];
   readonly head?: string;
+  readonly rootDir?: string;
 };
 
 const minutes = (value: number): number => value * 60 * 1000;
@@ -834,8 +842,34 @@ const spineOnly = (
     ? selectGeneratedSmokeCasesForChangedFiles(context.changedFiles)
     : [];
   const generatedAppSmokeFullTier = scaffoldApplicable || packageAccountability.fullEvidence;
+  const sharedScaffoldInputChanged =
+    changeScoped &&
+    context.changedFiles?.some(
+      (path) => affectsScaffold(path) && !path.startsWith(GENERATED_TEMPLATE_PREFIX),
+    );
+  const fullInfrastructureMatrix =
+    Boolean(context.fullInfrastructureMatrix) ||
+    sharedScaffoldInputChanged ||
+    (profile === "publish" && !changeScoped);
+  const reviewedScenarios =
+    profile !== "repo" && context.base && context.head && context.changedFiles
+      ? selectReviewedGeneratedProfileScenarios(
+          context.rootDir ?? process.cwd(),
+          context.base,
+          context.head,
+          context.changedFiles,
+        )
+      : undefined;
+  const infrastructureCaseNames = INFRASTRUCTURE_PROFILE_SCENARIOS.filter(
+    ({ id }) =>
+      fullInfrastructureMatrix ||
+      affectedGeneratedSmokeCases.includes(id) ||
+      reviewedScenarios?.has(id),
+  ).map(({ id }) => id);
   const generatedAppSmokeApplicable =
-    generatedAppSmokeFullTier || affectedGeneratedSmokeCases.length > 0;
+    infrastructureCaseNames.length > 0 ||
+    generatedAppSmokeFullTier ||
+    affectedGeneratedSmokeCases.length > 0;
   const selectedGeneratedSmokeCases =
     profile === "publish"
       ? PUBLISH_REQUIRED_GENERATED_SMOKE_CASES
@@ -847,8 +881,11 @@ const spineOnly = (
   const generatedTestPaths = TEST_INVENTORY.tests
     .filter(({ lane }) => lane === "generated-app")
     .map(({ path }) => path);
+  const selectedWithInfrastructure = [
+    ...new Set([...selectedGeneratedSmokeCases, ...infrastructureCaseNames]),
+  ];
   const requiredGeneratedPaths = selectGeneratedTestPathsForSmokeCases(
-    selectedGeneratedSmokeCases,
+    selectedWithInfrastructure,
     generatedTestPaths,
   );
   const scaffoldBuildArguments =
@@ -946,11 +983,23 @@ const spineOnly = (
           ? PUBLISH_REQUIRED_GENERATED_SMOKE_CASES
           : generatedAppSmokeFullTier
             ? ["--tier", "spine-blocking"]
-            : affectedGeneratedSmokeCases),
+            : selectedWithInfrastructure),
+        ...(infrastructureCaseNames.length
+          ? [`--infrastructure-profiles=${infrastructureCaseNames.join(",")}`]
+          : []),
       ),
       timeoutMs: minutes(75),
       applicable: generatedAppSmokeApplicable,
       artifacts: [
+        ...(infrastructureCaseNames.length
+          ? [
+              {
+                label: "Generated infrastructure profile fixture evidence",
+                path: `ci-reports/generated-apps/${INFRASTRUCTURE_PROFILE_REPORT}`,
+                required: true,
+              },
+            ]
+          : []),
         {
           label: "Spine-blocking generated app smoke matrix markdown",
           path: "ci-reports/generated-apps/spine-blocking-matrix.md",

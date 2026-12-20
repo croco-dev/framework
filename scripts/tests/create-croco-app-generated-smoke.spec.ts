@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -60,6 +61,11 @@ import type { TestInventory, TestInventoryEntry } from "../test-inventory.mts";
 import { readCompletedPlaywrightPaths, readCompletedVitestPaths } from "../test-lane-runner.mts";
 import { PUBLISH_REQUIRED_GENERATED_SMOKE_CASES } from "../verification-manifest.mts";
 import {
+  collectInfrastructureProfileEvidence,
+  createInfrastructureProfileReport,
+} from "../create-croco-app-generated-smoke-infrastructure.mts";
+import { INFRASTRUCTURE_PROFILE_SCENARIOS } from "../create-croco-app-generated-smoke-infrastructure-scenarios.mts";
+import {
   classifySmokeCommandFailure,
   classifySmokeFailure,
   collectSmokeFailureArtifactFiles,
@@ -97,6 +103,192 @@ import {
   rewriteExternalCrocoRanges,
   writePnpmWorkspaceOverrides,
 } from "../create-croco-app-generated-smoke-support.mts";
+
+describe("generated infrastructure fixture evidence", () => {
+  const lambda = INFRASTRUCTURE_PROFILE_SCENARIOS.find(({ id }) => id === "lambda-api");
+  if (!lambda) throw new Error("Missing Lambda scenario");
+  const checks = [
+    { label: "Lambda SAM schema", command: "sam validate --lint", status: "passed" },
+    { label: "Lambda profile drift", command: "pnpm lambda:check", status: "passed" },
+    { label: "Packaged Lambda Host invocation", command: "pnpm lambda:smoke", status: "passed" },
+  ];
+
+  it.each(["unsupported", "missing-credential", "not-run", "expected-failure"])(
+    "does not credit %s as host execution",
+    (status) => {
+      const execution =
+        status === "expected-failure"
+          ? { ...checks[2], expectFailure: true }
+          : { ...checks[2], status };
+      expect(() =>
+        collectInfrastructureProfileEvidence(lambda, ".", [...checks.slice(0, 2), execution]),
+      ).toThrow(/INFRA_PROFILE_EXECUTION_REQUIRED: lambda-api.*Packaged Lambda Host invocation/);
+    },
+  );
+
+  it("rejects Kubernetes Service selectors that do not select the Docker-tested pods", () => {
+    const directory = mkdtempSync(join(tmpdir(), "croco-kubernetes-routing-"));
+    try {
+      mkdirSync(join(directory, "kubernetes"));
+      const path = join(
+        import.meta.dirname,
+        "../../packages/create-croco-app/templates/addons/kubernetes/kubernetes/resources.yaml.hbs",
+      );
+      const original = readFileSync(path, "utf8");
+      const manifest = original.replace(
+        /(kind: Service[\s\S]*?app\.kubernetes\.io\/name: )croco-api/,
+        "$1wrong-api",
+      );
+      if (manifest === original)
+        throw new Error("The generated Service fixture could not be mutated");
+      writeFileSync(join(directory, "kubernetes/resources.yaml"), manifest);
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          join(import.meta.dirname, "../create-croco-app-generated-smoke-kubernetes.mts"),
+          "schema",
+        ],
+        {
+          cwd: directory,
+          encoding: "utf8",
+          env: { ...process.env, PATH: directory },
+          timeout: 5000,
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "Kubernetes Service selector must match the Deployment pod template labels",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("binds the actual package and runtime to its receipt and rejects uncovered or swapped claims", () => {
+    const directory = mkdtempSync(join(tmpdir(), "croco-infrastructure-receipt-"));
+    const sample = (path: string, value: unknown): void => {
+      const file = join(directory, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(value));
+    };
+    const runtime = {
+      version: "croco.runtime-capability.manifest.v1",
+      platform: "lambda",
+      diagnostics: [],
+      composition: {
+        host: { platform: "lambda", packageName: "@croco/preset-lambda" },
+        buildTarget: { name: "lambda-function" },
+        transports: [{ protocol: "http", packageName: "@croco/transports-http" }],
+      },
+    };
+    const events = {
+      Api: {
+        Type: "HttpApi",
+        Properties: { PayloadFormatVersion: "2.0", Method: "ANY", Path: "/{proxy+}" },
+      },
+    };
+    const template = (events: unknown) => ({
+      Resources: {
+        ApiFunction: {
+          Properties: {
+            Handler: "dist/lambda.handler",
+            CodeUri: "../dist/lambda-package/",
+            Events: events,
+          },
+        },
+      },
+    });
+    try {
+      sample("croco-runtime-capability.manifest.json", runtime);
+      sample("croco-infrastructure-profile.manifest.json", {
+        schemaVersion: "croco.infrastructure-profile/v1",
+        profile: "lambda-api",
+        runtimeCapabilityManifest: "croco-runtime-capability.manifest.json",
+        capabilities: {
+          http: "configured",
+          telemetry: "configured-opt-in",
+          persistence: "process-local",
+          auth: "gateway-iam",
+          queue: "unsupported",
+          scheduler: "unsupported",
+          deadLetterQueue: "not-applicable-synchronous-http",
+        },
+      });
+      sample("lambda/template.json", template(events));
+      sample("dist/lambda-package/package.json", { main: "./dist/lambda.js" });
+      sample("dist/lambda-package/dist/lambda.js", "fixture bytes");
+      const proof = collectInfrastructureProfileEvidence(lambda, directory, checks);
+      expect(proof).toMatchObject({
+        id: "lambda-api",
+        status: "passed",
+        configuration: ["lambda/template.json"],
+        packageManifest: "dist/lambda-package/package.json",
+        runtimeClaim: { platform: "lambda" },
+      });
+      const single = createInfrastructureProfileReport(new Set(["lambda-api"]), [
+        { name: "lambda-api", status: "passed", infrastructureEvidence: proof },
+      ]);
+      expect(single).toMatchObject({
+        status: "passed",
+        kind: "local-fixture",
+        live: "not-run",
+        certification: "not-certified",
+      });
+      expect(single.scenarios).toEqual([
+        { id: "kubernetes-node-api", profile: "kubernetes", status: "not-run" },
+        expect.objectContaining({
+          id: "lambda-api",
+          status: "passed",
+          coverage: [
+            { capability: "http", providers: ["@croco/preset-lambda", "@croco/transports-http"] },
+          ],
+        }),
+        { id: "saas-cloudflare-profile", profile: "cloudflare", status: "not-run" },
+      ]);
+      const swapped = createInfrastructureProfileReport(new Set(["kubernetes-node-api"]), [
+        { name: "kubernetes-node-api", status: "passed", infrastructureEvidence: proof },
+      ]);
+      expect(swapped.status).toBe("failed");
+
+      sample(
+        "lambda/template.json",
+        template({
+          Api: { ...events.Api, Properties: { ...events.Api.Properties, Method: "GET" } },
+        }),
+      );
+      expect(collectInfrastructureProfileEvidence(lambda, directory, checks).status).toBe("passed");
+      for (const properties of [{ Method: "POST" }, { Path: "/users/{proxy+}" }]) {
+        sample(
+          "lambda/template.json",
+          template({
+            Api: { ...events.Api, Properties: { ...events.Api.Properties, ...properties } },
+          }),
+        );
+        expect(() => collectInfrastructureProfileEvidence(lambda, directory, checks)).toThrow(
+          /SAM route must handle GET \/users and GET \/users\/missing/,
+        );
+      }
+      sample("lambda/template.json", template({ ...events, Messages: { Type: "SQS" } }));
+      expect(() => collectInfrastructureProfileEvidence(lambda, directory, checks)).toThrow(
+        /INFRA_PROFILE_COVERAGE_REQUIRED: lambda-api/,
+      );
+      sample("lambda/template.json", template(events));
+      sample("croco-runtime-capability.manifest.json", {
+        ...runtime,
+        composition: {
+          ...runtime.composition,
+          host: { platform: "lambda", packageName: "@croco/preset-node" },
+        },
+      });
+      expect(() => collectInfrastructureProfileEvidence(lambda, directory, checks)).toThrow(
+        /INFRA_PROFILE_RUNTIME_DRIFT: lambda-api/,
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("generated environment template validation", () => {
   it("recognizes dotenv files while excluding unrelated dot-prefixed names", () => {
@@ -1903,11 +2095,13 @@ describe("create-croco-app generated smoke matrix", () => {
     "leaked-webhook",
     "leaked-binding",
     "leaked-trace",
+    "wrong-request-scope",
   ])("requires bootstrap health and safe unsupported Worker responses (%s)", async (fault) => {
     const validation = getGeneratedSmokeDependencyCaseInputs()
       .find(({ name }) => name === "saas-cloudflare-profile")
       ?.validations.find(({ label }) => label === "Wrangler workerd runtime smoke");
-    expect(validation?.args).toEqual(["worker:smoke"]);
+    if (!validation?.args) throw new Error("Missing workerd smoke command");
+    expect(validation.args).toEqual(["worker:smoke", "--artifact"]);
     const script = readFileSync(
       new URL(
         "../../packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-smoke.mjs",
@@ -1926,7 +2120,13 @@ describe("create-croco-app generated smoke matrix", () => {
         Buffer,
         setTimeout,
         clearTimeout,
-        unstable_dev: async (_entry: string, { vars }: { vars: Record<string, string> }) => {
+        process: { argv: ["node", "worker-smoke.mjs", ...validation.args.slice(1)] },
+        unstable_dev: async (
+          entry: string,
+          { vars, bundle }: { vars: Record<string, string>; bundle: boolean },
+        ) => {
+          expect(entry).toBe("dist/wrangler/worker.js");
+          expect(bundle).toBe(false);
           const instance = ++started;
           const endpoint = vars.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
           const authorization = vars.CROCO_WORKER_OTLP_AUTHORIZATION;
@@ -1935,7 +2135,10 @@ describe("create-croco-app generated smoke matrix", () => {
             expect(authorization).toBe("");
           }
           return {
-            fetch: async (_url: string, options?: { method?: string }) => {
+            fetch: async (
+              _url: string,
+              options?: { method?: string; headers?: Record<string, string> },
+            ) => {
               if (instance === 3) {
                 if (!endpoint || !authorization)
                   throw new Error("Missing collector fixture binding");
@@ -1997,6 +2200,10 @@ describe("create-croco-app generated smoke matrix", () => {
                 return new Response("CROCO_SAAS_PROFILE_RUNTIME_UNAVAILABLE", { status: 500 });
               return Response.json({
                 scope: "bootstrap-only",
+                requestId:
+                  fault === "wrong-request-scope"
+                    ? "shared-request-id"
+                    : options?.headers?.["x-request-id"],
                 fullSaas: fault === "full-saas",
                 capabilities: Array.from({ length: fault === "fake-provider" ? 7 : 8 }, () => ({
                   state: "unavailable",
@@ -2013,6 +2220,8 @@ describe("create-croco-app generated smoke matrix", () => {
     if (fault === "none") await expect(execution).resolves.toBeUndefined();
     else if (fault === "leaked-trace")
       await expect(execution).rejects.toThrow("Invalid Worker OTLP trace");
+    else if (fault === "wrong-request-scope")
+      await expect(execution).rejects.toThrow("Invalid bootstrap readiness or request scope");
     else await expect(execution).rejects.toThrow();
     expect(stopped).toBe(started);
   });

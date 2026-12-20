@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -412,6 +413,36 @@ describe("cacheable producer lane evidence", () => {
         injectedFailure: "core-verification",
       }),
     ).rejects.toThrow(/cannot restore or write reusable receipts/);
+  });
+
+  it("keeps infrastructure evidence in the full-selection spine producer report", async () => {
+    useCurrentRunEnvironment();
+    const rootDir = mkdtempSync(join(tmpdir(), "croco-cacheable-lane-full-infrastructure-"));
+    try {
+      const result = await runCacheableLane({
+        identity: identity("spine"),
+        lane: "generated-apps",
+        profile: "spine",
+        rootDir,
+        fullSelection: true,
+        injectedFailure: "generated-apps",
+        runner: successfulRunner(rootDir),
+      });
+      expect(result.report.checks.find(({ id }) => id === "generated-app-smoke")).toMatchObject({
+        errorCode: "CACHEABLE_EXPERIMENT_INJECTED_FAILURE",
+        command: expect.arrayContaining([
+          "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+        ]),
+        artifacts: expect.arrayContaining([
+          expect.objectContaining({
+            sourcePath: "ci-reports/generated-apps/infrastructure-profiles.json",
+            required: true,
+          }),
+        ]),
+      });
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true });
+    }
   });
 
   it("forbids change-scoped receipt caching for full-selection runs", async () => {

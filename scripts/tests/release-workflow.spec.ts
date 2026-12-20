@@ -558,6 +558,7 @@ describe("Release verification profile contract", () => {
       'if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then\n            args+=(--base "$RELEASE_BASE" --head HEAD)',
     );
     expect(workflow).toContain('pnpm verify:publish -- "${args[@]}"');
+    expect(workflow).toContain("args+=(--full-infrastructure-matrix)");
     expect(workflow.match(/verify:publish/g)).toHaveLength(1);
     expect(workflow).not.toContain("test:release-gates");
     expect(workflow).toContain('if [ "$ALLOW_PENDING_RELEASE_METADATA" = "true" ]; then');

@@ -493,6 +493,7 @@ jobs:
             ci-reports/generated-apps/spine-blocking-matrix.md
             ci-reports/generated-apps/spine-blocking-matrix.json
             ci-reports/generated-apps/spine-blocking-journeys
+            ci-reports/generated-apps/infrastructure-profiles.json
           include-hidden-files: true
           if-no-files-found: warn
 

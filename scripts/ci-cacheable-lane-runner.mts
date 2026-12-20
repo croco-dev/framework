@@ -1097,14 +1097,16 @@ export async function runCacheableLane(
   );
   const changedFiles = options.changedFiles ?? changedFilesForRange(rootDir, base, head);
   const context: VerificationContext = options.fullSelection
-    ? options.allowPendingReleaseMetadata
-      ? { allowPendingReleaseMetadata: true }
-      : {}
+    ? {
+        allowPendingReleaseMetadata: options.allowPendingReleaseMetadata,
+        fullInfrastructureMatrix: true,
+      }
     : {
         ...(options.allowPendingReleaseMetadata ? { allowPendingReleaseMetadata: true } : {}),
         base,
         head,
         changedFiles,
+        rootDir,
       };
   const injectedCommandId = injectedFailureCommandId(options.injectedFailure ?? "none");
   if (

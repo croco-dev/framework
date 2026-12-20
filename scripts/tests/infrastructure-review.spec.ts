@@ -16,7 +16,8 @@ import {
   executeEvidence,
   inspectInfrastructureReview,
 } from "../infrastructure-review.mts";
-import { runReleaseSpineEvidence } from "../release-spine-evidence.mts";
+import { createReleaseSpineCommands, runReleaseSpineEvidence } from "../release-spine-evidence.mts";
+import { createVerificationLaneManifest } from "../verification-manifest.mts";
 
 const roots: string[] = [];
 function git(root: string, ...args: string[]): string {
@@ -58,12 +59,12 @@ function fixture(): { root: string; base: string } {
   });
   return { root, base: commit(root) };
 }
-function record(root: string): Record<string, unknown> {
+function record(root: string, classification = "durable-provider"): Record<string, unknown> {
   const path = "packages/sample/src/index.ts";
   const reference = "packages/sample/src/tests/Runtime.spec.ts";
   return {
     package: "sample",
-    classification: "durable-provider",
+    classification,
     reason: "Adds native Node storage.",
     files: { [path]: contentHash(readFileSync(join(root, path), "utf8")) },
     catalogRuntimes: ["node", "lambda"],
@@ -83,8 +84,9 @@ function record(root: string): Record<string, unknown> {
         },
       },
       "aws-lambda": {
-        result: "conditional",
-        reason: "Requires bounded connections.",
+        ...(classification === "deployment-profile"
+          ? { result: "unsupported", reason: "This fixture does not implement Lambda." }
+          : { result: "conditional", reason: "Requires bounded connections." }),
         providers: ["sample"],
         constraints: ["Flush before invocation returns."],
         references: [path],
@@ -99,10 +101,14 @@ function record(root: string): Record<string, unknown> {
     },
   };
 }
-function changed(): { root: string; base: string; review: Record<string, unknown> } {
+function changed(classification?: string): {
+  root: string;
+  base: string;
+  review: Record<string, unknown>;
+} {
   const { root, base } = fixture();
   write(root, "packages/sample/src/index.ts", "export const answer = 43;");
-  return { root, base, review: record(root) };
+  return { root, base, review: record(root, classification) };
 }
 function commitReview(input: ReturnType<typeof changed>): string {
   write(input.root, "docs/infrastructure-reviews/feature.json", {
@@ -194,6 +200,243 @@ describe("infrastructure review gate", () => {
     expect(executions).toBe(1);
     expect(result.reviews[0]?.package).toBe("sample");
   });
+  it.each([undefined, "lambda-api"])(
+    "rejects new deployment-profile support despite a passing package test (%s)",
+    (generatedScenario) => {
+      const input = changed("deployment-profile");
+      Object.assign(decisions(input.review).kubernetes, { generatedScenario });
+      expect(inspect(input).diagnostics).toEqual([
+        expect.objectContaining({ code: "INFRA_GENERATED_SCENARIO_REQUIRED" }),
+      ]);
+    },
+  );
+
+  it("rejects a Workers receipt for a Cloudflare Node Container claim", () => {
+    const input = changed("deployment-profile");
+    const profiles = decisions(input.review);
+    profiles.cloudflare = {
+      ...profiles.kubernetes,
+      host: "node-container",
+      generatedScenario: "saas-cloudflare-profile",
+    };
+    profiles.kubernetes = { ...profiles["aws-lambda"] };
+    expect(inspect(input).diagnostics).toEqual([
+      expect.objectContaining({ code: "INFRA_GENERATED_SCENARIO_REQUIRED" }),
+    ]);
+  });
+
+  it.each([
+    { capabilities: ["fetch", "telemetry"], providers: ["application", "telemetry"], valid: true },
+    { capabilities: ["fetch", "queue"], providers: ["application", "queue"], valid: false },
+    { capabilities: undefined, providers: ["application"], valid: false },
+    { capabilities: ["fetch"], providers: [], valid: false },
+    { capabilities: ["fetch", "telemetry"], providers: ["application"], valid: false },
+    { capabilities: ["fetch"], providers: ["telemetry"], valid: false },
+    { capabilities: ["telemetry"], providers: ["telemetry", "queue"], valid: false },
+  ])(
+    "checks Workers claims $capabilities against providers $providers",
+    ({ capabilities, providers, valid }) => {
+      const { root } = fixture();
+      const runtimes = ["node", "lambda", "cloudflare-workers"];
+      write(root, "docs/package-catalog.json", {
+        packageRoles: { sample: { role: "Profiles", runtimes } },
+      });
+      const base = commit(root);
+      const review = { ...record(root, "deployment-profile"), catalogRuntimes: runtimes };
+      const profiles = decisions(review);
+      profiles.cloudflare = {
+        ...profiles.kubernetes,
+        host: "workers",
+        generatedScenario: "saas-cloudflare-profile",
+        capabilities,
+        providers: providers.map((provider) => `@croco/preset-cloudflare/${provider}`),
+        evidence: { ...(profiles.kubernetes.evidence as object), runtime: "cloudflare-workers" },
+      };
+      profiles.kubernetes = { ...profiles["aws-lambda"] };
+      const result = inspect({ root, base, review });
+      expect(result.diagnostics).toEqual(
+        valid ? [] : [expect.objectContaining({ code: "INFRA_GENERATED_SCENARIO_COVERAGE" })],
+      );
+      if (valid) {
+        expect(result.reviews).toMatchObject([
+          {
+            profiles: {
+              cloudflare: {
+                generatedScenario: "saas-cloudflare-profile",
+                capabilities: ["fetch", "telemetry"],
+                providers: [
+                  "@croco/preset-cloudflare/application",
+                  "@croco/preset-cloudflare/telemetry",
+                ],
+              },
+            },
+          },
+        ]);
+        Object.assign(profiles.cloudflare, { capabilities: ["queue"] });
+        expect(inspect({ root, base: result.head, review }).diagnostics).toEqual([
+          expect.objectContaining({
+            code: "INFRA_GENERATED_SCENARIO_COVERAGE",
+            message: expect.stringContaining("does not exercise queue"),
+          }),
+        ]);
+      }
+    },
+  );
+
+  it.each([
+    {
+      capability: "http",
+      providers: ["@croco/preset-lambda", "@croco/transports-http"],
+      covered: true,
+    },
+    { capability: "telemetry-flush", providers: ["@croco/telemetry-sdk-node"], covered: false },
+  ])(
+    "only credits exercised Lambda capabilities: $capability",
+    ({ capability, providers, covered }) => {
+      const input = changed("deployment-profile");
+      const profiles = decisions(input.review);
+      const http = profiles.kubernetes;
+      profiles.kubernetes = profiles["aws-lambda"];
+      profiles["aws-lambda"] = {
+        ...http,
+        generatedScenario: "lambda-api",
+        capabilities: [capability],
+        providers,
+        evidence: { ...(http.evidence as object), runtime: "lambda" },
+      };
+      expect(inspect(input).diagnostics).toEqual(
+        covered ? [] : [expect.objectContaining({ code: "INFRA_GENERATED_SCENARIO_COVERAGE" })],
+      );
+    },
+  );
+
+  it.each([
+    { detail: "fetch with constraints", overrides: {}, passed: true, diagnostic: null },
+    {
+      detail: "fetch without constraints",
+      overrides: { constraints: [] },
+      passed: true,
+      diagnostic: "INFRA_DECISION_INVALID",
+    },
+    {
+      detail: "Queue without a fixture",
+      overrides: { generatedScenario: undefined, capabilities: ["queue"], providers: ["queue"] },
+      passed: true,
+      diagnostic: "INFRA_GENERATED_SCENARIO_REQUIRED",
+    },
+    {
+      detail: "Queue citing the fetch fixture",
+      overrides: { capabilities: ["queue"], providers: ["queue"] },
+      passed: true,
+      diagnostic: "INFRA_GENERATED_SCENARIO_COVERAGE",
+    },
+    {
+      detail: "fetch with a different provider",
+      overrides: { providers: ["@croco/preset-cloudflare/telemetry"] },
+      passed: true,
+      diagnostic: "INFRA_GENERATED_SCENARIO_COVERAGE",
+    },
+    {
+      detail: "fetch without a pinned test",
+      overrides: { evidence: undefined },
+      passed: true,
+      diagnostic: "INFRA_EXECUTION_REQUIRED",
+    },
+    {
+      detail: "fetch with a failed test",
+      overrides: {},
+      passed: false,
+      diagnostic: "INFRA_EXECUTION_FAILED",
+    },
+  ])("checks conditional Workers claims: $detail", ({ overrides, passed, diagnostic }) => {
+    const { root } = fixture();
+    const runtimes = ["node", "lambda", "cloudflare-workers"];
+    write(root, "docs/package-catalog.json", {
+      packageRoles: { sample: { role: "Profiles", runtimes } },
+    });
+    const base = commit(root);
+    const review = { ...record(root, "deployment-profile"), catalogRuntimes: runtimes };
+    const profiles = decisions(review);
+    profiles.cloudflare = {
+      ...profiles.kubernetes,
+      result: "conditional",
+      host: "workers",
+      generatedScenario: "saas-cloudflare-profile",
+      capabilities: ["fetch"],
+      providers: ["@croco/preset-cloudflare/application"],
+      evidence: { ...(profiles.kubernetes.evidence as object), runtime: "cloudflare-workers" },
+      ...overrides,
+    };
+    profiles.kubernetes = profiles["aws-lambda"];
+    const result = inspect({ root, base, review }, () => passed);
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(diagnostic ? [diagnostic] : []);
+    if (diagnostic === null) {
+      Object.assign(profiles.cloudflare, { capabilities: ["queue"] });
+      expect(inspect({ root, base: result.head, review }).diagnostics).toEqual([
+        expect.objectContaining({
+          code: "INFRA_GENERATED_SCENARIO_COVERAGE",
+          message: expect.stringContaining("does not exercise queue"),
+        }),
+      ]);
+    }
+  });
+
+  it.each(["supported", "conditional"])(
+    "selects only the matching fixture for a review-only %s claim in both CI paths",
+    (result) => {
+      const { root, base } = fixture();
+      const review = record(root, "deployment-profile");
+      Object.assign(decisions(review).kubernetes, {
+        result,
+        generatedScenario: "kubernetes-node-api",
+        capabilities: ["http"],
+        providers: ["@croco/preset-node", "@croco/transports-http"],
+      });
+      const head = commitReview({ root, base, review });
+      expect(inspectInfrastructureReview(root, base, head, () => true).diagnostics).toEqual([]);
+
+      const changedFiles = ["docs/infrastructure-reviews/feature.json"];
+      const context = { rootDir: root, base, head, changedFiles };
+      const legacy = createReleaseSpineCommands({ profile: "spine", ...context });
+      const split = createVerificationLaneManifest("spine", "generated-apps", context).commands;
+      for (const commands of [legacy, split]) {
+        expect(commands.find(({ id }) => id === "generated-app-smoke")).toMatchObject({
+          applicable: true,
+          command: [
+            "node",
+            "--experimental-strip-types",
+            "scripts/create-croco-app-generated-smoke.mts",
+            "kubernetes-node-api",
+            "--infrastructure-profiles=kubernetes-node-api",
+          ],
+          artifacts: expect.arrayContaining([
+            expect.objectContaining({
+              path: "ci-reports/generated-apps/infrastructure-profiles.json",
+              required: true,
+            }),
+          ]),
+        });
+      }
+    },
+  );
+
+  it("keeps unchanged historical supported and conditional claims without requiring fixture backfill", () => {
+    const { root, base } = fixture();
+    const review = { ...record(root), classification: "deployment-profile" };
+    const prior = commitReview({ root, base, review });
+    const head = commitReview({
+      root,
+      base: prior,
+      review: { ...review, reason: "Clarify the original review." },
+    });
+    expect(inspectInfrastructureReview(root, prior, head, () => true).diagnostics).toEqual([]);
+    expect(
+      createReleaseSpineCommands({ rootDir: root, base: prior, head, profile: "spine" }).find(
+        ({ id }) => id === "generated-app-smoke",
+      )?.applicable,
+    ).toBe(false);
+  });
+
   it.each(["source", "catalog", "review"])("reads a %s blob larger than 1 MiB", (kind) => {
     const input = changed();
     const padding = "x".repeat(2 * 1024 * 1024);

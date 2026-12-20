@@ -20,7 +20,8 @@ webhook 검증은 `unavailable`이며 다른 요청은 `CROCO_SAAS_PROFILE_CAPAB
 실패합니다. 임의의 secret을 설정해도 fake Provider나 검증되지 않은 SDK를 활성화하지 않습니다.
 
 `pnpm profile:check`는 bootstrap graph를 검사합니다. `pnpm worker:smoke`는 실제 workerd에서
-health, 미지원 webhook 거절, 잘못된 binding의 오류 redaction을 확인합니다.
+health, 동시 요청의 DI/request scope, 미지원 webhook 거절, 잘못된 binding의 오류 redaction,
+opt-in OTLP telemetry 전달을 확인합니다.
 `pnpm profile:smoke:real`은 full SaaS Provider가 없으므로 명시적으로 실패합니다.
 `src/worker.ts` → `src/workerBootstrap.ts`가 Worker composition root이며, 기존 `src/app.ts`,
 SaaS demo controller/client 계약과 아래 Node/Postgres demo 예시는 Worker에서 활성화되지 않습니다.
