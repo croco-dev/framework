@@ -13,6 +13,7 @@ type WorkspacePackage = {
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CROCO_PACKAGE_REFERENCE = /@croco\/[a-z0-9-]+/g;
+export const GENERATED_TEMPLATE_PREFIX = "packages/create-croco-app/templates/";
 const WORKSPACE_DEPENDENCY_FIELDS = [
   "dependencies",
   "optionalDependencies",
@@ -248,22 +249,34 @@ export function selectGeneratedSmokeCasesForChangedFiles(
   rootDir = ROOT_DIR,
 ): readonly string[] {
   assertGeneratedSmokeDependencyMapping(rootDir);
+  if (changedFiles.some((path) => path.startsWith(`${GENERATED_TEMPLATE_PREFIX}blank/`))) {
+    return Object.keys(CASE_TEMPLATE_ROOTS);
+  }
   const workspacePackages = readWorkspacePackages(rootDir);
   const changedPackages = new Set(
     changedFiles.flatMap((path) => {
+      if (path.startsWith(GENERATED_TEMPLATE_PREFIX)) return [];
       const workspacePackage = workspacePackages.find(
         ({ directory }) => path === directory || path.startsWith(`${directory}/`),
       );
       return workspacePackage ? [workspacePackage.name] : [];
     }),
   );
-  if (changedPackages.size === 0) return [];
-
   const packagesByName = new Map(
     workspacePackages.map((workspacePackage) => [workspacePackage.name, workspacePackage]),
   );
   return Object.entries(CASE_TEMPLATE_ROOTS)
-    .filter(([caseName]) => {
+    .filter(([caseName, templateRoots]) => {
+      if (
+        changedFiles.some(
+          (path) =>
+            templateRoots.some((root) => path.startsWith(`${GENERATED_TEMPLATE_PREFIX}${root}/`)) ||
+            (caseName === "kubernetes-node-api" &&
+              path === `${GENERATED_TEMPLATE_PREFIX}addons/docker/.dockerignore`),
+        )
+      )
+        return true;
+      if (changedPackages.size === 0) return false;
       const directDependencies = new Set(
         readGeneratedSmokeCaseDirectDependencies(caseName, rootDir),
       );

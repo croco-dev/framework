@@ -221,6 +221,7 @@ type Options = {
   readonly testEvidencePath?: string;
   readonly injectedFailure?: CacheableFailureClass;
   readonly fullSelection?: boolean;
+  readonly fullInfrastructureMatrix?: boolean;
 };
 
 type RunOptions = Omit<Options, "maxConcurrency"> & {
@@ -241,6 +242,7 @@ type VerificationSelectionOptions = Pick<
   | "allowPendingReleaseMetadata"
   | "base"
   | "changedFiles"
+  | "fullInfrastructureMatrix"
   | "fullSelection"
   | "head"
   | "profile"
@@ -277,13 +279,12 @@ function readChangedFiles(
 ): readonly string[] | undefined {
   if (!base || !head) return undefined;
   try {
-    return execFileSync("git", ["diff", "--name-only", base, head], {
+    return execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", base, head], {
       cwd: rootDir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     })
-      .trim()
-      .split("\n")
+      .split("\0")
       .filter(Boolean);
   } catch {
     return undefined;
@@ -297,14 +298,19 @@ export function createReleaseSpineCommands(
   return createVerificationManifest(
     profile,
     options.fullSelection
-      ? { allowPendingReleaseMetadata: options.allowPendingReleaseMetadata }
+      ? {
+          allowPendingReleaseMetadata: options.allowPendingReleaseMetadata,
+          fullInfrastructureMatrix: true,
+        }
       : {
           allowPendingReleaseMetadata: options.allowPendingReleaseMetadata,
+          fullInfrastructureMatrix: options.fullInfrastructureMatrix,
           base: options.base,
           changedFiles:
             options.changedFiles ??
             readChangedFiles(resolve(options.rootDir), options.base, options.head),
           head: options.head,
+          rootDir: options.rootDir,
         },
   );
 }
@@ -1821,6 +1827,7 @@ export function parseArgs(
   let testEvidencePath: string | undefined;
   let injectedFailure: CacheableFailureClass = "none";
   let fullSelection = false;
+  let fullInfrastructureMatrix = false;
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -1835,6 +1842,11 @@ export function parseArgs(
 
     if (arg === "--full-selection") {
       fullSelection = true;
+      continue;
+    }
+
+    if (arg === "--full-infrastructure-matrix") {
+      fullInfrastructureMatrix = true;
       continue;
     }
 
@@ -1993,6 +2005,13 @@ export function parseArgs(
     throw new VerificationProblem("UNKNOWN_VERIFICATION_OPTION", "input", `Unknown option: ${arg}`);
   }
 
+  if (fullInfrastructureMatrix && profile !== "publish") {
+    throw new VerificationProblem(
+      "INVALID_INFRASTRUCTURE_MATRIX_PROFILE",
+      "input",
+      "--full-infrastructure-matrix requires --profile publish",
+    );
+  }
   const resolvedRootDir = resolve(rootDir);
   const resolvedOutputDir =
     outputDir ??
@@ -2017,6 +2036,7 @@ export function parseArgs(
     testEvidencePath,
     injectedFailure,
     fullSelection,
+    fullInfrastructureMatrix,
   };
 }
 

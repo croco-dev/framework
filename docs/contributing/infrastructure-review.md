@@ -69,8 +69,9 @@ for all three: explain why it has no host capabilities, storage or lifecycle req
 
 ## Execution evidence and limits
 
-A `supported` decision additionally needs `evidence` with `kind: "host-runtime"` or `"live-infrastructure"`,
-`runtime`, tracked test `path`, exact Vitest `testName` (the complete suite plus test name), and test content
+A `supported` decision, or a new or changed `conditional` decision in a `deployment-profile` record,
+needs `evidence` with `kind: "host-runtime"` or `"live-infrastructure"`, `runtime`, tracked test `path`,
+exact Vitest `testName` (the complete suite plus test name), and test content
 `sha256`. Compute hashes from the final committed bytes, for example with `shasum -a 256 <file>`.
 A successful receipt must name the pinned file as well as the exact test title. The checker executes that exact named test with the repository's pinned Vitest, in its package/example directory
 or at the root for script tests. Zero matches, skipped-only execution, test failures, stale test hashes and `mock`
@@ -84,9 +85,67 @@ here until an appropriate bounded conformance test exists; do not weaken timeout
 
 `host-runtime` means that the selected code path executed, not that a real Kubernetes cluster, AWS account or
 Cloudflare deployment was certified. State missing live infrastructure checks in `constraints`, even after a
-successful local Node/Workers harness test. `conditional` records limitations without claiming execution;
-`unverified` explicitly marks missing proof. A reviewer verifies that test inputs, harness and assertions support
+successful local Node/Workers harness test. `conditional` always records explicit limits. Package-only and
+unchanged historical `conditional` decisions do not acquire a new execution requirement. Use `unverified` for
+new deployment claims that lack proof. A reviewer verifies that test inputs, harness and assertions support
 the claimed host. Certification and npm release remain separate existing gates.
+
+## Generated application profile evidence
+
+For a new or changed `supported` or `conditional` decision in a `deployment-profile` record, set
+`generatedScenario` to the matching ID below and list the claimed capability IDs in `capabilities`. List exactly the
+providers exercised for those capabilities, without duplicates. A passing receipt for the right host
+is not enough if it exercises a different capability or provider. For example, packaged Lambda HTTP
+support uses `"generatedScenario": "lambda-api"`, `"capabilities": ["http"]`, and
+`"providers": ["@croco/preset-lambda", "@croco/transports-http"]`.
+A Workers fixture cannot support a Cloudflare Node Container claim. Unchanged historic claims and
+package-only records keep their existing requirements. New deployment claims still need the pinned
+named test above.
+
+CI selects the referenced scenario even when only the review JSON changed. The review check
+validates the reference and runs the named test; the generated-app gate separately requires the
+same candidate to produce a passing `infrastructure-profiles.json` entry for that ID. Do not commit
+or reuse a local receipt to satisfy the gate. A fixture receipt does not certify a provider or deployment.
+
+| Scenario ID               | Credential-free fixture                                                                                                                                                                      | Not verified by the fixture                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `kubernetes-node-api`     | Strict Kubernetes resource schema validation, the generated Docker image serving HTTP and Problem responses, readiness/liveness, and Node shutdown and drain                                 | A live cluster, ingress/network policy, or external resource bindings                            |
+| `lambda-api`              | SAM template lint and API Gateway v2 invocation of the packaged handler: HTTP and Problem responses, concurrent request scope, cookies, and handling of injected flush failures              | AWS deployment, signed/unsigned IAM access, real telemetry flush/export, or asynchronous sources |
+| `saas-cloudflare-profile` | Wrangler deployment dry-run and its built JavaScript loaded into workerd: bootstrap, concurrent request scope, sanitized Problems, and opt-in fetch telemetry delivered to a local collector | Live Workers deployment, full SaaS, or inactive Queue, Cron, auth, and persistence providers     |
+
+Use these capability and provider IDs for generated fixture claims:
+
+| Scenario                  | Capability          | Providers                                                            |
+| ------------------------- | ------------------- | -------------------------------------------------------------------- |
+| `kubernetes-node-api`     | `http`, `lifecycle` | `@croco/preset-node`, `@croco/transports-http` for either capability |
+| `lambda-api`              | `http`              | `@croco/preset-lambda`, `@croco/transports-http`                     |
+| `saas-cloudflare-profile` | `fetch`             | `@croco/preset-cloudflare/application`                               |
+| `saas-cloudflare-profile` | `telemetry`         | `@croco/preset-cloudflare/telemetry`                                 |
+
+To reproduce all three, use the repository's pinned toolchain, a local Docker daemon, and AWS SAM CLI
+with `nodejs24.x` lint support. Workerd comes from the generated project's Wrangler dependency.
+The run needs access to dependency, base-image, and Kubernetes schema downloads, not cloud credentials.
+
+```sh
+pnpm create-croco-app:smoke kubernetes-node-api lambda-api saas-cloudflare-profile \
+  --infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile
+```
+
+The smoke writes `ci-reports/generated-apps/infrastructure-profiles.json`. Each passing receipt
+joins the schema/configuration checks, generated and packaged files, runtime claim, and completed
+host commands and their capability/provider coverage under one ID. In change-scoped verification,
+template owners and the existing package dependency closure select the affected profiles; shared
+scaffold inputs select all three. The Release workflow and explicit `--full-selection` spine runs
+require all three receipts regardless of the changed files, within the existing 75-minute
+generated-app command limit. Existing generated-app checks continue to run.
+
+A missing or failed selected receipt blocks verification. Unselected scenarios are `not-run`. A
+negative unsupported-path check can protect the fixture but never counts as proof of the unsupported
+feature. Likewise, Lambda's disabled telemetry and injected flush failures test host error handling, not
+real flushing or export. Claim a provider or callback only when the generated artifact runs it and the
+fixture checks the result. Keep opt-in live results, including `missing-credential` or `not-run`, in the
+separate live review evidence; neither status counts as execution. Follow the generated deployment
+profile's instructions for live checks rather than running them in PR CI.
 
 ## Failure and recovery
 
@@ -99,6 +158,8 @@ the claimed host. Certification and npm release remain separate existing gates.
 | `INFRA_RUNTIME_DRIFT`                            | Reconcile the reviewed runtime snapshot/decision with the catalog and runtime manifests; run `pnpm docs:catalog:check` |
 | `INFRA_EXECUTION_REQUIRED`                       | Supply a pinned named host test, or record `unverified`/`unsupported` instead of claiming support without evidence     |
 | `INFRA_EXECUTION_FAILED`                         | Fix the failing/missing/skipped test; keep the execution claim unverified until it passes                              |
+| `INFRA_GENERATED_SCENARIO_REQUIRED`              | Set `generatedScenario` to the fixture for the claimed deployment profile and host                                     |
+| `INFRA_GENERATED_SCENARIO_COVERAGE`              | Declare the capability IDs and matching exercised providers, or add a fixture that exercises the missing support       |
 | `INFRA_EVIDENCE_CHECKOUT`                        | Commit the reviewed tree and run the gate at that clean head                                                           |
 | `INFRA_SKILL_DRIFT`                              | Edit canonical `.agents/skills/croco`, then run `pnpm skill:write && pnpm skill:check`                                 |
 

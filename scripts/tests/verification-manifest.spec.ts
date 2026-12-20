@@ -327,15 +327,25 @@ describe("verification manifest", () => {
     );
   });
 
-  it("preserves the exact pre-split monolithic manifest output", () => {
-    // The clock-check and generated smoke worker-pool tests are the only added --path entries in the serialized release gate.
+  it("preserves the original repo, spine and publish serialization apart from the new publish fixture", () => {
     const manifests = (["repo", "spine", "publish"] as const).map((profile) =>
-      createVerificationManifest(profile),
+      createVerificationManifest(profile).map((command) => {
+        if (profile !== "publish" || command.id !== "generated-app-smoke") return command;
+        const { command: argv, artifacts = [] } = command;
+        expect(argv.at(-1)).toBe(
+          "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+        );
+        expect(artifacts[0]).toEqual({
+          label: "Generated infrastructure profile fixture evidence",
+          path: "ci-reports/generated-apps/infrastructure-profiles.json",
+          required: true,
+        });
+        return { ...command, command: argv.slice(0, -1), artifacts: artifacts.slice(1) };
+      }),
     );
-    expect(
-      createHash("sha256").update(JSON.stringify(manifests)).digest("hex"),
-      "The pre-split monolithic manifest changed; update this digest only after intentionally verifying the new serialized commands.",
-    ).toBe("c2cdc68cbd11611b12592ee5f9aae19d13bb578838bbbc457cf733a8c085588f");
+    expect(createHash("sha256").update(JSON.stringify(manifests)).digest("hex")).toBe(
+      "c2cdc68cbd11611b12592ee5f9aae19d13bb578838bbbc457cf733a8c085588f",
+    );
   });
 
   it("classifies every dependency edge and every cross-lane edge for synthesis", () => {
@@ -433,7 +443,14 @@ describe("verification manifest", () => {
       "--experimental-strip-types",
       "scripts/create-croco-app-generated-smoke.mts",
       ...PUBLISH_REQUIRED_GENERATED_SMOKE_CASES,
+      "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
     ]);
+    expect(generatedSmoke?.artifacts).toContainEqual(
+      expect.objectContaining({
+        path: "ci-reports/generated-apps/infrastructure-profiles.json",
+        required: true,
+      }),
+    );
     expect(
       generatedSmoke?.artifacts?.find(
         ({ path }) => path === "ci-reports/generated-apps/spine-blocking-journeys",
@@ -991,6 +1008,9 @@ describe("verification manifest", () => {
       );
 
     expect(pullRequestById.get("generated-app-smoke")?.applicable).toBe(true);
+    expect(pullRequestById.get("generated-app-smoke")?.command).toContain(
+      "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+    );
     expect(journeyArtifact(pullRequestById.get("generated-app-smoke"))?.required).toBe(true);
     expect(pullRequestById.get("integration-test-lane")?.applicable).toBe(true);
     expect(pullRequestById.get("cli-packed-e2e")?.applicable).toBe(true);
@@ -1015,6 +1035,73 @@ describe("verification manifest", () => {
     expect(byId.get("test")?.command).not.toContain("--owner");
     expect(byId.get("production-ready")?.applicable).toBe(true);
     expect(byId.get("production-ready")?.command).toContain("--fast-test-lane-report");
+  });
+
+  it.each([
+    [
+      "packages/create-croco-app/templates/addons/kubernetes/kubernetes/resources.yaml.hbs",
+      "kubernetes-node-api",
+    ],
+    ["packages/create-croco-app/templates/addons/lambda-api/lambda/template.json", "lambda-api"],
+    [
+      "packages/create-croco-app/templates/saas/apps/api-server/wrangler.toml.hbs",
+      "saas-cloudflare-profile",
+    ],
+    ["packages/preset-cloudflare/src/application.ts", "saas-cloudflare-profile"],
+  ])("requires only the impacted infrastructure fixture for %s", (path, scenario) => {
+    const command = createVerificationManifest("spine", {
+      base: "origin/trunk",
+      changedFiles: [path],
+      head: "HEAD",
+    }).find(({ id }) => id === "generated-app-smoke");
+
+    expect(command?.applicable).toBe(true);
+    expect(command?.command.filter((arg) => arg.startsWith("--infrastructure-profiles="))).toEqual([
+      `--infrastructure-profiles=${scenario}`,
+    ]);
+    expect(command?.artifacts).toContainEqual(
+      expect.objectContaining({
+        path: "ci-reports/generated-apps/infrastructure-profiles.json",
+        required: true,
+      }),
+    );
+  });
+
+  it("requires infrastructure fixtures for a patch inherited from the blank workspace", () => {
+    const command = createVerificationManifest("spine", {
+      base: "origin/trunk",
+      changedFiles: ["packages/create-croco-app/templates/blank/patches/tsup@8.5.1.patch"],
+      head: "HEAD",
+    }).find(({ id }) => id === "generated-app-smoke");
+    expect(command).toMatchObject({
+      applicable: true,
+      command: expect.arrayContaining([
+        "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+      ]),
+      artifacts: expect.arrayContaining([
+        expect.objectContaining({
+          path: "ci-reports/generated-apps/infrastructure-profiles.json",
+          required: true,
+        }),
+      ]),
+    });
+  });
+
+  it("requires the full infrastructure matrix in Release without widening publish-profile PRs", () => {
+    const context = { base: "origin/trunk", changedFiles: ["README.md"], head: "HEAD" };
+    const pr = createVerificationManifest("publish", context).find(
+      ({ id }) => id === "generated-app-smoke",
+    );
+    const release = createVerificationManifest("publish", {
+      ...context,
+      fullInfrastructureMatrix: true,
+    }).find(({ id }) => id === "generated-app-smoke");
+    expect(pr?.applicable).toBe(false);
+    expect(pr?.command.some((arg) => arg.startsWith("--infrastructure-profiles="))).toBe(false);
+    expect(release?.applicable).toBe(true);
+    expect(release?.command).toContain(
+      "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+    );
   });
 
   it("selects generated smoke cases through template runtime dependency closure", () => {
@@ -1047,6 +1134,7 @@ describe("verification manifest", () => {
         "--experimental-strip-types",
         "scripts/create-croco-app-generated-smoke.mts",
         ...selectedCases,
+        expect.stringMatching(/^--infrastructure-profiles=.*kubernetes-node-api/),
       ]);
       expect(
         generatedSmoke?.artifacts?.find(

@@ -21,32 +21,35 @@ describe("verification change classifier", () => {
   it("loads before dependencies are installed", () => {
     const root = mkdtempSync(join(tmpdir(), "croco-verification-classifier-loader-"));
     try {
-      const loaderPath = join(root, "reject-yaml-loader.mjs");
+      const loaderPath = join(root, "no-installed-packages.mjs");
       writeFileSync(
         loaderPath,
-        [
-          "export async function resolve(specifier, context, nextResolve) {",
-          '  if (specifier === "yaml") throw new Error("yaml loaded during classification");',
-          "  return nextResolve(specifier, context);",
-          "}",
-        ].join("\n"),
+        `export function resolve(specifier, context, nextResolve) {
+          if (!/^(?:file:|node:|\\.\\.?\\/)/.test(specifier)) {
+            throw new Error("Bare package imported before installation: " + specifier);
+          }
+          return nextResolve(specifier, context);
+        }`,
       );
-      const classifierUrl = new URL("../verification-change-classifier.mts", import.meta.url).href;
-
-      expect(() =>
-        execFileSync(
-          execPath,
-          [
-            "--experimental-strip-types",
-            "--experimental-loader",
-            pathToFileURL(loaderPath).href,
-            "--input-type=module",
-            "--eval",
-            `await import(${JSON.stringify(classifierUrl)});`,
-          ],
-          { stdio: "pipe" },
-        ),
-      ).not.toThrow();
+      const output = execFileSync(
+        execPath,
+        [
+          "--experimental-strip-types",
+          "--experimental-loader",
+          pathToFileURL(loaderPath).href,
+          "scripts/verification-change-classifier.mts",
+          "--workflow",
+          "ci",
+          "--event",
+          "workflow_dispatch",
+          "--base",
+          "HEAD",
+          "--head",
+          "HEAD",
+        ],
+        { cwd: join(import.meta.dirname, "../.."), encoding: "utf8" },
+      );
+      expect(output).toContain("profile=publish\nshould_run_verification=true\n");
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
@@ -115,6 +118,7 @@ describe("verification change classifier", () => {
 
   it.each([
     [["docs/guide.md"], "repo"],
+    [["docs/infrastructure-reviews/new-deployment.json"], "spine"],
     [["docs-backup/guide.md"], "spine"],
     [["packages/retry-core/README.md.bak"], "spine"],
     [["packages/retry-core/src/index.ts"], "spine"],

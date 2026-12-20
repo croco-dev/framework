@@ -1457,11 +1457,12 @@ export function assembleSynthesisInputFromRepository(args: readonly string[]): {
   const manifest = createVerificationManifest(
     identity.profile,
     args.includes("--full-selection")
-      ? {}
+      ? { fullInfrastructureMatrix: true }
       : {
           base: baseSha,
           head: headSha,
           changedFiles,
+          rootDir,
         },
   );
   const reconcile = manifest.find(({ id }) => id === "test-evidence-reconcile");

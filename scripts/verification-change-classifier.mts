@@ -5,6 +5,7 @@ import { appendFileSync } from "node:fs";
 import { argv } from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { isInfrastructureReviewPath } from "./infrastructure-review-selection.mts";
 import { verificationImplementationPaths } from "./verification-manifest.mts";
 import { isReleaseGateMaintenancePath } from "./release-gate-maintenance.mts";
 import { formatVerificationProblem, VerificationProblem } from "./verification-problem.mts";
@@ -31,6 +32,7 @@ const MANIFEST_IMPLEMENTATION_PATHS = new Set(verificationImplementationPaths())
 
 function classifyPath(path: string): PathKind {
   if (isReleaseGateMaintenancePath(path)) return "publish";
+  if (isInfrastructureReviewPath(path)) return "spine";
   if (path === ".changeset/README.md") return "repo";
   if (path === ".changeset/config.json") return "publish";
   if (/^\.changeset\/(pre\.json|[^/]+\.md)$/.test(path)) return "changeset";

@@ -181,6 +181,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
             args+=(--base "$RELEASE_BASE" --head HEAD)
           fi
+          args+=(--full-infrastructure-matrix)
           pnpm verify:publish -- "${args[@]}"
 
       - name: Publish release spine evidence summary

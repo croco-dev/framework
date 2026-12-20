@@ -353,8 +353,13 @@ describe("release-spine-evidence.mts", () => {
 
     expect(report.status).toBe("passed");
     expect(report.checks[0]).toMatchObject({ status: "passed" });
-    expect(report.checks[0]?.artifacts).toHaveLength(7);
-    expect(report.checks[0]?.artifacts.filter(({ required }) => required)).toHaveLength(4);
+    expect(report.checks[0]?.artifacts).toContainEqual(
+      expect.objectContaining({
+        sourcePath: "ci-reports/generated-apps/infrastructure-profiles.json",
+        exists: true,
+        required: true,
+      }),
+    );
     expect(
       report.checks[0]?.artifacts.find(
         ({ sourcePath }) => sourcePath === "ci-reports/generated-apps/spine-blocking-journeys",
@@ -1573,6 +1578,61 @@ describe("release-spine-evidence.mts", () => {
       "Failure class must be one of",
     );
     expect(parseArgs(["--full-selection"]).fullSelection).toBe(true);
+  });
+
+  it("enforces full infrastructure evidence on a scoped Release run", () => {
+    expect(() => parseArgs(["--profile", "repo", "--full-infrastructure-matrix"])).toThrow(
+      "--full-infrastructure-matrix requires --profile publish",
+    );
+    const release = parseArgs([
+      "--profile",
+      "publish",
+      "--full-infrastructure-matrix",
+      "--base",
+      "BASE",
+      "--head",
+      "HEAD",
+    ]);
+    expect(
+      createReleaseSpineCommands({ ...release, changedFiles: ["README.md"] }).find(
+        ({ id }) => id === "generated-app-smoke",
+      ),
+    ).toMatchObject({
+      applicable: true,
+      command: expect.arrayContaining([
+        "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+      ]),
+    });
+  });
+
+  it("requires all infrastructure receipts on the CI full-selection spine path", () => {
+    const root = createTempRepo();
+    const options = parseArgs([
+      "--root",
+      root,
+      "--profile",
+      "spine",
+      "--output-dir",
+      "ci-reports/release",
+      "--allow-pending-release-metadata",
+      "--base",
+      "BASE",
+      "--head",
+      "HEAD",
+      "--full-selection",
+      "--inject-failure",
+      "core-verification",
+    ]);
+    const smoke = findCheck(createReleaseSpineCommands(options), "generated-app-smoke");
+    expect(smoke.command).toContain(
+      "--infrastructure-profiles=kubernetes-node-api,lambda-api,saas-cloudflare-profile",
+    );
+    expect(smoke.artifacts).toContainEqual(
+      expect.objectContaining({
+        path: "ci-reports/generated-apps/infrastructure-profiles.json",
+        required: true,
+      }),
+    );
   });
 
   it("uses the full publish manifest when full selection is requested with a scoped range", () => {
