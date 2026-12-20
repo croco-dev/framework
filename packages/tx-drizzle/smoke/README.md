@@ -6,10 +6,13 @@ implementation. Actual Cloudflare deployment remains unverified by these local r
 
 ## Local evidence
 
-From the repository root, with Docker available:
+From the repository root, with Docker available, build the packages before running the
+Worker bundle and tests:
 
 ```sh
-pnpm --filter @croco/tx-drizzle... build
+pnpm build --filter=@croco/tx-drizzle... --filter=@croco/execution-drizzle... \
+  --filter=@croco/cohort-drizzle... --filter=@croco/features-drizzle... \
+  --filter=@croco/engagement-drizzle...
 pnpm --filter @croco/tx-drizzle smoke:bundle
 pnpm --filter @croco/tx-drizzle test
 pnpm --filter @croco/tx-drizzle test:workers
@@ -28,9 +31,10 @@ SQL connection checks persisted rows rather than trusting Worker responses. Clea
 only the fresh run UUID; unrelated runs are preserved. Negative tests reject plausible fake
 HTTP results, missing database writes, redirects, oversized bodies and unsafe configuration.
 
-Existing local tests separately cover missing binding, rejected credentials, exhausted
-connections and a stalled handshake. Their documented direct-TCP negative-case limitations
-still apply; this harness does not silently turn them into deployed proxy evidence.
+The local suite separately covers missing binding, rejected credentials, exhausted
+connections and a stalled handshake. It also exercises selected store operations from
+`execution-drizzle`, `cohort-drizzle`, `features-drizzle` and `engagement-drizzle`.
+Those adapter tests are not part of the authenticated Worker or CLI report.
 
 ## Prepare a future remote run
 
@@ -105,5 +109,5 @@ endpoint is a particular Cloudflare deployment or that its binding uses the inte
 Reports therefore keep `cloudflareDeployment: not-verified`,
 `proxyPoolingCacheFailover: not-verified` and `certification: not-certified` even after HTTP/SQL
 success. Combine the observed results with independently recorded deployment/binding evidence
-before asserting actual Cloudflare verification. Domain-adapter conformance and profile
-integration remain subsequent #3542 stages.
+before asserting actual Cloudflare verification. The smoke report does not establish
+full adapter conformance or infrastructure profile integration.

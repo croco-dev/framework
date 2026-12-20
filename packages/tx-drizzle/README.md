@@ -223,18 +223,33 @@ execution succeeded but cleanup/transport failed. Neither is automatically retry
 Tenant identity must come from application authorization; apply transaction-local
 `set_config` and a non-bypass-RLS database role. This helper does not authorize tenants.
 
-Run `pnpm --filter @croco/tx-drizzle test:workers` with Docker for actual local workerd
-and PostgreSQL. It exercises binding/driver import, concurrent claim/CAS, RLS isolation,
-commit/rollback/savepoints, abort, statement timeout, reconnect and redaction.
-The ordinary package suite includes deterministic lifecycle/error tests without Docker.
+In the framework checkout, build the workspace dependencies before running the Docker-backed
+local workerd and PostgreSQL suite:
+
+```sh
+pnpm build --filter=@croco/tx-drizzle... --filter=@croco/execution-drizzle... \
+  --filter=@croco/cohort-drizzle... --filter=@croco/features-drizzle... \
+  --filter=@croco/engagement-drizzle...
+pnpm --filter @croco/tx-drizzle test:workers
+```
+
+The suite exercises binding and driver loading, commit/rollback/savepoints, concurrent
+claim/CAS, RLS tenant isolation, missing binding, failed connections, reconnect, abort,
+connection exhaustion, connection and statement timeouts, and failure redaction. Rejected
+credentials, exhaustion and a stalled handshake use direct TCP rather than the emulated proxy.
+The ordinary package suite includes deterministic lifecycle and error tests without Docker.
+
+Separate adapter fixtures run production store methods in request-owned Worker transactions:
+keyed execution creation, cohort membership and checkpoint updates, feature policy publication,
+and engagement dispatch and targets. A separate PostgreSQL connection checks state before and
+after commit and after an abort following the store write. These cases are not full adapter
+conformance or generated-app/profile integration (#3548).
 
 **Live Cloudflare deployment: not verified. Hyperdrive proxy pooling/cache/failover:
-not verified. Provider certification: not certified.** Local Hyperdrive bindings
-connect to loopback PostgreSQL, bypassing the deployed service. Kubernetes/Lambda
-execution of this entrypoint is unverified; existing root plugin behavior is unchanged.
-Runtime catalog claims remain unchanged. Worker conformance for `execution-drizzle`,
-`cohort-drizzle`, `features-drizzle` and `engagement-drizzle`, their profile integration,
-and actual credential-backed deployment remain subsequent #3542 verification stages.
+not verified. Provider certification: not certified.** Local Hyperdrive bindings connect
+workerd to local PostgreSQL without the deployed service. The Worker-only entrypoint does not
+apply to the Kubernetes Node Host or the AWS Lambda Host. The root plugin and runtime catalog
+claims are unchanged.
 
 The repository includes an authenticated [deployment smoke Worker and verification CLI](smoke/README.md).
 The local Worker suite executes that same Worker over HTTP and runs the CLI against an independent
