@@ -49,7 +49,7 @@
     "@croco/framework-preset": "workspace:*",
     "@croco/problems-core": "workspace:*",
     "@hono/node-server": "^1.19.17",
-    "hono": "^4.12.34"
+    "hono": "^4.13.27"
   },
   "devDependencies": {
     "tsup": "8.5.1",
