@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "create-croco-app",
+      "classification": "deployment-profile",
+      "reason": "Parse generated Wrangler configuration and Workers cron declarations with smol-toml 1.9.1, which removes a quadratic-time key parsing path (GHSA-r4xh-jqrq-34v2). Generated profiles, Hosts and deployment artifacts are otherwise unchanged.",
+      "files": {
+        "packages/create-croco-app/package.json": "2053d8bc153bc6d264c9a6d0338ae4ed54dea6161956e54164fe45647df0adc6"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The TOML parser reads Wrangler configuration only. Kubernetes manifests are YAML and the Node Host scaffold does not depend on the parser.",
+          "providers": [],
+          "constraints": ["No Kubernetes manifest, Node Host or container behavior changes."],
+          "references": [
+            "packages/create-croco-app/src/infrastructure-files.ts",
+            "packages/create-croco-app/package.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The Lambda scaffold emits SAM YAML and JSON manifests; no Lambda artifact is parsed as TOML.",
+          "providers": [],
+          "constraints": ["No Lambda packaging, invocation or flush behavior changes."],
+          "references": [
+            "packages/create-croco-app/src/infrastructure-files.ts",
+            "packages/create-croco-app/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unverified",
+          "host": "workers",
+          "reason": "Generated wrangler.toml validation and the Workers cron scaffold check parse TOML with the new release in local generator tests; no Worker was deployed.",
+          "providers": ["smol-toml"],
+          "constraints": [
+            "smol-toml 1.9 returns objects with a null prototype; callers only read properties and compare serialized values. Local artifact evidence does not certify a deployed Worker."
+          ],
+          "references": [
+            "packages/create-croco-app/src/infrastructure-files.ts",
+            "packages/create-croco-app/src/tests/InfrastructureFiles.spec.ts",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts",
+            "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "preset-lambda",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.27 for the Lambda Host so it resolves the releases that fix the router, mount, validator, query-parsing and serve-static advisories. The handler keeps using the CrocoLambdaAdapter from transports-http and does not import hono/aws-lambda.",
+      "files": {
+        "packages/preset-lambda/package.json": "655fe5ca4f22528926860d3f84959d1f3527431f898c0a5798262e8f0b7e2ca3"
+      },
+      "catalogRuntimes": ["lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This package is the Lambda Host only; Node deployments use the separate Node Host preset.",
+          "providers": ["@croco/preset-node"],
+          "constraints": ["No Node listener or container behavior changes."],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Lambda handler routes API Gateway events through Hono 4.13.27 in local handler tests.",
+          "providers": ["@croco/preset-lambda", "@croco/transports-http/CrocoLambdaAdapter"],
+          "constraints": [
+            "Local handler tests with synthetic events do not certify an AWS deployment. Invocation scope and flush ownership are unchanged."
+          ],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/preset-lambda/src/tests/presetLambdaE2E.spec.ts",
+            "packages/preset-lambda/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Lambda Host has no Workers isolate runtime claim; the dependency update adds none.",
+          "providers": [],
+          "constraints": ["No Worker isolate or Node Container support is introduced."],
+          "references": ["packages/preset-lambda/package.json", "docs/package-catalog.json"]
+        }
+      }
+    },
+    {
+      "package": "preset-node",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.27 for the Node Host so it resolves the releases that fix the router, mount, validator, query-parsing and serve-static advisories. The Hono Node adapter stays on @hono/node-server 1.x.",
+      "files": {
+        "packages/preset-node/package.json": "246553c658ae98744f9a01240aac188cf3da9237a0b3926ba1be3f9dbc635539"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The Node Host end-to-end tests start real loopback servers through @hono/node-server with Hono 4.13.27 and exercise request handling and drain on close.",
+          "providers": ["@croco/preset-node", "@hono/node-server"],
+          "constraints": [
+            "Local Node Host evidence only; no live Kubernetes deployment or provider certification."
+          ],
+          "references": [
+            "packages/preset-node/src/entry.ts",
+            "packages/preset-node/src/tests/presetNodeE2E.spec.ts",
+            "packages/preset-node/package.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The Lambda Host invokes its fetch adapter without the Node listener this package owns.",
+          "providers": ["@croco/preset-lambda"],
+          "constraints": ["No Lambda invocation or flush behavior changes."],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Node Host requires node:http and the Hono Node adapter; Worker isolates use the separate fetch host.",
+          "providers": ["@croco/preset-cloudflare"],
+          "constraints": [
+            "No Worker isolate or Node Container support is introduced or certified."
+          ],
+          "references": [
+            "packages/preset-node/src/entry.ts",
+            "packages/preset-cloudflare/src/fetch.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "telemetry-sdk-node",
+      "classification": "runtime-adapter",
+      "reason": "Move the Node SDK to OpenTelemetry auto-instrumentations 0.81.2 with SDK 0.223.3 and stable 2.12.2 packages so the HTTP and database client instrumentations resolve their patched releases (GHSA-3v2p-hm54-8qcq, GHSA-qqmp-wf37-98f9). Initialization, flush and shutdown ownership are unchanged.",
+      "files": {
+        "packages/telemetry-sdk-node/package.json": "572cc94db91c058c3b70f9e3bcc3dd350cfdaf2bec035073eb76938a2acfcfb5"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "conditional",
+          "reason": "Runtime tests start the real NodeSDK with the new packages and export spans to a local OTLP HTTP receiver, and a startup test creates the real automatic instrumentations.",
+          "providers": ["@croco/telemetry-sdk-node/nodeTelemetry"],
+          "constraints": [
+            "Requires the Node SDK on the Node Host and an OTLP endpoint. Local receiver evidence does not certify a collector deployment."
+          ],
+          "references": [
+            "packages/telemetry-sdk-node/src/runtime.ts",
+            "packages/telemetry-sdk-node/src/tests/TelemetryRuntime.spec.ts",
+            "packages/telemetry-sdk-node/src/tests/TelemetryRuntimeStartup.spec.ts",
+            "packages/telemetry-sdk-node/package.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda preset uses the same Node SDK runtime; its tests initialize the real SDK and create the HTTP and AWS SDK instrumentations the preset enables.",
+          "providers": ["@croco/telemetry-sdk-node/lambdaPreset"],
+          "constraints": [
+            "Await flush within the invocation. Local evidence does not certify an AWS deployment."
+          ],
+          "references": [
+            "packages/telemetry-sdk-node/src/libs/presets/lambda.ts",
+            "packages/telemetry-sdk-node/src/tests/LambdaPreset.spec.ts",
+            "packages/telemetry-sdk-node/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The package depends on the Node SDK and its catalog lists Node and Lambda; Workers use their own trace scope.",
+          "providers": [],
+          "constraints": ["Requires a Node host."],
+          "references": [
+            "docs/package-catalog.json",
+            "packages/preset-cloudflare/src/telemetry/workerTraceScope.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "transports-http",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.27 for the HTTP transport so routing, request parsing and static serving resolve the releases that fix the Hono advisories. The Hono Node adapter stays on @hono/node-server 1.x, whose 1.19.19 and later releases carry the serveStatic double-decoding fix.",
+      "files": {
+        "packages/transports-http/package.json": "256226f65ebf9dbf953f603247218cd97132c931bf7c4ac6cc8ca10fb5190a15"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "Node host tests serve real loopback HTTP through @hono/node-server with Hono 4.13.27, including client disconnects, response scope cleanup, rate limiting and the serveStatic route-mismatch boundary.",
+          "providers": ["@croco/transports-http", "@hono/node-server"],
+          "constraints": [
+            "Local Node host evidence only; no deployed Kubernetes cluster or production certification."
+          ],
+          "references": [
+            "packages/transports-http/src/libs/CrocoApp.ts",
+            "packages/transports-http/src/tests/NodeAbortSignal.spec.ts",
+            "packages/transports-http/src/tests/ResponseRequestScope.spec.ts",
+            "packages/transports-http/src/tests/NodeServeStaticSecurity.spec.ts",
+            "packages/transports-http/package.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda adapter dispatches through the same Hono application, covered by local adapter tests with synthetic events.",
+          "providers": ["@croco/transports-http/CrocoLambdaAdapter"],
+          "constraints": ["Local Lambda adapter tests do not certify an AWS deployment."],
+          "references": [
+            "packages/transports-http/src/libs/CrocoLambdaAdapter.ts",
+            "packages/transports-http/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The HTTP transport claims Node and Lambda runtimes only; the dependency update adds no Workers host.",
+          "providers": [],
+          "constraints": [
+            "No Workers runtime claim, Worker isolate execution or Cloudflare deployment certification is introduced."
+          ],
+          "references": ["packages/transports-http/package.json", "docs/package-catalog.json"]
+        }
+      }
+    }
+  ]
+}
