@@ -111,6 +111,7 @@ describe("dependency-audit-policy.mts", () => {
       ["ws", ">=8.23.0"],
       ["cross-spawn", ">=7.1.1"],
       ["websocket-driver", ">=0.8.3"],
+      ["parse5", ">=8.1.1"],
     ]) {
       const versions = resolvedVersions(name);
       expect(versions.length, name).toBeGreaterThan(0);
