@@ -2,7 +2,7 @@ export const VERSIONS = {
   node: "24",
   typescript: "^5.8.0",
   tsup: "^8.5.1",
-  vitest: "^4.1.8",
+  vitest: "^4.1.12",
   commander: "^12.0.0",
   clack: "^0.9.0",
   fsExtra: "^11.0.0",

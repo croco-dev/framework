@@ -106,7 +106,7 @@
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1",
     "vite": "^6.4.3",
-    "vitest": "4.1.8",
+    "vitest": "4.1.12",
     "zod": "4.6.6"
   },
   "peerDependencies": {

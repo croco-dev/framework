@@ -47,7 +47,7 @@
     "@croco/framework-logger": "workspace:*",
     "@croco/protocols-rest": "workspace:*",
     "reflect-metadata": "^0.2.2",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "vitest": {
     "include": [
