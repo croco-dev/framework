@@ -109,7 +109,14 @@
             "packages/preset-node/src/entry.ts",
             "packages/preset-node/src/tests/presetNodeE2E.spec.ts",
             "packages/preset-node/package.json"
-          ]
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/preset-node/src/tests/presetNodeE2E.spec.ts",
+            "testName": "createNodeEntry E2E starts a server and handles HTTP requests",
+            "sha256": "1f5491a0b5244dc4db9db5b9fa273ea81985431ed2c30fe0ba1d3cd0fe9d049b"
+          }
         },
         "aws-lambda": {
           "result": "not-applicable",
@@ -207,7 +214,14 @@
             "packages/transports-http/src/tests/ResponseRequestScope.spec.ts",
             "packages/transports-http/src/tests/NodeServeStaticSecurity.spec.ts",
             "packages/transports-http/package.json"
-          ]
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-http/src/tests/NodeServeStaticSecurity.spec.ts",
+            "testName": "Hono Node serveStatic security boundary rejects route-mismatch paths before they can bypass mounted middleware",
+            "sha256": "cbf126204dc52c252cf8560df9601bf6492343564c2b0c0072fc98c8cc6b2d7a"
+          }
         },
         "aws-lambda": {
           "result": "conditional",
