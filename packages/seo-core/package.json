@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@croco/problems-core": "workspace:*",
-    "parse5": "7.3.0"
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@types/node": "^24",
