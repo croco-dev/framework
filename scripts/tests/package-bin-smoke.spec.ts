@@ -11,8 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import {
+  copyWorkspaceLockfile,
   replaceInstalledPackageFile,
   restoreInstalledPackageFile,
   trackSmokeFixture,
@@ -116,6 +117,86 @@ describe("package-bin-smoke.mts", () => {
       expect(tracked.stdout).toBe("{}\n");
     },
   );
+
+  it("copies workspace resolutions with the consumer overrides and workspace catalogs", () => {
+    const root = createTempRoot();
+    const workspaceRoot = join(root, "workspace");
+    const consumerRoot = join(root, "consumer");
+    mkdirSync(workspaceRoot);
+    mkdirSync(consumerRoot);
+    writeFileSync(
+      join(workspaceRoot, "pnpm-workspace.yaml"),
+      "packages:\n  - packages/*\ncatalog:\n  drizzle-orm: ^0.45.2\noverrides:\n  undici: 7.30.5\n",
+    );
+    writeFileSync(
+      join(workspaceRoot, "pnpm-lock.yaml"),
+      [
+        "---",
+        "lockfileVersion: '9.0'",
+        "",
+        "importers:",
+        "",
+        "  .:",
+        "    packageManagerDependencies:",
+        "      pnpm:",
+        "        specifier: 12.30.1",
+        "        version: 12.30.1",
+        "",
+        "---",
+        "lockfileVersion: '9.0'",
+        "",
+        "catalogs:",
+        "  default:",
+        "    drizzle-orm:",
+        "      specifier: ^0.45.2",
+        "      version: 0.45.4",
+        "",
+        "overrides:",
+        "  undici: 7.30.5",
+        "",
+        "importers:",
+        "",
+        "  packages/absent:",
+        "    dependencies:",
+        "      drizzle-orm:",
+        "        specifier: 'catalog:'",
+        "        version: 0.45.4",
+        "",
+      ].join("\n"),
+    );
+    const tarballPath = join(root, "packed", "cli.tgz");
+    writeConsumerPackageJson(consumerRoot, [
+      {
+        packageName: "@croco/cli",
+        packageDir: root,
+        packagePath: join(root, "package.json"),
+        sourceManifest: {},
+        publishManifest: {},
+        packedManifest: {},
+        tarballPath,
+      },
+    ]);
+
+    copyWorkspaceLockfile(workspaceRoot, consumerRoot);
+
+    const consumerOverrides = { "@croco/cli": `file:${tarballPath}` };
+    expect(parse(readFileSync(join(consumerRoot, "pnpm-workspace.yaml"), "utf8"))).toEqual({
+      packages: [],
+      overrides: consumerOverrides,
+      catalog: { "drizzle-orm": "^0.45.2" },
+    });
+    const [packageManagerDocument, projectDocument] = parseAllDocuments(
+      readFileSync(join(consumerRoot, "pnpm-lock.yaml"), "utf8"),
+    ).map((document) => document.toJS() as Record<string, unknown>);
+    expect(packageManagerDocument?.importers).toEqual({
+      ".": { packageManagerDependencies: { pnpm: { specifier: "12.30.1", version: "12.30.1" } } },
+    });
+    expect(projectDocument?.overrides).toEqual(consumerOverrides);
+    expect(projectDocument?.catalogs).toEqual({
+      default: { "drizzle-orm": { specifier: "^0.45.2", version: "0.45.4" } },
+    });
+    expect(Object.keys(projectDocument?.importers ?? {})).toEqual(["packages/absent"]);
+  });
 
   it("replaces an installed fixture without mutating a hardlinked source file", () => {
     const root = createTempRoot();

@@ -1,7 +1,6 @@
 import { compareStrings } from "../tooling/compareStrings.mjs";
 import { spawnSync } from "node:child_process";
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,6 +15,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml, parseAllDocuments, stringify as stringifyYaml } from "yaml";
 import { effectivePublishManifest, findPackageJsonFiles } from "./package-manifest-contracts.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -549,11 +549,44 @@ function assertFixtureUnchanged(packageSmokeRoot: string, label: string): void {
   }
 }
 
-function copyWorkspaceLockfile(rootDir: string, consumerRoot: string): void {
+// The copied lockfile keeps transitive resolutions on the workspace's locked versions. Since
+// pnpm 12.26, an override or catalog change is applied to every importer, including workspace
+// projects that are absent from the consumer, so the copy records the consumer's overrides and
+// the consumer declares the workspace catalogs that those importers reference.
+export function copyWorkspaceLockfile(rootDir: string, consumerRoot: string): void {
   const lockfilePath = join(rootDir, "pnpm-lock.yaml");
-  if (existsSync(lockfilePath)) {
-    copyFileSync(lockfilePath, join(consumerRoot, "pnpm-lock.yaml"));
+  if (!existsSync(lockfilePath)) {
+    return;
   }
+
+  const consumerWorkspacePath = join(consumerRoot, "pnpm-workspace.yaml");
+  const consumerWorkspace = parseYaml(readFileSync(consumerWorkspacePath, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const rootWorkspace = parseYaml(
+    readFileSync(join(rootDir, "pnpm-workspace.yaml"), "utf8"),
+  ) as Record<string, unknown> | null;
+  const workspaceCatalogs = Object.fromEntries(
+    (["catalog", "catalogs"] as const)
+      .filter((key) => rootWorkspace?.[key] !== undefined)
+      .map((key) => [key, rootWorkspace?.[key]]),
+  );
+  writeFileSync(
+    consumerWorkspacePath,
+    stringifyYaml({ ...consumerWorkspace, ...workspaceCatalogs }),
+  );
+
+  const documents = parseAllDocuments(readFileSync(lockfilePath, "utf8"));
+  const projectDocument = documents.at(-1);
+  if (!projectDocument) {
+    throw new Error(`${lockfilePath} has no lockfile document`);
+  }
+  projectDocument.set("overrides", projectDocument.createNode(consumerWorkspace.overrides ?? {}));
+  writeFileSync(
+    join(consumerRoot, "pnpm-lock.yaml"),
+    documents.map((document) => document.toString({ directives: true })).join(""),
+  );
 }
 
 function installedBinPath(packageSmokeRoot: string, commandName: string): string {
