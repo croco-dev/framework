@@ -61,7 +61,7 @@
     "@croco/problems-core": "workspace:*",
     "@croco/retry-core": "workspace:*",
     "@croco/telemetry-api": "workspace:*",
-    "resend": "^4.0.0"
+    "resend": "^6.50.1"
   },
   "devDependencies": {
     "@croco/engagement-core": "workspace:*",
@@ -74,14 +74,14 @@
     "@croco/tx-drizzle": "workspace:*",
     "@types/pg": "8.20.0",
     "drizzle-orm": "catalog:",
-    "esbuild": "0.27.2",
+    "esbuild": "0.28.2",
     "miniflare": "4.20260312.0",
     "pg": "8.22.0",
     "reflect-metadata": "^0.2.2",
     "testcontainers": "12.0.4",
     "tsup": "^8.4.0",
     "typescript": "^5.7.2",
-    "vitest": "4.1.8",
+    "vitest": "4.1.12",
     "zod": "4.6.6"
   }
 }

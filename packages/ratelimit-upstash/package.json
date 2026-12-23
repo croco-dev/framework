@@ -59,13 +59,13 @@
   "devDependencies": {
     "@croco/testing": "workspace:*",
     "@croco/testing-resources": "workspace:*",
-    "esbuild": "0.27.2",
+    "esbuild": "0.28.2",
     "ioredis": "5.11.1",
     "miniflare": "4.20260312.0",
     "testcontainers": "12.0.4",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "@upstash/redis": "^1.34.0"

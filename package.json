@@ -111,7 +111,7 @@
     "@changesets/parse": "0.4.2",
     "@swc/core": "1.15.43",
     "@types/node": "^24",
-    "@vitest/coverage-v8": "4.1.8",
+    "@vitest/coverage-v8": "4.1.12",
     "lefthook": "2.0.13",
     "madge": "8.0.0",
     "oxfmt": "*",
@@ -130,7 +130,7 @@
     "turbo": "2.10.2",
     "typescript": "6.0.3",
     "unified": "11.0.5",
-    "vitest": "4.1.8",
+    "vitest": "4.1.12",
     "yaml": "2.9.0"
   },
   "engines": {

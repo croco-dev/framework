@@ -82,7 +82,7 @@
     "@croco/execution-core": "workspace:*",
     "@croco/warehouse-core": "workspace:*",
     "tsup": "^8.0.0",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "@croco/batch-core": "workspace:*",

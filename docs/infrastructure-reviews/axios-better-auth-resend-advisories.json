@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "auth-better-auth",
+      "classification": "runtime-adapter",
+      "reason": "Raise the published Better Auth minimum to 1.7.31 so the provider resolves the release that stops phone numbers from being claimed before verification (GHSA-q747-mqgr-4gh7). The Node/Drizzle composition, the bearer and admin plugin set and the PostgreSQL schema are unchanged; the phone-number plugin is not enabled.",
+      "files": {
+        "packages/auth-better-auth/package.json": "a5ca80f366ccb920fbed794829f3896ce358b05cc99d8184809fffff1cdedb8d"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "Reuses the existing Node Host authentication provider and PostgreSQL Drizzle schema; package tests run Better Auth 1.7.31 in-process, and no Kubernetes deployment was executed.",
+          "providers": ["@croco/auth-better-auth", "better-auth/adapters/drizzle"],
+          "constraints": [
+            "Application owns the PostgreSQL connection lifecycle. Custom admin access control statements must grant user:set-phone to change phone numbers through /admin/update-user; the default admin role already does. No new infrastructure support or live certification is claimed."
+          ],
+          "references": [
+            "packages/auth-better-auth/package.json",
+            "packages/auth-better-auth/src/libs/BetterAuthFactory.ts",
+            "packages/auth-better-auth/src/libs/schema.ts",
+            "packages/auth-better-auth/src/tests/BetterAuthSessionManagerIntegration.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Lambda-compatible Node authentication provider keeps its application-owned database and invocation boundary.",
+          "providers": ["@croco/auth-better-auth", "better-auth/adapters/drizzle"],
+          "constraints": [
+            "Bound database connections and await authentication writes before invocation completion. No live AWS execution or certification is claimed."
+          ],
+          "references": [
+            "packages/auth-better-auth/package.json",
+            "packages/auth-better-auth/src/libs/BetterAuthFactory.ts",
+            "packages/auth-better-auth/src/libs/schema.ts",
+            "packages/auth-better-auth/README.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "This existing Node/PostgreSQL provider has no claimed Workers isolate runtime; the dependency update adds none.",
+          "providers": ["@croco/auth-better-auth"],
+          "constraints": ["No Worker isolate or Node Container support is introduced."],
+          "references": ["packages/auth-better-auth/package.json", "docs/package-catalog.json"]
+        }
+      }
+    },
+    {
+      "package": "integrations-posthog",
+      "classification": "runtime-adapter",
+      "reason": "Pin Axios 1.22.0 so the PostHog Node client resolves the release that fixes GHSA-6746-99mh-37fc. posthog-node uses Axios only as its request fallback when no global fetch exists, which Node 24 always provides; client construction, capture and flush behavior are unchanged.",
+      "files": {
+        "packages/integrations-posthog/package.json": "f9243cbb9158581741d73822b582447fb212db3e3488989decc933fe0c682303"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "Package tests construct, capture, flush and shut down the existing Node client and exercise the redirect implementation installed behind Axios; no Kubernetes deployment or live PostHog request was executed.",
+          "providers": ["@croco/integrations-posthog/PostHogClient", "posthog-node"],
+          "constraints": [
+            "Requires an explicit PostHog host or POSTHOG_HOST. No live PostHog certification is claimed."
+          ],
+          "references": [
+            "packages/integrations-posthog/src/libs/PostHogClient.ts",
+            "packages/integrations-posthog/src/tests/PostHogClient.spec.ts",
+            "packages/integrations-posthog/src/tests/RedirectCredentials.spec.ts",
+            "packages/integrations-posthog/package.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "The unchanged client keeps its Lambda runtime claim; this change runs no AWS invocation.",
+          "providers": ["@croco/integrations-posthog/PostHogClient"],
+          "constraints": [
+            "Flush queued events before the invocation returns. No live AWS execution is claimed."
+          ],
+          "references": [
+            "packages/integrations-posthog/src/libs/PostHogClient.ts",
+            "packages/integrations-posthog/README.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The PostHog Node integration has no claimed Workers isolate runtime; the dependency update adds none.",
+          "providers": [],
+          "constraints": ["No Worker isolate or Node Container support is introduced."],
+          "references": ["packages/integrations-posthog/package.json", "docs/package-catalog.json"]
+        }
+      }
+    },
+    {
+      "package": "notifications-resend",
+      "classification": "runtime-adapter",
+      "reason": "Move the provider to the Resend SDK 6.50.1. Since Resend 5 the React Email renderer is an optional peer, which removes the html-to-text, htmlparser2 and domutils 3.x chain (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr) from the provider's runtime dependencies. The provider sends html and text bodies and never passes a react element, so request construction and the published types are unchanged.",
+      "files": {
+        "packages/notifications-resend/package.json": "b3c937f26391c8c369564a404abaac5955405deb0840d2cd571ff0f187f82a8a"
+      },
+      "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "Package tests run the provider against the SDK 6.50.1 client with mocked responses; no Kubernetes deployment or live Resend request was executed.",
+          "providers": ["@croco/notifications-resend/ResendProvider"],
+          "constraints": [
+            "Existing Node runtime support remains; no live Kubernetes or Resend certification."
+          ],
+          "references": [
+            "packages/notifications-resend/src/libs/ResendProvider.ts",
+            "packages/notifications-resend/src/tests/ResendProvider.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "unverified",
+          "reason": "The unchanged provider keeps its Lambda runtime claim; this change runs no AWS invocation.",
+          "providers": ["@croco/notifications-resend/ResendProvider"],
+          "constraints": [
+            "Await send and durable receipt writes within the invocation lifetime; no live AWS or Resend certification."
+          ],
+          "references": [
+            "packages/notifications-resend/src/libs/ResendProvider.ts",
+            "packages/notifications-resend/README.md"
+          ]
+        },
+        "cloudflare": {
+          "result": "supported",
+          "host": "workers",
+          "reason": "The existing Workers test bundles the provider with the Resend SDK 6.50.1 and runs it in local workerd against a synthetic HTTP upstream.",
+          "providers": ["@croco/notifications-resend/ResendProvider"],
+          "constraints": [
+            "Requires nodejs_compat and an explicit secret binding.",
+            "A synthetic Resend HTTP upstream does not verify live Resend delivery or a deployed Worker."
+          ],
+          "references": [
+            "packages/notifications-resend/src/tests/ResendWorkers.spec.ts",
+            "packages/notifications-resend/README.md"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "cloudflare-workers",
+            "path": "packages/notifications-resend/src/tests/ResendWorkers.spec.ts",
+            "testName": "Resend on actual workerd with a synthetic HTTP upstream sends rendered email using the secret binding and reports provider acceptance",
+            "sha256": "71c71a09e7a035b2382e4b81c75567e742ea0191f2ef402a6702ae103900458c"
+          }
+        }
+      }
+    }
+  ]
+}

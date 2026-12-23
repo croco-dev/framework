@@ -61,7 +61,7 @@
     "@croco/problems-core": "workspace:*",
     "@croco/tx-drizzle": "workspace:*",
     "@croco/webhooks-core": "workspace:*",
-    "better-auth": "^1.7.14",
+    "better-auth": "^1.7.31",
     "drizzle-orm": "catalog:",
     "zod": "4.6.6"
   },
@@ -70,6 +70,6 @@
     "reflect-metadata": "^0.2.2",
     "tsup": "^8.4.0",
     "typescript": "^5.7.2",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   }
 }
