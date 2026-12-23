@@ -15,8 +15,8 @@
     "@croco/frontend-react": "workspace:*",
     "@croco/meta-vite": "workspace:*",
     "@croco/storage-cloudflare": "workspace:*",
-    "@hono/node-server": "^1.19.17",
-    "hono": "^4.13.27",
+    "@hono/node-server": "^1.19.20",
+    "hono": "^4.13.28",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1"

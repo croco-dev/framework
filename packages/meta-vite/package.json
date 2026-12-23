@@ -95,12 +95,12 @@
     "@croco/transports-http": "workspace:*"
   },
   "devDependencies": {
-    "@hono/node-server": "^1.19.17",
+    "@hono/node-server": "^1.19.20",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-rsc": "^0.5.38",
     "fast-xml-parser": "5.12.1",
-    "hono": "^4.13.27",
+    "hono": "^4.13.28",
     "ioredis": "5.10.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

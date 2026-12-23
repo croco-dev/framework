@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "create-croco-app",
+      "classification": "deployment-profile",
+      "reason": "The Node RSC web add-on requests hono ^4.13.28 instead of ^4.13.27 and @hono/node-server ^1.19.20 instead of ^1.19.17 (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3, GHSA-c3fr-c59r-vjqg, and the @hono/node-server advisories fixed in 1.19.20). Both are same-major range floors; generated source, Hosts and deployment artifacts are unchanged.",
+      "files": {
+        "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs": "78e3a850efaa3794694276d7a57e4497efcdb024a205d93736032797eb61a74f"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The Node RSC web add-on serves through @hono/node-server and hono on a Node Host. The generated-app smoke installs it from the registry and starts the production server locally; no container or cluster deployment was run.",
+          "providers": ["hono", "@hono/node-server"],
+          "constraints": [
+            "Only the range floors change; a fresh install already resolved hono 4.13.28 and @hono/node-server 1.19.20. Local server evidence does not certify a Kubernetes deployment."
+          ],
+          "references": [
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs",
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/src/server.ts",
+            "scripts/create-croco-app-generated-smoke.mts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Only the node-meta-vite-rsc frontend deploy option merges the Node RSC web add-on; Lambda scaffolds do not, so neither floor reaches a Lambda artifact.",
+          "providers": [],
+          "constraints": ["No Lambda packaging, invocation or flush behavior changes."],
+          "references": [
+            "packages/create-croco-app/src/installers/frontend-deploy.ts",
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "host": "workers",
+          "reason": "Only the node-meta-vite-rsc frontend deploy option merges the Node RSC web add-on, which targets a Node server; the Workers frontend option uses a different add-on, so the floors do not reach a Worker build.",
+          "providers": [],
+          "constraints": ["No Worker isolate or Node Container behavior changes."],
+          "references": [
+            "packages/create-croco-app/src/installers/frontend-deploy.ts",
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs"
+          ]
+        }
+      }
+    },
+    {
+      "package": "preset-lambda",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.28 for the Lambda Host so it resolves the release that cancels the response body of a HEAD request and bounds validator() Content-Type parsing (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3). The handler keeps using the CrocoLambdaAdapter from transports-http and does not import hono/aws-lambda.",
+      "files": {
+        "packages/preset-lambda/package.json": "173ba42b4316c1d25b5d3305070b5525a53506848d6905d316c3b68c8b0efa45"
+      },
+      "catalogRuntimes": ["lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "This package is the Lambda Host only; Node deployments use the separate Node Host preset.",
+          "providers": ["@croco/preset-node"],
+          "constraints": ["No Node listener or container behavior changes."],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The existing Lambda handler routes API Gateway events through Hono 4.13.28 in local handler tests.",
+          "providers": ["@croco/preset-lambda", "@croco/transports-http/CrocoLambdaAdapter"],
+          "constraints": [
+            "Local handler tests with synthetic events do not certify an AWS deployment. Invocation scope and flush ownership are unchanged."
+          ],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/preset-lambda/src/tests/presetLambdaE2E.spec.ts",
+            "packages/preset-lambda/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Lambda Host has no Workers isolate runtime claim; the dependency update adds none.",
+          "providers": [],
+          "constraints": ["No Worker isolate or Node Container support is introduced."],
+          "references": ["packages/preset-lambda/package.json", "docs/package-catalog.json"]
+        }
+      }
+    },
+    {
+      "package": "preset-node",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.28 and @hono/node-server 1.19.20 or later for the Node Host so it resolves the releases that cancel the response body of a HEAD request, bound validator() Content-Type parsing and fix the Node adapter serve-static, Host header and dot-segment advisories. The Hono Node adapter stays on @hono/node-server 1.x.",
+      "files": {
+        "packages/preset-node/package.json": "0db1aef8a669d89202c893009be0913b17659172e82a3100abf2835f4af22003"
+      },
+      "catalogRuntimes": ["node"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The Node Host end-to-end tests start real loopback servers through @hono/node-server 1.19.20 with Hono 4.13.28 and exercise request handling and drain on close.",
+          "providers": ["@croco/preset-node", "@hono/node-server"],
+          "constraints": [
+            "Local Node Host evidence only; no live Kubernetes deployment or provider certification."
+          ],
+          "references": [
+            "packages/preset-node/src/entry.ts",
+            "packages/preset-node/src/tests/presetNodeE2E.spec.ts",
+            "packages/preset-node/package.json"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/preset-node/src/tests/presetNodeE2E.spec.ts",
+            "testName": "createNodeEntry E2E starts a server and handles HTTP requests",
+            "sha256": "1f5491a0b5244dc4db9db5b9fa273ea81985431ed2c30fe0ba1d3cd0fe9d049b"
+          }
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The Lambda Host invokes its fetch adapter without the Node listener this package owns.",
+          "providers": ["@croco/preset-lambda"],
+          "constraints": ["No Lambda invocation or flush behavior changes."],
+          "references": [
+            "packages/preset-lambda/src/handler.ts",
+            "packages/presentation-preset/runtime-profiles.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The Node Host requires node:http and the Hono Node adapter; Worker isolates use the separate fetch host.",
+          "providers": ["@croco/preset-cloudflare"],
+          "constraints": [
+            "No Worker isolate or Node Container support is introduced or certified."
+          ],
+          "references": [
+            "packages/preset-node/src/entry.ts",
+            "packages/preset-cloudflare/src/fetch.ts"
+          ]
+        }
+      }
+    },
+    {
+      "package": "transports-http",
+      "classification": "runtime-adapter",
+      "reason": "Require Hono 4.13.28 for the HTTP transport so implied HEAD responses cancel the GET handler body and validator() bounds Content-Type parsing (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3), and @hono/node-server 1.19.20 or later so the Node adapter carries the serve-static, Host header, dot-segment and response error fixes. The Hono Node adapter stays on @hono/node-server 1.x.",
+      "files": {
+        "packages/transports-http/package.json": "01f8a5f29e5b30b97f96148b70338a61329c040704445e27656a7b959e609492"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "Node host tests serve real loopback HTTP through @hono/node-server 1.19.20 with Hono 4.13.28, including client disconnects, response scope cleanup, rate limiting and the serveStatic route-mismatch boundary; in-process tests cover implied and explicit HEAD routes.",
+          "providers": ["@croco/transports-http", "@hono/node-server"],
+          "constraints": [
+            "Local Node host evidence only; no deployed Kubernetes cluster or production certification."
+          ],
+          "references": [
+            "packages/transports-http/src/libs/CrocoApp.ts",
+            "packages/transports-http/src/libs/ResponseRequestScope.ts",
+            "packages/transports-http/src/tests/CrocoApp.spec.ts",
+            "packages/transports-http/src/tests/NodeAbortSignal.spec.ts",
+            "packages/transports-http/src/tests/ResponseRequestScope.spec.ts",
+            "packages/transports-http/src/tests/NodeServeStaticSecurity.spec.ts",
+            "packages/transports-http/package.json"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-http/src/tests/NodeServeStaticSecurity.spec.ts",
+            "testName": "Hono Node serveStatic security boundary rejects route-mismatch paths before they can bypass mounted middleware",
+            "sha256": "cbf126204dc52c252cf8560df9601bf6492343564c2b0c0072fc98c8cc6b2d7a"
+          }
+        },
+        "aws-lambda": {
+          "result": "conditional",
+          "reason": "The Lambda adapter dispatches through the same Hono application, covered by local adapter tests with synthetic events including a HEAD request.",
+          "providers": ["@croco/transports-http/CrocoLambdaAdapter"],
+          "constraints": ["Local Lambda adapter tests do not certify an AWS deployment."],
+          "references": [
+            "packages/transports-http/src/libs/CrocoLambdaAdapter.ts",
+            "packages/transports-http/src/tests/LambdaAdapterConformance.spec.ts",
+            "packages/transports-http/package.json"
+          ]
+        },
+        "cloudflare": {
+          "result": "unsupported",
+          "host": "workers",
+          "reason": "The HTTP transport claims Node and Lambda runtimes only; the dependency update adds no Workers host.",
+          "providers": [],
+          "constraints": [
+            "No Workers runtime claim, Worker isolate execution or Cloudflare deployment certification is introduced."
+          ],
+          "references": ["packages/transports-http/package.json", "docs/package-catalog.json"]
+        }
+      }
+    }
+  ]
+}
