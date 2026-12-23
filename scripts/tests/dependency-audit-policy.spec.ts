@@ -122,6 +122,43 @@ describe("dependency-audit-policy.mts", () => {
     }
   });
 
+  it("resolves moderate and low runtime advisories to patched releases", () => {
+    const lockfile = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .at(-1)
+      ?.toJS() as { readonly packages: Readonly<Record<string, unknown>> };
+    const resolvedVersions = (name: string): readonly string[] =>
+      Object.keys(lockfile.packages)
+        .filter((key) => key.startsWith(`${name}@`))
+        .map((key) => key.slice(name.length + 1));
+
+    for (const [name, patchedRange] of [
+      ["hono", ">=4.13.16"],
+      ["@opentelemetry/instrumentation-http", ">=0.222.0"],
+      ["@opentelemetry/instrumentation-pg", ">=0.73.0"],
+      ["@opentelemetry/instrumentation-mysql", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-mysql2", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-mongoose", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-knex", ">=0.65.0"],
+      ["@opentelemetry/instrumentation-cassandra-driver", ">=0.66.0"],
+      ["@opentelemetry/instrumentation-oracledb", ">=0.46.0"],
+      ["@opentelemetry/instrumentation-tedious", ">=0.40.0"],
+      ["fast-xml-parser", ">=5.12.1"],
+      ["smol-toml", ">=1.9.0"],
+    ]) {
+      const versions = resolvedVersions(name);
+      expect(versions.length, name).toBeGreaterThan(0);
+      expect(
+        versions.filter((version) => !semver.satisfies(version, patchedRange)),
+        name,
+      ).toEqual([]);
+    }
+    expect(
+      resolvedVersions("uuid").filter((version) => !semver.satisfies(version, ">=11.1.1")),
+    ).toEqual([]);
+  });
+
   it("fails high runtime dependency findings without reviewed metadata", () => {
     const repo = createRepo();
     writePackage(repo, "packages/runtime-core/package.json", {
