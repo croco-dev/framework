@@ -94,11 +94,16 @@ async function scaffold(root: string, projectName = "app") {
         "dir",
       );
   }
-  symlinkSync(
-    resolve(repositoryPackages, "create-croco-app/node_modules/smol-toml"),
-    join(nodeModules, "smol-toml"),
-    "dir",
-  );
+  const smolToml = resolve(repositoryPackages, "create-croco-app/node_modules/smol-toml");
+  // The Cron check below runs against this link, so it must be the exact version the app pins.
+  const generatedManifest = JSON.parse(readFileSync(join(api, "package.json"), "utf8")) as {
+    devDependencies?: Record<string, string>;
+  };
+  const linkedManifest = JSON.parse(readFileSync(join(smolToml, "package.json"), "utf8")) as {
+    version: string;
+  };
+  expect(generatedManifest.devDependencies?.["smol-toml"]).toBe(linkedManifest.version);
+  symlinkSync(smolToml, join(nodeModules, "smol-toml"), "dir");
   symlinkSync(
     resolve(require.resolve("wrangler/package.json"), ".."),
     join(nodeModules, "wrangler"),
