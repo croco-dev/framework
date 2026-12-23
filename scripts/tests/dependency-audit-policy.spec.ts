@@ -112,6 +112,9 @@ describe("dependency-audit-policy.mts", () => {
       ["cross-spawn", ">=7.1.1"],
       ["websocket-driver", ">=0.8.3"],
       ["parse5", ">=8.1.1"],
+      ["axios", ">=1.21.0"],
+      ["better-auth", ">=1.7.16"],
+      ["resend", ">=5.0.0"],
     ]) {
       const versions = resolvedVersions(name);
       expect(versions.length, name).toBeGreaterThan(0);
@@ -119,6 +122,36 @@ describe("dependency-audit-policy.mts", () => {
         versions.filter((version) => !semver.satisfies(version, patchedRange)),
         name,
       ).toEqual([]);
+    }
+  });
+
+  it("keeps the Resend SDK from linking the optional React Email renderer and its domutils chain", () => {
+    const lockfile = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .at(-1)
+      ?.toJS() as {
+      readonly overrides?: Readonly<Record<string, unknown>>;
+      readonly snapshots: Readonly<
+        Record<
+          string,
+          {
+            readonly dependencies?: Readonly<Record<string, unknown>>;
+            readonly optionalDependencies?: Readonly<Record<string, unknown>>;
+          }
+        >
+      >;
+    };
+    const resendSnapshots = Object.entries(lockfile.snapshots).filter(([key]) =>
+      key.startsWith("resend@"),
+    );
+
+    expect(lockfile.overrides?.["resend>@react-email/render"]).toBe("-");
+    expect(resendSnapshots.length).toBeGreaterThan(0);
+    for (const [key, snapshot] of resendSnapshots) {
+      expect(key).not.toContain("@react-email/render");
+      expect(snapshot.dependencies?.["@react-email/render"], key).toBeUndefined();
+      expect(snapshot.optionalDependencies?.["@react-email/render"], key).toBeUndefined();
     }
   });
 
