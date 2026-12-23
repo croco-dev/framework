@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "create-croco-app",
+      "classification": "deployment-profile",
+      "reason": "Generated Cloudflare Workers apps pin smol-toml 1.9.1 for the Cron check script instead of 1.7.0 (GHSA-r4xh-jqrq-34v2), and the Node RSC web add-on requests hono ^4.13.27 instead of ^4.12.34. Both are same-major dependency pins; generated source, Hosts and deployment artifacts are unchanged.",
+      "files": {
+        "packages/create-croco-app/src/generator.ts": "9ca2f595f8e93ed0ce045bfaca5a8a0e9e6fc086dc6d5cae5f6e6297f80d04ea",
+        "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs": "e19d3d17f778ac2e62cb64bef569ce07ab19c1ebbf5a39b74da0786bd90f7aa8"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "unverified",
+          "reason": "The Node RSC web add-on serves through @hono/node-server and hono on a Node Host. The generated-app smoke installs it from the registry and starts the production server locally; no container or cluster deployment was run.",
+          "providers": ["hono", "@hono/node-server"],
+          "constraints": [
+            "Only the hono range floor changes; a fresh install already resolved a 4.13 release. Local server evidence does not certify a Kubernetes deployment."
+          ],
+          "references": [
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs",
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/src/server.ts",
+            "scripts/create-croco-app-generated-smoke.mts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Lambda scaffolds neither use the Node RSC web add-on nor the Workers Cron check script, so neither pin reaches a Lambda artifact.",
+          "providers": [],
+          "constraints": ["No Lambda packaging, invocation or flush behavior changes."],
+          "references": [
+            "packages/create-croco-app/src/generator.ts",
+            "packages/create-croco-app/templates/addons/web-meta-vite-rsc-node/package.json.hbs"
+          ]
+        },
+        "cloudflare": {
+          "result": "unverified",
+          "host": "workers",
+          "reason": "smol-toml is a development dependency of the generated Workers app that parses wrangler.toml in worker-crons.ts. The generated-app smoke installs 1.9.1 from the registry and runs the Cron check through the Worker build and a local workerd smoke; no Worker was deployed.",
+          "providers": ["smol-toml"],
+          "constraints": [
+            "smol-toml 1.9 returns objects with a null prototype; the script only reads properties, iterates with Object.entries and compares JSON.stringify output. The parser is not bundled into the Worker."
+          ],
+          "references": [
+            "packages/create-croco-app/src/generator.ts",
+            "packages/create-croco-app/templates/saas/apps/api-server/scripts/worker-crons.ts",
+            "packages/create-croco-app/src/tests/CloudflareCronScaffold.spec.ts",
+            "scripts/create-croco-app-generated-smoke.mts"
+          ]
+        }
+      }
+    }
+  ]
+}
