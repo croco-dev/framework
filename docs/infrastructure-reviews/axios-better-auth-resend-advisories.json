@@ -6,7 +6,7 @@
       "classification": "runtime-adapter",
       "reason": "Raise the published Better Auth minimum to 1.7.31 so the provider resolves the release that stops phone numbers from being claimed before verification (GHSA-q747-mqgr-4gh7). The Node/Drizzle composition, the bearer and admin plugin set and the PostgreSQL schema are unchanged; the phone-number plugin is not enabled.",
       "files": {
-        "packages/auth-better-auth/package.json": "19f618e8932a974e6c92ceb63cd43562daf8c2121978f3c6bb460daef886bf73"
+        "packages/auth-better-auth/package.json": "a5ca80f366ccb920fbed794829f3896ce358b05cc99d8184809fffff1cdedb8d"
       },
       "catalogRuntimes": ["node", "lambda"],
       "profiles": {
@@ -53,7 +53,7 @@
       "classification": "runtime-adapter",
       "reason": "Pin Axios 1.22.0 so the PostHog Node client resolves the release that fixes GHSA-6746-99mh-37fc. posthog-node uses Axios only as its request fallback when no global fetch exists, which Node 24 always provides; client construction, capture and flush behavior are unchanged.",
       "files": {
-        "packages/integrations-posthog/package.json": "f5ba6b4314003c8a214a54b2758190f44daf8a999bfabc326cca58ed086d9c13"
+        "packages/integrations-posthog/package.json": "f9243cbb9158581741d73822b582447fb212db3e3488989decc933fe0c682303"
       },
       "catalogRuntimes": ["node", "lambda"],
       "profiles": {
@@ -98,7 +98,7 @@
       "classification": "runtime-adapter",
       "reason": "Move the provider to the Resend SDK 6.50.1. Since Resend 5 the React Email renderer is an optional peer, which removes the html-to-text, htmlparser2 and domutils 3.x chain (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr) from the provider's runtime dependencies. The provider sends html and text bodies and never passes a react element, so request construction and the published types are unchanged.",
       "files": {
-        "packages/notifications-resend/package.json": "a5785fcde0487766e0d62859be84712d4b7a65d28cc0bd62757787d412fddcbc"
+        "packages/notifications-resend/package.json": "b3c937f26391c8c369564a404abaac5955405deb0840d2cd571ff0f187f82a8a"
       },
       "catalogRuntimes": ["node", "lambda", "cloudflare-workers"],
       "profiles": {

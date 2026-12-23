@@ -46,7 +46,7 @@
   "devDependencies": {
     "@croco/protocols-rest": "workspace:*",
     "reflect-metadata": "^0.2.2",
-    "vitest": "4.1.8",
+    "vitest": "4.1.12",
     "zod": "4.6.6"
   },
   "vitest": {

@@ -192,6 +192,58 @@ describe("dependency-audit-policy.mts", () => {
     ).toEqual([]);
   });
 
+  it("resolves moderate test, build, and docs tooling advisories to patched releases", () => {
+    const lockfile = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .at(-1)
+      ?.toJS() as {
+      readonly packages: Readonly<Record<string, unknown>>;
+      readonly snapshots: Readonly<
+        Record<string, { readonly dependencies?: Readonly<Record<string, unknown>> }>
+      >;
+    };
+    const resolvedVersions = (name: string): readonly string[] =>
+      Object.keys(lockfile.packages)
+        .filter((key) => key.startsWith(`${name}@`))
+        .map((key) => key.slice(name.length + 1));
+
+    for (const [name, patchedRange] of [
+      ["vitest", ">=4.1.12"],
+      ["@vitest/mocker", ">=4.1.12"],
+      ["esbuild", ">=0.25.0 <0.27.3 || >=0.28.1"],
+      ["glob", ">=14.0.0"],
+      ["css-what", ">=8.1.0"],
+    ]) {
+      const versions = resolvedVersions(name);
+      expect(versions.length, name).toBeGreaterThan(0);
+      expect(
+        versions.filter((version) => !semver.satisfies(version, patchedRange)),
+        name,
+      ).toEqual([]);
+    }
+
+    // TypeDoc 0.28 calls Minimatch#matchOne, which minimatch 11 made private, so only TypeDoc keeps minimatch 9.
+    const unpatchedMinimatchDependents = Object.entries(lockfile.snapshots)
+      .filter(([, snapshot]) => {
+        const version = snapshot.dependencies?.minimatch;
+        return typeof version === "string" && !semver.satisfies(version, ">=11.0.8");
+      })
+      .map(([key]) => key.slice(0, key.indexOf("@", 1)));
+    expect([...new Set(unpatchedMinimatchDependents)]).toEqual(["typedoc"]);
+
+    const svgoCssSelectVersions = Object.entries(lockfile.snapshots)
+      .filter(([key]) => key.startsWith("svgo@"))
+      .map(([, snapshot]) => String(snapshot.dependencies?.["css-select"]));
+    const svgoDomutilsVersions = svgoCssSelectVersions.map((version) =>
+      String(lockfile.snapshots[`css-select@${version}`]?.dependencies?.domutils),
+    );
+    expect(svgoDomutilsVersions.length).toBeGreaterThan(0);
+    expect(svgoDomutilsVersions.filter((version) => !semver.satisfies(version, ">=4.1.0"))).toEqual(
+      [],
+    );
+  });
+
   it("fails high runtime dependency findings without reviewed metadata", () => {
     const repo = createRepo();
     writePackage(repo, "packages/runtime-core/package.json", {

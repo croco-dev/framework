@@ -80,9 +80,9 @@
   },
   "devDependencies": {
     "@croco/telemetry-api": "workspace:*",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.2",
     "miniflare": "4.20260312.0",
     "tsup": "8.5.1",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   }
 }
