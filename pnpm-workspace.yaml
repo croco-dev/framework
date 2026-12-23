@@ -61,6 +61,7 @@ overrides:
   openai>ws: 8.23.2
   postcss: 8.5.35
   protobufjs: 7.6.6
+  # Resend 6 makes @react-email/render an optional peer, but the hoisted linker would link notifications-react-email's copy; ResendProvider never passes `react`.
   "resend>@react-email/render": "-"
   rollup: 4.59.0
   svgo: 4.1.0
