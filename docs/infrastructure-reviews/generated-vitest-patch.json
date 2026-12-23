@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "create-croco-app",
+      "classification": "internal-pure-refactor",
+      "reason": "Generated applications request Vitest 4.1.12 (and @vitest/browser-playwright 4.1.12 in the browser component test apps) instead of 4.1.8 to move generated test tooling off GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8. Only devDependency ranges and the matching project-map ranges change; generated application code, runtime dependencies, Hosts, providers and deployment files are unchanged, and create-croco-app has no catalog runtime claims. The package's own test tooling also moves to esbuild 0.28.2 and wrangler 4.176.0 (miniflare 5), which the Cloudflare Cron scaffold tests run against the generated wrangler.toml; the generated wrangler range is unchanged.",
+      "files": {
+        "packages/create-croco-app/package.json": "a7efa7740b3079d0c131532397e9e390640e9edacb782a7cbd50436bccb26c5d",
+        "packages/create-croco-app/src/consts.ts": "d0bb5758a80d37b1e0ba057596373d5d100ac90635e417ed24dfe3993220a449",
+        "packages/create-croco-app/templates/addons/graphql-standalone/apps/graphql-api/package.json.hbs": "e06de2b7f3981a1723d757f76071d5dec07d337ca9e982010912c23aae55da12",
+        "packages/create-croco-app/templates/addons/trpc-nextjs/apps/web/package.json.hbs": "f860c63b2ec5a993cdc6a307f75cc05e4d8a43c6a2cfaf065e687062c9a626e4",
+        "packages/create-croco-app/templates/admin-console/apps/api-server/package.json.hbs": "e4fd6870fd3f1c017e26a3a3866eb4e6401ebe2c36166a12f3669d4a9f9fa04d",
+        "packages/create-croco-app/templates/admin-console/apps/console-web/package.json.hbs": "677a3ee118a214c001b3c63e8db4210af09b2d6123f5ed28dcff20f797794c6e",
+        "packages/create-croco-app/templates/admin-console/croco.project-map.json.hbs": "ed765983e32b439944b3df243cc5bd9baa9ba779bd9c7a1830e09b13af877709",
+        "packages/create-croco-app/templates/ai-saas/apps/api-server/package.json.hbs": "fb8deba08d6263d25062b68fc7fa8cd772569b5175f6301c39b70b4ca13ea2e9",
+        "packages/create-croco-app/templates/blank/package.json.hbs": "020dee579ea30a4d211cabe60e50bb6b72016d077898e408ce234ad5f26fe612",
+        "packages/create-croco-app/templates/saas-node-postgres-contracts/croco.project-map.json.hbs": "e5607a387387318dd82e76f27e1eed58b3ae03b4b5a490f6cfc60e182f176352",
+        "packages/create-croco-app/templates/saas-single-tenant-contracts/croco.project-map.json.hbs": "6e1df23e85cfee7a8127de6ca181f850d3bc2334365233aa194af3b150fdfc66",
+        "packages/create-croco-app/templates/saas/apps/api-server/package.json.hbs": "0d52eab4cfad655693a4ecc7571409bd6c483bff0316888afc005b8948ce7226",
+        "packages/create-croco-app/templates/spa-be-split/apps/api-server/package.json.hbs": "b25506d51f2c199d2d2b956a2e5fbac4005563927ceef6fa8ad21ca9d2b13a4e",
+        "packages/create-croco-app/templates/spa-be-split/apps/console-web/package.json.hbs": "874e5dbc885861e5ea4312cefaffbf8a0d8ad564ebfac8ea7788924cd30779a7",
+        "packages/create-croco-app/templates/spa-be-split/croco.project-map.json.hbs": "22fc94dae8a0478a5ab5ab0cba8d77fc66882691cec95f3a7f199b064657e687"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "Vitest runs only in generated test scripts on the developer or CI machine; it is not part of the Node Host image or its runtime dependencies.",
+          "providers": [],
+          "constraints": [
+            "Only generated development and test tooling ranges change; generated runtime dependencies, Hosts and deployment files are unchanged."
+          ],
+          "references": [
+            "packages/create-croco-app/src/consts.ts",
+            "packages/create-croco-app/templates/blank/package.json.hbs",
+            "packages/create-croco-app/src/tests/E2E.spec.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "Vitest is a development dependency of generated apps and is not packaged into Lambda artifacts or invoked during an invocation.",
+          "providers": [],
+          "constraints": [
+            "Only generated development and test tooling ranges change; generated runtime dependencies, Hosts and deployment files are unchanged."
+          ],
+          "references": [
+            "packages/create-croco-app/src/consts.ts",
+            "packages/create-croco-app/templates/blank/package.json.hbs",
+            "packages/create-croco-app/src/tests/E2E.spec.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "Vitest is a development dependency of generated apps and is not bundled into Worker isolates or Node Container Hosts.",
+          "providers": [],
+          "constraints": [
+            "Only generated development and test tooling ranges change; generated runtime dependencies, Hosts and deployment files are unchanged."
+          ],
+          "references": [
+            "packages/create-croco-app/src/consts.ts",
+            "packages/create-croco-app/templates/blank/package.json.hbs",
+            "packages/create-croco-app/src/tests/E2E.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

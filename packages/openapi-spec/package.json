@@ -60,7 +60,7 @@
     "@redocly/cli": "^2.94.0",
     "orval": "8.53.0",
     "reflect-metadata": "^0.2.2",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "vitest": {
     "include": [

@@ -46,7 +46,7 @@
   "devDependencies": {
     "drizzle-orm": "catalog:",
     "pg": "8.22.0",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
