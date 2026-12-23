@@ -265,7 +265,7 @@ describe("dependency-audit-policy.mts", () => {
         .filter((entry) => entry.isFile())
         .flatMap((entry) => {
           const path = join(entry.parentPath, entry.name);
-          return [...readFileSync(path, "utf-8").matchAll(/\bpnpm@(\d+\.\d+\.\d+)/g)].map(
+          return [...readFileSync(path, "utf-8").matchAll(/\bpnpm@(\d[^\s"'`,]*)/g)].map(
             (match) => ({ path: relative(repositoryRoot, path), version: match[1] }),
           );
         }),
