@@ -135,6 +135,7 @@ describe("strict-contract-typecheck.mts", () => {
       protocolsCorePackage,
       [
         '[WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.overrides", "pnpm.auditConfig". See https://pnpm.io/settings for the new home of each setting.',
+        '[WARN] The following settings in pnpm-workspace.yaml are deprecated and pnpm 13 will not read them: "auditConfig" (move its "ignoreGhsas" to "audit.ignore").',
         "packages/protocols-core/src/libs/ContractGraph.ts(183,3): error TS2322: target strict diagnostic",
         "",
       ].join("\n"),

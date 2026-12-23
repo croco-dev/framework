@@ -169,8 +169,13 @@ export function collectStrictContractDiagnostics(
   };
 }
 
+const ignorablePnpmConfigWarnings = [
+  '[WARN] The "pnpm" field in package.json is no longer read by pnpm.',
+  "[WARN] The following settings in pnpm-workspace.yaml are deprecated and pnpm 13 will not read them:",
+] as const;
+
 function isIgnorableToolingDiagnostic(line: string): boolean {
-  return line.startsWith('[WARN] The "pnpm" field in package.json is no longer read by pnpm.');
+  return ignorablePnpmConfigWarnings.some((warning) => line.startsWith(warning));
 }
 
 function diagnosticKey(diagnostic: StrictContractDiagnostic): string {
