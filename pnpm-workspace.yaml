@@ -19,10 +19,10 @@ overrides:
   sharp: 0.35.6
   "@clerk/shared": 3.47.7
   "@hono/node-server": 1.19.20
-  "@opentelemetry/auto-instrumentations-node": 0.78.0
-  "@opentelemetry/exporter-prometheus": 0.220.0
-  "@opentelemetry/propagator-jaeger": 2.9.0
-  "@opentelemetry/sdk-node": 0.220.0
+  "@opentelemetry/auto-instrumentations-node": 0.81.2
+  "@opentelemetry/exporter-prometheus": 0.223.3
+  "@opentelemetry/propagator-jaeger": 2.12.2
+  "@opentelemetry/sdk-node": 0.223.3
   "@grpc/grpc-js": 1.14.5
   "@fastify/busboy@>=3.0.0 <3.2.7": 3.2.7
   "@isaacs/brace-expansion": 5.0.1
@@ -38,12 +38,12 @@ overrides:
   defu: 6.1.7
   eslint-plugin-import-x>minimatch: 10.2.3
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
-  fast-xml-builder: 1.1.7
+  "fast-xml-builder@<1.1.7": 1.1.7
   flatted: 3.4.2
   glob: 14.0.9
   h3: 1.15.11
   handlebars@>=4.0.0 <4.7.10: 4.7.10
-  hono: 4.12.34
+  hono: 4.13.27
   js-yaml@>=3.0.0 <3.15.2: 3.15.2
   js-yaml@>=4.0.0 <4.3.2: 4.3.2
   js-cookie: 3.0.8

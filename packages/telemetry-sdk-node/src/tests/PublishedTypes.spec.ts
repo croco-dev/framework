@@ -38,9 +38,9 @@ describe("published telemetry SDK types", () => {
           devDependencies?: Record<string, string>;
         };
 
-        expect(packedManifest.dependencies?.["@opentelemetry/instrumentation"]).toBe("^0.220.0");
+        expect(packedManifest.dependencies?.["@opentelemetry/instrumentation"]).toBe("^0.223.3");
         expect(packedManifest.dependencies?.["@opentelemetry/auto-instrumentations-node"]).toBe(
-          "^0.78.0",
+          "^0.81.2",
         );
         expect(packedManifest.devDependencies?.["@opentelemetry/instrumentation"]).toBeUndefined();
 

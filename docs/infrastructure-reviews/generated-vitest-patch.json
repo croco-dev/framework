@@ -6,7 +6,7 @@
       "classification": "internal-pure-refactor",
       "reason": "Generated applications request Vitest 4.1.12 (and @vitest/browser-playwright 4.1.12 in the browser component test apps) instead of 4.1.8 to move generated test tooling off GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8. Only devDependency ranges and the matching project-map ranges change; generated application code, runtime dependencies, Hosts, providers and deployment files are unchanged, and create-croco-app has no catalog runtime claims. The package's own test tooling also moves to esbuild 0.28.2 and wrangler 4.176.0 (miniflare 5), which the Cloudflare Cron scaffold tests run against the generated wrangler.toml; the generated wrangler range is unchanged.",
       "files": {
-        "packages/create-croco-app/package.json": "b26de777e008b7c3ed349a9b9ed69d60991e923d92df27246b25fbffc8ade400",
+        "packages/create-croco-app/package.json": "a7efa7740b3079d0c131532397e9e390640e9edacb782a7cbd50436bccb26c5d",
         "packages/create-croco-app/src/consts.ts": "d0bb5758a80d37b1e0ba057596373d5d100ac90635e417ed24dfe3993220a449",
         "packages/create-croco-app/templates/addons/graphql-standalone/apps/graphql-api/package.json.hbs": "e06de2b7f3981a1723d757f76071d5dec07d337ca9e982010912c23aae55da12",
         "packages/create-croco-app/templates/addons/trpc-nextjs/apps/web/package.json.hbs": "f860c63b2ec5a993cdc6a307f75cc05e4d8a43c6a2cfaf065e687062c9a626e4",

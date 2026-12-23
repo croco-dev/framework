@@ -56,7 +56,7 @@
   "dependencies": {
     "@croco/framework-preset": "workspace:*",
     "@croco/transports-http": "workspace:*",
-    "hono": "^4.12.34"
+    "hono": "^4.13.27"
   },
   "devDependencies": {
     "tsup": "8.5.1",

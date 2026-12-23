@@ -16,7 +16,7 @@
     "@croco/meta-vite": "workspace:*",
     "@croco/storage-cloudflare": "workspace:*",
     "@hono/node-server": "^1.19.17",
-    "hono": "^4.12.34",
+    "hono": "^4.13.27",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1"

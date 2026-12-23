@@ -111,6 +111,7 @@ describe("dependency-audit-policy.mts", () => {
       ["ws", ">=8.23.0"],
       ["cross-spawn", ">=7.1.1"],
       ["websocket-driver", ">=0.8.3"],
+      ["parse5", ">=8.1.1"],
     ]) {
       const versions = resolvedVersions(name);
       expect(versions.length, name).toBeGreaterThan(0);
@@ -119,6 +120,43 @@ describe("dependency-audit-policy.mts", () => {
         name,
       ).toEqual([]);
     }
+  });
+
+  it("resolves moderate and low runtime advisories to patched releases", () => {
+    const lockfile = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .at(-1)
+      ?.toJS() as { readonly packages: Readonly<Record<string, unknown>> };
+    const resolvedVersions = (name: string): readonly string[] =>
+      Object.keys(lockfile.packages)
+        .filter((key) => key.startsWith(`${name}@`))
+        .map((key) => key.slice(name.length + 1));
+
+    for (const [name, patchedRange] of [
+      ["hono", ">=4.13.16"],
+      ["@opentelemetry/instrumentation-http", ">=0.222.0"],
+      ["@opentelemetry/instrumentation-pg", ">=0.73.0"],
+      ["@opentelemetry/instrumentation-mysql", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-mysql2", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-mongoose", ">=0.67.0"],
+      ["@opentelemetry/instrumentation-knex", ">=0.65.0"],
+      ["@opentelemetry/instrumentation-cassandra-driver", ">=0.66.0"],
+      ["@opentelemetry/instrumentation-oracledb", ">=0.46.0"],
+      ["@opentelemetry/instrumentation-tedious", ">=0.40.0"],
+      ["fast-xml-parser", ">=5.12.1"],
+      ["smol-toml", ">=1.9.0"],
+    ]) {
+      const versions = resolvedVersions(name);
+      expect(versions.length, name).toBeGreaterThan(0);
+      expect(
+        versions.filter((version) => !semver.satisfies(version, patchedRange)),
+        name,
+      ).toEqual([]);
+    }
+    expect(
+      resolvedVersions("uuid").filter((version) => !semver.satisfies(version, ">=11.1.1")),
+    ).toEqual([]);
   });
 
   it("resolves moderate test, build, and docs tooling advisories to patched releases", () => {
@@ -160,6 +198,17 @@ describe("dependency-audit-policy.mts", () => {
       })
       .map(([key]) => key.slice(0, key.indexOf("@", 1)));
     expect([...new Set(unpatchedMinimatchDependents)]).toEqual(["typedoc"]);
+
+    const svgoCssSelectVersions = Object.entries(lockfile.snapshots)
+      .filter(([key]) => key.startsWith("svgo@"))
+      .map(([, snapshot]) => String(snapshot.dependencies?.["css-select"]));
+    const svgoDomutilsVersions = svgoCssSelectVersions.map((version) =>
+      String(lockfile.snapshots[`css-select@${version}`]?.dependencies?.domutils),
+    );
+    expect(svgoDomutilsVersions.length).toBeGreaterThan(0);
+    expect(svgoDomutilsVersions.filter((version) => !semver.satisfies(version, ">=4.1.0"))).toEqual(
+      [],
+    );
   });
 
   it("fails high runtime dependency findings without reviewed metadata", () => {

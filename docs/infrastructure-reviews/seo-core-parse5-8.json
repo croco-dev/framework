@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "seo-core",
+      "classification": "pure-contract",
+      "reason": "The initial HTML inspector moves from parse5 7.3.0 to 8.1.1 to resolve GHSA-wp8c-jm64-5g84. Inspection still parses the same response in memory on every host; parse5 8 ships ESM only, which the package's ESM build imports directly and its CommonJS build loads through Node.js require(esm).",
+      "files": {
+        "packages/seo-core/package.json": "a4abe652317a05f651847bee81832084f3ac5a73ba8d00a865e4637113f6ae88"
+      },
+      "catalogRuntimes": [],
+      "profiles": {
+        "kubernetes": {
+          "result": "not-applicable",
+          "reason": "The HTML parser upgrade has no Node Host dependency.",
+          "providers": [],
+          "constraints": [
+            "CommonJS consumers rely on require(esm), available on the supported Node.js 24 runtime."
+          ],
+          "references": [
+            "packages/seo-core/package.json",
+            "packages/seo-core/src/libs/inspectPublicPage.ts"
+          ]
+        },
+        "aws-lambda": {
+          "result": "not-applicable",
+          "reason": "The HTML parser upgrade requires no Lambda-specific capability.",
+          "providers": [],
+          "constraints": ["Parsing needs no invocation state, storage, or lifecycle callback."],
+          "references": [
+            "packages/seo-core/package.json",
+            "packages/seo-core/src/libs/inspectPublicPage.ts"
+          ]
+        },
+        "cloudflare": {
+          "result": "not-applicable",
+          "reason": "The HTML parser upgrade requires no Workers or Node Container integration.",
+          "providers": [],
+          "constraints": ["Parsing uses no bindings, storage, or lifecycle callbacks."],
+          "references": [
+            "packages/seo-core/package.json",
+            "packages/seo-core/src/libs/inspectPublicPage.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

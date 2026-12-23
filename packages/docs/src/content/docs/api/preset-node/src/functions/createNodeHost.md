@@ -13,7 +13,7 @@ title: "createNodeHost"
 
 #### fetch
 
-(`request`, `Env?`, `executionCtx?`) => `Response` \| `Promise`\<`Response`\>
+(`request`, `env?`, `executionCtx?`) => `Response` \| `Promise`\<`Response`\>
 
 ### options?
 
