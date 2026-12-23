@@ -16,7 +16,9 @@ pnpm add @croco/auth-better-auth @croco/framework-module better-auth drizzle-orm
 공개 의존성 범위와 lockfile을 함께 갱신하며 보안 검사 예외를 추가하지 않습니다. 기본 팩토리의
 `bearer`·`admin` 구성은 유지하고 phone number 플러그인은 활성화하지 않습니다. 1.7.16부터
 `/admin/update-user`로 전화번호를 바꾸려면 `user:set-phone` 권한이 필요하며, 기본 admin 역할에는
-이 권한이 포함되어 있습니다. 사용자 정의 access control statement를 쓰는 앱은 `set-phone`을 추가합니다.
+이 권한이 포함되어 있습니다. 사용자 정의 access control을 쓰는 앱은 statement의 `user`에 `set-phone`을
+추가하고, 전화번호 변경을 허용할 각 역할에도 `user: ["set-phone"]`을 부여합니다. `user:update`만 가진
+역할은 전화번호를 바꿀 수 없습니다.
 
 공유 verification 저장소를 사용하는 서버와 같은 OAuth Proxy 흐름에 참여하는 서버는 함께
 업그레이드합니다. 배포 전에 해당 인증 흐름의 새 요청을 중단하고 진행 중 요청을 종료한 뒤,
