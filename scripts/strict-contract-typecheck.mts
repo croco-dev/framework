@@ -498,8 +498,18 @@ function runTypecheck(
     throw result.error;
   }
 
-  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
-  const diagnostics = collectStrictContractDiagnostics(rootDir, pkg, output);
+  return strictContractTypecheckDiagnostics(rootDir, pkg, {
+    status: result.status,
+    output: `${result.stdout ?? ""}\n${result.stderr ?? ""}`,
+  });
+}
+
+export function strictContractTypecheckDiagnostics(
+  rootDir: string,
+  pkg: StrictContractPackage,
+  result: { readonly status: number | null; readonly output: string },
+): readonly StrictContractDiagnostic[] {
+  const diagnostics = collectStrictContractDiagnostics(rootDir, pkg, result.output);
 
   if (result.status !== 0 && diagnostics.fatalDiagnostics.length > 0) {
     for (const diagnostic of diagnostics.fatalDiagnostics) {
@@ -510,7 +520,15 @@ function runTypecheck(
     );
   }
 
-  if (result.status !== 0 && diagnostics.targetDiagnostics.length === 0 && output.trim() === "") {
+  const compilerOutput = result.output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !isIgnorableToolingDiagnostic(line));
+  if (
+    result.status !== 0 &&
+    diagnostics.targetDiagnostics.length === 0 &&
+    compilerOutput.length === 0
+  ) {
     throw new Error(`tsrs exited ${result.status} for ${pkg.name} without diagnostic output`);
   }
 

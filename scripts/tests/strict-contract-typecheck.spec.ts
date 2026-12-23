@@ -12,6 +12,7 @@ import {
   normalizeStrictContractDiagnostics,
   parseStrictContractCliOptions,
   resolveStrictContractSpinePackages,
+  strictContractTypecheckDiagnostics,
   validateStrictContractBaselineConfiguration,
   validateStrictContractPackageConfigurations,
   type StrictContractBaseline,
@@ -154,6 +155,18 @@ describe("strict-contract-typecheck.mts", () => {
       ],
       fatalDiagnostics: [],
     });
+  });
+
+  it("fails a nonzero tsrs exit that printed only ignorable pnpm warnings", () => {
+    expect(() =>
+      strictContractTypecheckDiagnostics("/repo", protocolsCorePackage, {
+        status: 2,
+        output: [
+          '[WARN] The following settings in pnpm-workspace.yaml are deprecated and pnpm 13 will not read them: "auditConfig" (move its "ignoreGhsas" to "audit.ignore").',
+          "",
+        ].join("\n"),
+      }),
+    ).toThrow("tsrs exited 2 for @croco/protocols-core without diagnostic output");
   });
 
   it("resolves spine package publish names from the package catalog", () => {
