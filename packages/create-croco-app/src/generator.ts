@@ -541,7 +541,7 @@ function writeSaasProviderPackageDependencies(
     packageJson.devDependencies = {
       ...packageJson.devDependencies,
       wrangler: "^4.73.0",
-      "smol-toml": "1.7.0",
+      "smol-toml": "1.9.1",
     };
   }
   packageJson.scripts = scripts;
