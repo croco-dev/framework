@@ -51,10 +51,10 @@ describe("published HTTP listen contract", () => {
             devDependencies?: Record<string, string>;
           };
 
-          expect(packedManifest.dependencies?.hono).toBe("^4.13.27");
+          expect(packedManifest.dependencies?.hono).toBe("^4.13.28");
 
           if (packageInfo.usesNodeServer) {
-            expect(packedManifest.dependencies?.["@hono/node-server"]).toBe("^1.19.17");
+            expect(packedManifest.dependencies?.["@hono/node-server"]).toBe("^1.19.20");
             expect(packedManifest.devDependencies?.["@hono/node-server"]).toBeUndefined();
           }
         }

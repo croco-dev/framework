@@ -202,7 +202,7 @@ overrides:
   glob: 14.0.9
   h3: 1.15.11
   handlebars@>=4.0.0 <4.7.10: 4.7.10
-  hono: 4.13.27
+  hono: 4.13.28
   js-yaml@>=3.0.0 <3.15.2: 3.15.2
   js-yaml@>=4.0.0 <4.3.2: 4.3.2
   js-cookie: 3.0.8
@@ -1894,10 +1894,10 @@ importers:
         version: link:../../packages/storage-cloudflare
       '@hono/node-server':
         specifier: 1.19.20
-        version: 1.19.20(hono@4.13.27)
+        version: 1.19.20(hono@4.13.28)
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -3082,7 +3082,7 @@ importers:
         version: 0.49.0
       standardwebhooks:
         specifier: ^1.0.0
-        version: 1.0.0
+        version: 1.1.1
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -4951,7 +4951,7 @@ importers:
     devDependencies:
       '@hono/node-server':
         specifier: 1.19.20
-        version: 1.19.20(hono@4.13.27)
+        version: 1.19.20(hono@4.13.28)
       '@types/react':
         specifier: ^19.2.0
         version: 19.2.14
@@ -4965,8 +4965,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
       ioredis:
         specifier: 5.10.1
         version: 5.10.1(supports-color@10.2.2)
@@ -5645,8 +5645,8 @@ importers:
         specifier: workspace:*
         version: link:../transports-http
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
     devDependencies:
       tsup:
         specifier: 8.5.1
@@ -5665,10 +5665,10 @@ importers:
         version: link:../problems-core
       '@hono/node-server':
         specifier: 1.19.20
-        version: 1.19.20(hono@4.13.27)
+        version: 1.19.20(hono@4.13.28)
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
     devDependencies:
       tsup:
         specifier: 8.5.1
@@ -6807,7 +6807,7 @@ importers:
         version: link:../ratelimit-core
       '@hono/node-server':
         specifier: 1.19.20
-        version: 1.19.20(hono@4.13.27)
+        version: 1.19.20(hono@4.13.28)
       '@opentelemetry/api':
         specifier: ^1.9.0
         version: 1.9.0
@@ -6815,8 +6815,8 @@ importers:
         specifier: ^8.10.0
         version: 8.10.161
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 4.13.28
+        version: 4.13.28
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -8831,7 +8831,7 @@ packages:
     resolution: {integrity: sha512-b9Pd/OQ0/jmr0G1ai8plJ2DIYopm+7sKq6c5SVw7prr70dTObLso9lPIstkZuz3FXT4U4bD82bYY6/pwfIUsng==}
     engines: {node: '>=18.14.1'}
     peerDependencies:
-      hono: 4.13.27
+      hono: 4.13.28
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -12773,8 +12773,8 @@ packages:
   help-me@5.0.0:
     resolution: {integrity: sha512-7xgomUX6ADmcYzFik0HzAxh/73YlKR9bmFzf51CZwR+b6YtzU2m0u49hQCqV6SvlqIqsaxovfwdvbnsw3b/zpg==}
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   html-entities@2.6.0:
@@ -14582,9 +14582,6 @@ packages:
 
   standard-as-callback@2.1.0:
     resolution: {integrity: sha512-qoRRSyROncaz1z0mvYqIE4lCd9p2R90i6GxW3uZv5ucSu8tU7B5HXUP1gG8pVZsYNVaXjk8ClXHPttLyxAL48A==}
-
-  standardwebhooks@1.0.0:
-    resolution: {integrity: sha512-BbHGOQK9olHPMvQNHWul6MYlrRTAOKn03rOe4A8O3CLWhNf4YHBqq2HJKKC+sfqpxiBY52pNeesD6jIiLDz8jg==}
 
   standardwebhooks@1.1.1:
     resolution: {integrity: sha512-bCbX9ZEyFkWPsRz7Bl3NuQUJohmwGSev/yhr7vhaGPlc4AfIrspIRa6cPTBuI1ItmrTDJ4d/S2hCsfe4+vQGnQ==}
@@ -17124,9 +17121,9 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.2
 
-  '@hono/node-server@1.19.20(hono@4.13.27)':
+  '@hono/node-server@1.19.20(hono@4.13.28)':
     dependencies:
-      hono: 4.13.27
+      hono: 4.13.28
 
   '@img/colour@1.1.0': {}
 
@@ -18391,7 +18388,7 @@ snapshots:
 
   '@polar-sh/sdk@0.49.0':
     dependencies:
-      standardwebhooks: 1.0.0
+      standardwebhooks: 1.1.1
       zod: 4.6.6
 
   '@poppinss/colors@4.1.6':
@@ -21170,7 +21167,7 @@ snapshots:
 
   help-me@5.0.0: {}
 
-  hono@4.13.27: {}
+  hono@4.13.28: {}
 
   html-entities@2.6.0:
     optional: true
@@ -23407,11 +23404,6 @@ snapshots:
   stackback@0.0.2: {}
 
   standard-as-callback@2.1.0: {}
-
-  standardwebhooks@1.0.0:
-    dependencies:
-      '@stablelib/base64': 1.0.1
-      fast-sha256: 1.3.0
 
   standardwebhooks@1.1.1:
     dependencies:
