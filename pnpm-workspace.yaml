@@ -32,7 +32,7 @@ overrides:
   "@croco/meta-vite>vite": 6.4.6
   anymatch>picomatch: 2.3.2
   astro>vite: 8.4.4
-  axios: 1.20.0
+  axios: 1.22.0
   better-auth>next: 16.2.3
   better-auth>vitest: 4.1.12
   defu: 6.1.7
@@ -61,6 +61,7 @@ overrides:
   openai>ws: 8.23.2
   postcss: 8.5.35
   protobufjs: 7.6.6
+  "resend>@react-email/render": "-"
   rollup: 4.59.0
   svgo: 4.1.0
   svgo>css-select: 7.0.0

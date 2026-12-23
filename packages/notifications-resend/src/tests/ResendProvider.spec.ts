@@ -279,11 +279,13 @@ describe("ResendProvider", () => {
     const mockSuccessResponse: CreateEmailResponse = {
       data: { id: "msg-123" },
       error: null,
+      headers: null,
     };
 
     const mockErrorResponse: CreateEmailResponse = {
       data: null,
-      error: { message: "Invalid API key", name: "invalid_api_Key" },
+      error: { message: "Invalid API key", name: "invalid_api_key", statusCode: null },
+      headers: null,
     };
 
     it("should send email successfully with subject", async () => {
@@ -601,7 +603,8 @@ describe("ResendProvider", () => {
     it("should retry transient API error responses with the same idempotency key", async () => {
       const transientErrorResponse: CreateEmailResponse = {
         data: null,
-        error: { message: "Rate limit exceeded", name: "rate_limit_exceeded" },
+        error: { message: "Rate limit exceeded", name: "rate_limit_exceeded", statusCode: null },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send)
@@ -637,7 +640,9 @@ describe("ResendProvider", () => {
         error: {
           message: "Concurrent idempotent request",
           name: "concurrent_idempotent_requests",
+          statusCode: null,
         },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send)
@@ -689,7 +694,12 @@ describe("ResendProvider", () => {
     it("should not retry invalid idempotent request errors", async () => {
       const invalidIdempotentRequestResponse: CreateEmailResponse = {
         data: null,
-        error: { message: "Invalid idempotency key reuse", name: "invalid_idempotent_request" },
+        error: {
+          message: "Invalid idempotency key reuse",
+          name: "invalid_idempotent_request",
+          statusCode: null,
+        },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send).mockResolvedValueOnce(
@@ -746,7 +756,8 @@ describe("ResendProvider", () => {
     it("should preserve provider responses through exhausted transient response retries", async () => {
       const transientErrorResponse: CreateEmailResponse = {
         data: null,
-        error: { message: "Rate limit exceeded", name: "rate_limit_exceeded" },
+        error: { message: "Rate limit exceeded", name: "rate_limit_exceeded", statusCode: null },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send).mockResolvedValue(transientErrorResponse);
@@ -848,7 +859,8 @@ describe("ResendProvider", () => {
       const { RetryExhaustedProblem } = await import("@croco/retry-core");
       const upstreamResponse: CreateEmailResponse = {
         data: null,
-        error: { message: "Service unavailable", name: "internal_server_error" },
+        error: { message: "Service unavailable", name: "internal_server_error", statusCode: null },
+        headers: null,
       };
       const upstream = Object.assign(new Error("Service unavailable"), {
         code: "internal_server_error",
@@ -917,7 +929,9 @@ describe("ResendProvider", () => {
           message:
             "Rejected recipient@example.com with subject Secret Subject, body Secret Body, text Secret Text, reply secret-reply@example.com, and header secret-header using idempotency-key=fixed-key and apiKey=re_leaked-key",
           name: "invalid_parameter",
+          statusCode: null,
         },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send).mockResolvedValue(sensitiveErrorResponse);
@@ -968,7 +982,9 @@ describe("ResendProvider", () => {
           error: {
             name: "invalid_parameter",
             message: `Rejected caller key ${longKey} and Resend key ${sentKey}`,
+            statusCode: null,
           },
+          headers: null,
         };
       });
 
@@ -1014,6 +1030,7 @@ describe("ResendProvider", () => {
       vi.mocked(mockResendClient.emails.send).mockResolvedValue({
         data: { id: "msg-duplicate" },
         error: null,
+        headers: null,
       });
 
       const payload: NotificationPayload = {
@@ -1147,7 +1164,8 @@ describe("ResendProvider", () => {
     it("should handle error when sending template with invalid variables", async () => {
       const templateErrorResponse: CreateEmailResponse = {
         data: null,
-        error: { message: "Missing variable: name", name: "invalid_parameter" },
+        error: { message: "Missing variable: name", name: "invalid_parameter", statusCode: null },
+        headers: null,
       };
 
       vi.mocked(mockResendClient.emails.send).mockResolvedValue(templateErrorResponse);
@@ -1210,10 +1228,15 @@ describe("ResendProvider", () => {
         if (upstreamUnavailable && emailOptions.to === "user5@example.com") {
           return {
             data: null,
-            error: { name: "rate_limit_exceeded", message: "Rate limit exceeded" },
+            error: {
+              name: "rate_limit_exceeded",
+              message: "Rate limit exceeded",
+              statusCode: null,
+            },
+            headers: null,
           };
         }
-        return { data: { id: `msg-${emailOptions.to}` }, error: null };
+        return { data: { id: `msg-${emailOptions.to}` }, error: null, headers: null };
       });
 
       const firstResults = await provider.sendBatch(payloads);
@@ -1358,6 +1381,7 @@ describe("ResendProvider", () => {
         return {
           data: { id: `msg-${messageIndex + 1}` },
           error: null,
+          headers: null,
         };
       });
 
@@ -1377,6 +1401,7 @@ describe("ResendProvider", () => {
         return {
           data: { id: `msg-${emailOptions.to}` },
           error: null,
+          headers: null,
         };
       });
 
@@ -1426,7 +1451,12 @@ describe("ResendProvider", () => {
         if (attempt === 1) {
           return {
             data: null,
-            error: { message: "Rate limit exceeded", name: "rate_limit_exceeded" },
+            error: {
+              message: "Rate limit exceeded",
+              name: "rate_limit_exceeded",
+              statusCode: null,
+            },
+            headers: null,
           };
         }
 
@@ -1435,6 +1465,7 @@ describe("ResendProvider", () => {
         return {
           data: { id: `msg-${messageIndex + 1}` },
           error: null,
+          headers: null,
         };
       });
 
