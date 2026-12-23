@@ -140,8 +140,8 @@ describe("published @croco/meta-vite contract", () => {
           "react-server-dom-webpack@19.3.1",
           "vite@6.4.3",
           "@vitejs/plugin-rsc@0.5.38",
-          "@hono/node-server@1.19.17",
-          "hono@4.13.27",
+          "@hono/node-server@1.19.20",
+          "hono@4.13.28",
           "zod@^4.6.6",
         ]);
         cpSync(join(__dirname, "fixtures", "rsc-node-consumer"), consumerRoot, { recursive: true });

@@ -115,6 +115,7 @@ describe("dependency-audit-policy.mts", () => {
       ["axios", ">=1.21.0"],
       ["better-auth", ">=1.7.16"],
       ["resend", ">=5.0.0"],
+      ["hono", ">=4.13.28"],
     ]) {
       const versions = resolvedVersions(name);
       expect(versions.length, name).toBeGreaterThan(0);
@@ -167,7 +168,7 @@ describe("dependency-audit-policy.mts", () => {
         .map((key) => key.slice(name.length + 1));
 
     for (const [name, patchedRange] of [
-      ["hono", ">=4.13.16"],
+      ["@hono/node-server", ">=1.19.20"],
       ["@opentelemetry/instrumentation-http", ">=0.222.0"],
       ["@opentelemetry/instrumentation-pg", ">=0.73.0"],
       ["@opentelemetry/instrumentation-mysql", ">=0.67.0"],
