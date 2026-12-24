@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import semver from "semver";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -243,6 +243,45 @@ describe("dependency-audit-policy.mts", () => {
     expect(svgoDomutilsVersions.filter((version) => !semver.satisfies(version, ">=4.1.0"))).toEqual(
       [],
     );
+  });
+
+  it("pins pnpm releases that keep dependency versions inside the global virtual store", () => {
+    const patchedRange = ">=12.10.0";
+    const rootManifest = JSON.parse(
+      readFileSync(join(repositoryRoot, "package.json"), "utf-8"),
+    ) as { readonly packageManager: string };
+    const miseVersion = /^pnpm = "([^"]+)"$/m.exec(
+      readFileSync(join(repositoryRoot, "mise.toml"), "utf-8"),
+    )?.[1];
+    const packageManagerDocument = parseAllDocuments(
+      readFileSync(join(repositoryRoot, "pnpm-lock.yaml"), "utf-8"),
+    )
+      .map((document) => document.toJS() as LockfilePackageManagerDocument | null)
+      .find((document) => document?.importers?.["."]?.packageManagerDependencies?.pnpm);
+    const lockedVersion =
+      packageManagerDocument?.importers?.["."]?.packageManagerDependencies?.pnpm?.version;
+    const createCrocoAppRoot = join(repositoryRoot, "packages", "create-croco-app");
+    const generatedPins = ["templates", "test-fixtures"].flatMap((directory) =>
+      readdirSync(join(createCrocoAppRoot, directory), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .flatMap((entry) => {
+          const path = join(entry.parentPath, entry.name);
+          return [...readFileSync(path, "utf-8").matchAll(/\bpnpm@(\d[^\s"'`,]*)/g)].map(
+            (match) => ({ path: relative(repositoryRoot, path), version: match[1] }),
+          );
+        }),
+    );
+    const rootVersion = /^pnpm@(\d+\.\d+\.\d+)\+sha512\.[0-9a-f]{128}$/.exec(
+      rootManifest.packageManager,
+    )?.[1];
+
+    expect(rootVersion).toBeDefined();
+    expect(semver.satisfies(rootVersion ?? "0.0.0", patchedRange)).toBe(true);
+    expect(miseVersion).toBe(rootVersion);
+    expect(lockedVersion).toBe(rootVersion);
+    expect(Object.keys(packageManagerDocument?.packages ?? {})).toContain(`pnpm@${rootVersion}`);
+    expect(generatedPins.length).toBeGreaterThan(0);
+    expect(generatedPins.filter((pin) => pin.version !== rootVersion)).toEqual([]);
   });
 
   it("fails high runtime dependency findings without reviewed metadata", () => {
@@ -1697,6 +1736,20 @@ function createRuntimeRepo(): string {
   });
   return repo;
 }
+
+type LockfilePackageManagerDocument = {
+  readonly importers?: Readonly<
+    Record<
+      string,
+      {
+        readonly packageManagerDependencies?: Readonly<
+          Record<string, { readonly version?: string } | undefined>
+        >;
+      }
+    >
+  >;
+  readonly packages?: Readonly<Record<string, unknown>>;
+};
 
 type AdvisoryFixture = {
   readonly cves: readonly unknown[];

@@ -12,6 +12,7 @@ import {
   normalizeStrictContractDiagnostics,
   parseStrictContractCliOptions,
   resolveStrictContractSpinePackages,
+  strictContractTypecheckDiagnostics,
   validateStrictContractBaselineConfiguration,
   validateStrictContractPackageConfigurations,
   type StrictContractBaseline,
@@ -135,6 +136,7 @@ describe("strict-contract-typecheck.mts", () => {
       protocolsCorePackage,
       [
         '[WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.overrides", "pnpm.auditConfig". See https://pnpm.io/settings for the new home of each setting.',
+        '[WARN] The following settings in pnpm-workspace.yaml are deprecated and pnpm 13 will not read them: "auditConfig" (move its "ignoreGhsas" to "audit.ignore").',
         "packages/protocols-core/src/libs/ContractGraph.ts(183,3): error TS2322: target strict diagnostic",
         "",
       ].join("\n"),
@@ -153,6 +155,18 @@ describe("strict-contract-typecheck.mts", () => {
       ],
       fatalDiagnostics: [],
     });
+  });
+
+  it("fails a nonzero tsrs exit that printed only ignorable pnpm warnings", () => {
+    expect(() =>
+      strictContractTypecheckDiagnostics("/repo", protocolsCorePackage, {
+        status: 2,
+        output: [
+          '[WARN] The following settings in pnpm-workspace.yaml are deprecated and pnpm 13 will not read them: "auditConfig" (move its "ignoreGhsas" to "audit.ignore").',
+          "",
+        ].join("\n"),
+      }),
+    ).toThrow("tsrs exited 2 for @croco/protocols-core without diagnostic output");
   });
 
   it("resolves spine package publish names from the package catalog", () => {
