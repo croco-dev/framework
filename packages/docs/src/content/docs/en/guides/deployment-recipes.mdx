@@ -57,14 +57,14 @@ pnpm add @croco/framework-context @croco/framework-module @croco/preset-lambda @
 
 Set these environment variables in the Lambda function configuration:
 
-| Variable                                                              | Required                  | Purpose                                                                           |
-| --------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
-| `SERVICE_NAME`                                                        | yes                       | OpenTelemetry service name and diagnostics identity.                              |
-| `PUBLIC_ORIGIN`                                                       | yes                       | Allowed browser origin for CORS. Use the deployed frontend origin, not `*`.       |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` | when telemetry is enabled | OTLP HTTP trace endpoint.                                                         |
-| `TELEMETRY_ENABLED`                                                   | no                        | Set to `false` to disable telemetry startup and flush.                            |
-| `TRACE_SAMPLE_RATE`                                                   | no                        | Sampling probability between `0` and `1`. Defaults to Croco's Lambda preset.      |
-| `CROCO_DIAGNOSTICS_TOKEN`                                             | no                        | Enables token-guarded `/health/diagnostics`. Leave unset to keep diagnostics off. |
+| Variable                                                              | Required                  | Purpose                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVICE_NAME`                                                        | yes                       | OpenTelemetry service name and diagnostics identity.                                                                                                                                                                    |
+| `PUBLIC_ORIGIN`                                                       | yes                       | Allowed browser origin for CORS. Use the deployed frontend origin, not `*`.                                                                                                                                             |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` | when telemetry is enabled | OTLP HTTP trace endpoint.                                                                                                                                                                                               |
+| `TELEMETRY_ENABLED`                                                   | no                        | Set to `false` to disable telemetry startup and flush.                                                                                                                                                                  |
+| `TRACE_SAMPLE_RATE`                                                   | no                        | Sampling probability between `0` and `1`. Defaults to Croco's Lambda preset.                                                                                                                                            |
+| `CROCO_DIAGNOSTICS_TOKEN`                                             | no                        | Enables token-guarded `/health/diagnostics`. Leave unset to keep diagnostics off. Use a long random value (`openssl rand -hex 32`); every attempt counts against the app's rate limit, so monitoring can receive `429`. |
 
 Create `src/handler.ts`. The environment validation, HTTP app, and Lambda entry point are
 kept in one module so this complete recipe is typechecked together:

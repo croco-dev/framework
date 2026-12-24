@@ -51,16 +51,16 @@ Croco 프레임워크 운영 중 발생하는 내부 상태 불일치, 컴포넌
 
 ## 운영 endpoint contract
 
-| Endpoint                  | 등록 조건 | 응답 contract                                                                                             | 상태 코드        |
-| ------------------------- | --------- | --------------------------------------------------------------------------------------------------------- | ---------------- |
-| `GET /health`             | 항상      | `{ "status": "up" \| "down", "results": HealthIndicatorResult[] }`                                        | `200` 또는 `503` |
-| `GET /health/live`        | 항상      | `{ "status": "ok" }`                                                                                      | `200`            |
-| `GET /ready`              | 항상      | `{ "status": "up" \| "down", "results": HealthIndicatorResult[] }`                                        | `200` 또는 `503` |
-| `GET /health/ready`       | 항상      | `/ready`와 동일                                                                                           | `200` 또는 `503` |
-| `GET /health/diagnostics` | opt-in    | `DiagnosticsReport`에서 redaction 적용 후 반환                                                            | `200` 또는 `403` |
-| `GET /diagnostics`        | opt-in    | `/health/diagnostics`와 동일한 표준 경로                                                                  | `200` 또는 `403` |
-| `GET /dev/inspector`      | opt-in    | 최근 로컬 요청의 runtime timeline, trace, DI snapshot, event/retry/problem 요약을 redaction 적용 후 반환  | `200` 또는 `403` |
-| `GET /metrics`            | 항상      | `{ "timestamp": string, "metrics": { "standardEndpointPathCount": number, "healthCheckCount": number } }` | `200`            |
+| Endpoint                  | 등록 조건 | 응답 contract                                                                                             | 상태 코드           |
+| ------------------------- | --------- | --------------------------------------------------------------------------------------------------------- | ------------------- |
+| `GET /health`             | 항상      | `{ "status": "up" \| "down", "results": HealthIndicatorResult[] }`                                        | `200` 또는 `503`    |
+| `GET /health/live`        | 항상      | `{ "status": "ok" }`                                                                                      | `200`               |
+| `GET /ready`              | 항상      | `{ "status": "up" \| "down", "results": HealthIndicatorResult[] }`                                        | `200` 또는 `503`    |
+| `GET /health/ready`       | 항상      | `/ready`와 동일                                                                                           | `200` 또는 `503`    |
+| `GET /health/diagnostics` | opt-in    | `DiagnosticsReport`에서 redaction 적용 후 반환                                                            | `200`, `403`, `429` |
+| `GET /diagnostics`        | opt-in    | `/health/diagnostics`와 동일한 표준 경로                                                                  | `200`, `403`, `429` |
+| `GET /dev/inspector`      | opt-in    | 최근 로컬 요청의 runtime timeline, trace, DI snapshot, event/retry/problem 요약을 redaction 적용 후 반환  | `200`, `403`, `429` |
+| `GET /metrics`            | 항상      | `{ "timestamp": string, "metrics": { "standardEndpointPathCount": number, "healthCheckCount": number } }` | `200`               |
 
 ### 운영 endpoint compatibility 기대값
 
@@ -73,6 +73,7 @@ Croco 프레임워크 운영 중 발생하는 내부 상태 불일치, 컴포넌
 - health와 readiness 세부 정보는 민감 key가 `[Redacted]` 처리되고, 모든 문자열은 100자, 객체 key와 배열 항목은 각각 50개로 제한되며, 각 check당 전체 500개 node와 10,000개 문자까지만 순회합니다. `stack`과 `cause`는 응답에서 제거됩니다.
 - `/diagnostics`와 `/health/diagnostics`는 같은 sanitized diagnostics contract를 공유합니다. 실패 원인 stack trace나 `cause`는 응답에 포함하지 않습니다.
 - 보호된 diagnostics/dev inspector endpoint의 authorization 실패는 `{ "error": "Forbidden" }` shape와 HTTP `403`을 사용합니다.
+- `token`/`custom` exposure의 diagnostics/dev inspector endpoint는 앱이 설정한 rate limiter를 authorization보다 먼저 거칩니다. 한도를 넘은 요청은 token이 맞아도 컨트롤러 라우트와 같은 `429` Problem 응답과 rate limit header를 받습니다. `/health`, `/health/live`, `/ready`, `/health/ready`, `/metrics`와 `private` exposure는 제한하지 않습니다.
 - `/diagnostics`, `/health/diagnostics`, `/dev/inspector`의 성공/거부 응답과 `/metrics` 성공 응답은 `Cache-Control: no-store`를 유지해야 합니다.
 - diagnostics 응답은 `details`의 `token`, `secret`, `authorization`, `password`, `api[-_]?key`, connection string 계열 key를 `[Redacted]`로 마스킹해야 합니다. Dev inspector 응답은 headers, query, timeline details의 민감 key/value 패턴을 `[Redacted]`로 마스킹해야 합니다.
 
@@ -97,6 +98,7 @@ croco ops check http://localhost:3000 \
 - `--json` 출력은 `target`, `timestamp`, `summary`, `endpoints[]`를 포함합니다. 각 endpoint에는 `name`, `url`, `required`, `httpStatus`, `ok`, `body`, `error`가 포함됩니다.
 - required endpoint가 응답하지 않거나 readiness/diagnostics가 실패 상태를 보고하면 프로세스가 non-zero로 종료됩니다.
 - SaaS 생성 앱은 `pnpm ops:smoke`로 토큰 보호 diagnostics와 `ops check` contract를 함께 검증합니다.
+- `/diagnostics`는 앱의 rate limit budget을 씁니다. 체크가 한도를 넘거나 같은 주소에서 API 요청도 보내면 `429`로 실패할 수 있으므로, 체크 주기를 앱의 rate limit 정책 안에 둡니다.
 
 ## 보안 및 에러 제한
 
@@ -104,6 +106,8 @@ croco ops check http://localhost:3000 \
 - `private` exposure는 private network, local smoke test, internal load balancer 뒤에서만 사용합니다.
 - `token` exposure는 기본 헤더 `X-Diagnostics-Token`을 검사합니다. `tokenHeader`로 헤더명을 바꿀 수 있습니다.
 - `custom` exposure는 앱이 제공한 guard 함수가 true를 반환할 때만 허용합니다.
+- `token`과 `custom` exposure는 앱 `middlewares`의 `rateLimitHttpMiddleware`를 authorization보다 먼저 실행해, 틀린 token과 guard가 거절한 요청도 컨트롤러 라우트와 같은 정책과 key로 집계합니다. 기본 key(`["ip"]`)에는 경로가 없으므로 두 diagnostics 경로, `/dev/inspector`, 같은 client의 컨트롤러 요청이 한 budget을 함께 씁니다. Rate limiter가 없는 앱(`securityValidation: "off"` 또는 `"warn"`)은 횟수 제한이 없고, limiter의 `skipFailedRequests: true`나 `skip` 설정은 그대로 적용되어 거절된 시도가 집계되지 않을 수 있습니다.
+- Token은 `openssl rand -hex 32`처럼 추측할 수 없는 긴 무작위 값을 사용합니다. Rate limit은 추측 속도를 늦출 뿐, 짧은 token을 안전하게 만들지 않습니다.
 - 에러 메시지(`message`)의 노출을 통한 민감 정보 유출을 막기 위해 진단 결과의 오류 메시지는 기본 최대 **100자**로 제한(cap)되며, Stack Trace와 `cause`는 절대 포함되지 않습니다.
 - `details` 안의 `token`, `secret`, `password`, `authorization`, `cookie`, `credential`, `api[-_]?key`, `private[-_]?key`, `access[-_]?key`, `connection[-_]?string`, `dsn`, `database[-_]?url`, `redis[-_]?url`, `mongo(db)?[-_]?url`, `postgres(ql)?[-_]?url` 계열 key는 `[Redacted]`로 대체됩니다.
 - `recentErrors`는 기본 최대 **100개**를 최신순으로 반환합니다. 저장소는 고정 크기 ring buffer이므로 retention도 최근 100개입니다.
@@ -389,6 +393,7 @@ Fix: 애플리케이션에 주입한 collector와 저장소의 기록 실패 원
 - 기본 노출은 off입니다. `createApp({ devInspector: { exposure: "private" } })` 또는 `CROCO_DEV_INSPECTOR_ENABLED=true`로 명시적으로 켭니다.
 - `private` exposure는 `NODE_ENV=production`에서 등록되지 않습니다. 운영 환경에서 꼭 필요하면 `allowProduction: true`와 `token` 또는 `custom` exposure를 함께 사용해야 합니다.
 - 기본 토큰 헤더는 `X-Dev-Inspector-Token`입니다.
+- `token`과 `custom` exposure는 diagnostics와 같이 앱이 설정한 rate limiter를 authorization보다 먼저 거치며, 한도를 넘으면 `429`를 반환합니다.
 - 응답은 `Cache-Control: no-store`를 포함합니다.
 - 요청 URL query, headers/query, runtime/trace, timeline details 안의 `authorization`, `cookie`, `credential`, `password`, `secret`, `token`, `api[-_]?key`, `private[-_]?key`, `access[-_]?key`, `database[-_]?url`, `redis[-_]?url`, `mongo(db)?[-_]?url`, `postgres(ql)?[-_]?url`, `connection[-_]?string`, `dsn` 계열 key는 대소문자와 무관하게 `[Redacted]`로 대체됩니다.
 - Error/Problem message처럼 key 없이 들어오는 문자열도 `authorization=...`, `cookie=...`/`Set-Cookie: ...`(세미콜론으로 구분된 `Path=`, `HttpOnly` 같은 속성 포함), `token=...`, `apiKey=...`, `databaseUrl=...`, `connectionString=...`, `dsn=...`, `Bearer ...`, `Basic ...`, database/Redis URL 형태의 민감 값은 `[Redacted]`로 scrub 처리되며, 문자열은 기본 최대 500자로 잘립니다(`maxStringLength`로 조정 가능).
