@@ -106,7 +106,7 @@ croco ops check http://localhost:3000 \
 - `private` exposure는 private network, local smoke test, internal load balancer 뒤에서만 사용합니다.
 - `token` exposure는 기본 헤더 `X-Diagnostics-Token`을 검사합니다. `tokenHeader`로 헤더명을 바꿀 수 있습니다.
 - `custom` exposure는 앱이 제공한 guard 함수가 true를 반환할 때만 허용합니다.
-- `token`과 `custom` exposure는 앱 `middlewares`의 `rateLimitHttpMiddleware`를 authorization보다 먼저 실행해, 틀린 token과 guard가 거절한 요청도 컨트롤러 라우트와 같은 정책과 key로 집계합니다. 기본 key(`["ip"]`)에는 경로가 없으므로 두 diagnostics 경로, `/dev/inspector`, 같은 client의 컨트롤러 요청이 한 budget을 함께 씁니다. Rate limiter가 없는 앱(`securityValidation: "off"` 또는 `"warn"`)은 횟수 제한이 없고, limiter의 `skipFailedRequests: true`나 `skip` 설정은 그대로 적용되어 거절된 시도가 집계되지 않을 수 있습니다.
+- `token`과 `custom` exposure는 앱 `middlewares`의 `rateLimitHttpMiddleware`를 authorization보다 먼저 실행해, 틀린 token과 guard가 거절한 요청도 컨트롤러 라우트와 같은 정책과 key로 집계합니다. 기본 key(`["ip"]`)에는 경로가 없으므로 두 diagnostics 경로, `/dev/inspector`, 같은 client의 컨트롤러 요청이 한 budget을 함께 씁니다. Rate limiter가 없는 앱(`securityValidation: "off"` 또는 `"warn"`)은 횟수 제한이 없고, limiter의 `skipFailedRequests: true`나 `skip` 설정은 그대로 적용되어 거절된 시도가 집계되지 않을 수 있습니다. Limiter 저장소가 unavailable이고 `failOpen`이 `false`(기본값)이면 컨트롤러 라우트처럼 이 endpoint도 `429`를 반환합니다.
 - Token은 `openssl rand -hex 32`처럼 추측할 수 없는 긴 무작위 값을 사용합니다. Rate limit은 추측 속도를 늦출 뿐, 짧은 token을 안전하게 만들지 않습니다.
 - 에러 메시지(`message`)의 노출을 통한 민감 정보 유출을 막기 위해 진단 결과의 오류 메시지는 기본 최대 **100자**로 제한(cap)되며, Stack Trace와 `cause`는 절대 포함되지 않습니다.
 - `details` 안의 `token`, `secret`, `password`, `authorization`, `cookie`, `credential`, `api[-_]?key`, `private[-_]?key`, `access[-_]?key`, `connection[-_]?string`, `dsn`, `database[-_]?url`, `redis[-_]?url`, `mongo(db)?[-_]?url`, `postgres(ql)?[-_]?url` 계열 key는 `[Redacted]`로 대체됩니다.

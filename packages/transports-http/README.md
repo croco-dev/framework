@@ -353,7 +353,8 @@ key로 집계되고, 한도를 넘은 client는 같은 window 동안 올바른 t
 `private` exposure와 `/health`, `/health/live`, `/health/ready`, `/ready`, `/metrics`는 제한하지
 않습니다. Rate limiter를 설정하지 않은 앱(`securityValidation: "off"` 또는 `"warn"`)은 횟수 제한이
 없고, limiter의 `skipFailedRequests: true`나 `skip` 설정은 그대로 적용되므로 거절된 시도가 집계되지
-않을 수 있습니다. 어느 경우든 token은 `openssl rand -hex 32`처럼 추측할 수 없는 긴 무작위 값을
+않을 수 있습니다. Limiter 저장소가 unavailable이고 `failOpen`이 `false`(기본값)이면 컨트롤러 라우트처럼
+이 endpoint도 `429`를 반환합니다. 어느 경우든 token은 `openssl rand -hex 32`처럼 추측할 수 없는 긴 무작위 값을
 사용하세요.
 
 하위 호환을 위해 `CROCO_DIAGNOSTICS_ENABLED=true`도 지원합니다. 이때
