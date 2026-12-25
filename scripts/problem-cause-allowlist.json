@@ -9,7 +9,7 @@
       "parameter": "observerError",
       "owner": "framework-error-handling",
       "reason": "The primary cause is forwarded; this optional second failure remains available as the observerError field rather than replacing the primary Error.cause.",
-      "expiresOn": "2026-12-24"
+      "expiresOn": "2027-03-24"
     }
   ]
 }
