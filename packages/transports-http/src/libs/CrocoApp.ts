@@ -26,11 +26,16 @@ import type { Http2Bindings, HttpBindings } from "@hono/node-server";
 import { type Context, type Handler, Hono } from "hono";
 import { getMimeType } from "hono/utils/mime";
 import { CrocoLambdaAdapter, type LambdaHandlerOptions } from "./CrocoLambdaAdapter";
-import { CrocoRouteRegistrar, runMiddlewaresAroundResponse } from "./CrocoRouteRegistrar";
+import {
+  CrocoRouteRegistrar,
+  runMiddlewaresAroundResponse,
+  runMiddlewaresInRequestContext,
+} from "./CrocoRouteRegistrar";
 import { HttpContext } from "./HttpContext";
 import { isGracefulShutdownActive } from "./middleware/GracefulShutdownMiddleware.js";
 import {
   DEV_INSPECTOR_ENDPOINT_PATH,
+  type DevInspectorExposureMode,
   authorizeDevInspectorRequest,
   resolveDevInspector,
   resolveDevInspectorEndpointPolicy,
@@ -42,6 +47,7 @@ import {
   DIAGNOSTICS_ENDPOINT_PATH,
   METRICS_ENDPOINT_PATH,
   STANDARD_DIAGNOSTICS_ENDPOINT_PATH,
+  type DiagnosticsExposureMode,
   authorizeDiagnosticsRequest,
   createOperationalMetricsResponse,
   createDefaultDiagnosticsCollector,
@@ -537,16 +543,19 @@ export class CrocoApp {
       const collector = this.diagnosticsCollector;
 
       const registerDiagnosticsRoute = (path: string): void => {
-        routes.set(path, async (c) => {
-          if (!(await authorizeDiagnosticsRequest(c, diagnosticsPolicy))) {
-            return c.json({ error: "Forbidden" }, 403, { "Cache-Control": "no-store" });
-          }
+        routes.set(
+          path,
+          this.withConfiguredRateLimit(diagnosticsPolicy.exposure, async (c) => {
+            if (!(await authorizeDiagnosticsRequest(c, diagnosticsPolicy))) {
+              return c.json({ error: "Forbidden" }, 403, { "Cache-Control": "no-store" });
+            }
 
-          const report = await collector.getReport();
-          return c.json(sanitizeDiagnosticsReport(report, diagnosticsPolicy), 200, {
-            "Cache-Control": "no-store",
-          });
-        });
+            const report = await collector.getReport();
+            return c.json(sanitizeDiagnosticsReport(report, diagnosticsPolicy), 200, {
+              "Cache-Control": "no-store",
+            });
+          }),
+        );
       };
 
       registerDiagnosticsRoute(STANDARD_DIAGNOSTICS_ENDPOINT_PATH);
@@ -559,13 +568,16 @@ export class CrocoApp {
       this.routeRegistrar.setRuntimeInspector(inspector);
       this.explicitHeadRouteRegistrar.setRuntimeInspector(inspector);
 
-      routes.set(DEV_INSPECTOR_ENDPOINT_PATH, async (c) => {
-        if (!(await authorizeDevInspectorRequest(c, devInspectorPolicy))) {
-          return c.json({ error: "Forbidden" }, 403, { "Cache-Control": "no-store" });
-        }
+      routes.set(
+        DEV_INSPECTOR_ENDPOINT_PATH,
+        this.withConfiguredRateLimit(devInspectorPolicy.exposure, async (c) => {
+          if (!(await authorizeDevInspectorRequest(c, devInspectorPolicy))) {
+            return c.json({ error: "Forbidden" }, 403, { "Cache-Control": "no-store" });
+          }
 
-        return c.json(inspector.snapshot(), 200, { "Cache-Control": "no-store" });
-      });
+          return c.json(inspector.snapshot(), 200, { "Cache-Control": "no-store" });
+        }),
+      );
     }
 
     routes.set(METRICS_ENDPOINT_PATH, (c) =>
@@ -576,6 +588,35 @@ export class CrocoApp {
       ),
     );
     return routes;
+  }
+
+  // Token and custom exposure authenticate callers that may be untrusted, so each attempt is charged
+  // to the app's own rate limiter before authorization runs. Health, readiness and metrics checks and
+  // private exposure have no credential to guess and stay unlimited.
+  private withConfiguredRateLimit(
+    exposure: DiagnosticsExposureMode | DevInspectorExposureMode,
+    handler: (c: Context) => Promise<Response>,
+  ): Handler {
+    const rateLimitMiddlewares = (this.config.middlewares ?? []).filter((middleware) =>
+      hasSecurityMiddlewareCapability(middleware, "rate-limit"),
+    );
+    if ((exposure !== "token" && exposure !== "custom") || rateLimitMiddlewares.length === 0) {
+      return handler;
+    }
+
+    return (c) =>
+      runMiddlewaresInRequestContext(c, {
+        logger: this.logger,
+        middlewares: rateLimitMiddlewares,
+        respond: () => handler(c),
+        handleMiddlewareError: (error, ctx) => this.handleOutsideRouteMiddlewareError(error, ctx),
+      });
+  }
+
+  private handleOutsideRouteMiddlewareError(error: unknown, ctx: HttpContext): Response {
+    const response = this.errorHandler.handleError(error, ctx);
+    this.recordDiagnosticsError(error, response.status);
+    return response;
   }
 
   private recordDiagnosticsError(error: unknown, status: number): void {
@@ -779,11 +820,7 @@ export class CrocoApp {
       const ctx = new HttpContext(c);
       return runMiddlewaresAroundResponse(ctx, securityHeaderMiddlewares, {
         respond,
-        handleMiddlewareError: (error) => {
-          const response = this.errorHandler.handleError(error, ctx);
-          this.recordDiagnosticsError(error, response.status);
-          return response;
-        },
+        handleMiddlewareError: (error) => this.handleOutsideRouteMiddlewareError(error, ctx),
       });
     };
 

@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "package": "transports-http",
+      "classification": "runtime-adapter",
+      "reason": "The /diagnostics, /health/diagnostics and /dev/inspector system routes run the app's configured rate-limit middlewares before authorization when they use token or custom exposure, inside the request context a controller route gets, so the limiter keys callers by the host's client identity. Health, readiness, metrics and private exposure stay unlimited; apps without a rate-limit middleware are unchanged. No option, export or host lifecycle changes.",
+      "files": {
+        "packages/transports-http/src/libs/CrocoApp.ts": "b5b149e7ad7b6e2c241840056d6ec8663d44a55adce52a8e3a12b6319e760bf7",
+        "packages/transports-http/src/libs/CrocoRouteRegistrar.ts": "cf812bd386d532deaa066c7043f6d3f38590fefbb797c26b4fadcf4855097c18"
+      },
+      "catalogRuntimes": ["node", "lambda"],
+      "profiles": {
+        "kubernetes": {
+          "result": "supported",
+          "reason": "The Node listener dispatches system routes through the same CrocoApp handler; a real loopback socket test exhausts the configured limit with wrong diagnostics tokens and receives 429, including for the correct token in the same window.",
+          "providers": ["@croco/transports-http", "@hono/node-server", "@croco/ratelimit-core"],
+          "constraints": [
+            "Local Node host evidence only; no deployed Kubernetes cluster or production certification.",
+            "Budget and keys follow the app's limiter configuration, including skipFailedRequests and skip."
+          ],
+          "references": [
+            "packages/transports-http/src/libs/CrocoApp.ts",
+            "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
+            "packages/transports-http/src/libs/middleware/RateLimitMiddleware.ts",
+            "packages/transports-http/src/tests/OperationalEndpointRateLimit.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "node",
+            "path": "packages/transports-http/src/tests/OperationalEndpointRateLimit.spec.ts",
+            "testName": "rate limit on operator endpoints limits wrong diagnostics tokens over a real Node socket",
+            "sha256": "79f99ce08213d6720820a95bc47543f3c0fe9df4a38f4c62d0e06fe0327f0784"
+          }
+        },
+        "aws-lambda": {
+          "result": "supported",
+          "reason": "The Lambda adapter dispatches through the same CrocoApp handler and passes its runtime context in the environment; a synthetic API Gateway v2 event test limits one source IP to 429 while another source IP still gets 403 and 200.",
+          "providers": ["@croco/transports-http/CrocoLambdaAdapter", "@croco/ratelimit-core"],
+          "constraints": [
+            "Local Lambda adapter tests with synthetic events do not certify an AWS deployment.",
+            "The in-memory limiter store is per execution environment; a shared store is the app's choice."
+          ],
+          "references": [
+            "packages/transports-http/src/libs/CrocoLambdaAdapter.ts",
+            "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
+            "packages/transports-http/src/tests/OperationalEndpointRateLimit.spec.ts"
+          ],
+          "evidence": {
+            "kind": "host-runtime",
+            "runtime": "lambda",
+            "path": "packages/transports-http/src/tests/OperationalEndpointRateLimit.spec.ts",
+            "testName": "rate limit on operator endpoints keys Lambda requests by the caller's source IP",
+            "sha256": "79f99ce08213d6720820a95bc47543f3c0fe9df4a38f4c62d0e06fe0327f0784"
+          }
+        },
+        "cloudflare": {
+          "result": "unverified",
+          "host": "workers",
+          "reason": "The Workers host package calls CrocoApp.fetch with a cloudflare-workers runtime context, which reaches the same system routes; an in-process test with that runtime context keys callers by cf-connecting-ip, but the HTTP transport catalog claims Node and Lambda only and no workerd run was made.",
+          "providers": ["@croco/transports-cloudflare-workers"],
+          "constraints": [
+            "No Workers runtime claim, Worker isolate execution or Cloudflare deployment certification is introduced."
+          ],
+          "references": [
+            "packages/transports-cloudflare-workers/src/libs/adapters/WorkersAdapter.ts",
+            "docs/package-catalog.json",
+            "packages/transports-http/src/tests/OperationalEndpointRateLimit.spec.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

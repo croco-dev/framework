@@ -344,6 +344,19 @@ const app = createApp({
 | `token`   | `X-Diagnostics-Token` 헤더가 configured token과 같을 때만 허용합니다.            |
 | `custom`  | `guard` 함수가 true를 반환할 때만 허용합니다.                                    |
 
+`token`과 `custom` exposure에서는 앱 `middlewares`에 설정한 `rateLimitHttpMiddleware`가
+authorization보다 먼저 실행됩니다. 틀린 token이나 guard가 거절한 요청도 컨트롤러 라우트와 같은 정책과
+key로 집계되고, 한도를 넘은 client는 같은 window 동안 올바른 token을 보내도 컨트롤러 라우트와 같은
+`429` Problem 응답을 받습니다. 기본 key(`["ip"]`)에는 경로가 없으므로 `/diagnostics`,
+`/health/diagnostics`, `/dev/inspector`와 그 client의 컨트롤러 요청이 한 budget을 함께 씁니다.
+모니터링이 이 endpoint를 자주 호출하거나 같은 주소에서 API 요청도 보내면 `429`를 받을 수 있습니다.
+`private` exposure와 `/health`, `/health/live`, `/health/ready`, `/ready`, `/metrics`는 제한하지
+않습니다. Rate limiter를 설정하지 않은 앱(`securityValidation: "off"` 또는 `"warn"`)은 횟수 제한이
+없고, limiter의 `skipFailedRequests: true`나 `skip` 설정은 그대로 적용되므로 거절된 시도가 집계되지
+않을 수 있습니다. Limiter 저장소가 unavailable이고 `failOpen`이 `false`(기본값)이면 컨트롤러 라우트처럼
+이 endpoint도 `429`를 반환합니다. 어느 경우든 token은 `openssl rand -hex 32`처럼 추측할 수 없는 긴 무작위 값을
+사용하세요.
+
 하위 호환을 위해 `CROCO_DIAGNOSTICS_ENABLED=true`도 지원합니다. 이때
 `CROCO_DIAGNOSTICS_TOKEN`이 있으면 `token`, 없으면 `private`로 동작합니다. 새 설정에서는
 `diagnostics.exposure` 사용을 권장합니다.

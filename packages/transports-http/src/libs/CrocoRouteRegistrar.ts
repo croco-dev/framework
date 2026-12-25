@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   Container,
+  Context,
   finishRuntimeInspectionRequest,
   type ILogger,
   type RuntimeInspector,
@@ -72,10 +73,7 @@ export class CrocoRouteRegistrar {
 
     const honoHandler = async (c: HonoContext) => {
       const ctx = new HttpContext(c);
-      const traceparent = ctx.header("traceparent");
-      const traceContext: TraceParent | null = parseTraceParent(traceparent ?? null);
-      const fallbackRequestId = ctx.header("x-request-id") ?? randomUUID();
-      const runtime = this.resolveRuntimeContext(c, fallbackRequestId, traceContext);
+      const runtime = resolveRequestRuntimeContext(c, ctx, this.logger);
       const inspector = this.runtimeInspector;
       const inspection = startRuntimeInspectionRequest(
         inspector,
@@ -300,134 +298,6 @@ export class CrocoRouteRegistrar {
     });
   }
 
-  private resolveRuntimeContext(
-    c: HonoContext,
-    fallbackRequestId: string,
-    traceContext: TraceParent | null,
-  ) {
-    const existingRuntimeContext = getRuntimeContextInitFromEnv(c.env);
-    const init = existingRuntimeContext ?? this.inferRuntimeContext(c);
-    const trace = this.resolveTrace(init.trace, traceContext);
-
-    return createRuntimeContext(this.withResolvedRuntimeContext(init, fallbackRequestId, trace));
-  }
-
-  private withResolvedRuntimeContext(
-    init: RuntimeContextInit,
-    fallbackRequestId: string,
-    trace: RuntimeTraceContext | undefined,
-  ): RuntimeContextInit {
-    const capabilities = {
-      ...init.capabilities,
-      logger: init.capabilities?.logger ?? true,
-      trace: init.capabilities?.trace ?? trace !== undefined,
-    } as NonNullable<RuntimeContextInit["capabilities"]>;
-
-    return {
-      ...init,
-      requestId: init.requestId ?? fallbackRequestId,
-      logger: init.logger ?? this.logger,
-      trace,
-      capabilities,
-    } as RuntimeContextInit;
-  }
-
-  private resolveTrace(
-    currentTrace: RuntimeTraceContext | undefined,
-    traceContext: TraceParent | null,
-  ): RuntimeTraceContext | undefined {
-    if (!traceContext) {
-      return currentTrace;
-    }
-
-    return {
-      traceId: traceContext.traceId,
-      spanId: traceContext.spanId,
-      traceFlags: traceContext.traceFlags,
-    };
-  }
-
-  private inferRuntimeContext(c: HonoContext): RuntimeContextInit {
-    const executionContext = this.getExecutionContext(c);
-
-    if (executionContext) {
-      return {
-        platform: "cloudflare-workers",
-        abortSignal: c.req.raw.signal,
-        env: this.toRecord(c.env),
-        native: { executionContext },
-        waitUntil: (promise) => executionContext.waitUntil(promise),
-        capabilities: {
-          env: true,
-          filesystem: false,
-          waitUntil: true,
-          flush: false,
-          nodeApi: false,
-          requestLifecycle: true,
-          streamingResponse: true,
-          deadline: false,
-          abortSignal: true,
-          shutdown: false,
-        },
-      };
-    }
-
-    return {
-      platform: "node",
-      abortSignal: c.req.raw.signal,
-      env: process.env,
-      capabilities: {
-        env: true,
-        filesystem: true,
-        waitUntil: false,
-        flush: false,
-        nodeApi: true,
-        requestLifecycle: true,
-        streamingResponse: true,
-        deadline: false,
-        abortSignal: true,
-        shutdown: false,
-      },
-    };
-  }
-
-  private getExecutionContext(
-    c: HonoContext,
-  ): { waitUntil: (promise: Promise<unknown>) => void } | undefined {
-    const candidate = this.readExecutionContext(c);
-
-    if (
-      typeof candidate === "object" &&
-      candidate !== null &&
-      "waitUntil" in candidate &&
-      typeof candidate.waitUntil === "function"
-    ) {
-      const waitUntil = candidate.waitUntil as (promise: Promise<unknown>) => void;
-
-      return {
-        waitUntil: (promise) => waitUntil.call(candidate, promise),
-      };
-    }
-
-    return undefined;
-  }
-
-  private readExecutionContext(c: HonoContext): unknown {
-    try {
-      return (c as HonoContext & { executionCtx?: unknown }).executionCtx;
-    } catch {
-      return undefined;
-    }
-  }
-
-  private toRecord(value: unknown): Record<string, unknown> | undefined {
-    if (typeof value !== "object" || value === null) {
-      return undefined;
-    }
-
-    return value as Record<string, unknown>;
-  }
-
   private describeRuntime(runtime: RuntimeContext): Record<string, unknown> {
     return {
       platform: runtime.platform,
@@ -589,6 +459,145 @@ function getErrorName(error: unknown): string {
   return error instanceof Error ? error.name : "NonErrorThrown";
 }
 
+function resolveRequestRuntimeContext(
+  c: HonoContext,
+  ctx: HttpContext,
+  logger: ILogger,
+): RuntimeContext {
+  const traceContext = parseTraceParent(ctx.header("traceparent") ?? null);
+  const fallbackRequestId = ctx.header("x-request-id") ?? randomUUID();
+  const existingRuntimeContext = getRuntimeContextInitFromEnv(c.env);
+  const init = existingRuntimeContext ?? inferRuntimeContext(c);
+  const trace = resolveTrace(init.trace, traceContext);
+
+  return createRuntimeContext(
+    withResolvedRuntimeContext(init, { fallbackRequestId, trace, logger }),
+  );
+}
+
+function withResolvedRuntimeContext(
+  init: RuntimeContextInit,
+  {
+    fallbackRequestId,
+    trace,
+    logger,
+  }: {
+    readonly fallbackRequestId: string;
+    readonly trace: RuntimeTraceContext | undefined;
+    readonly logger: ILogger;
+  },
+): RuntimeContextInit {
+  const capabilities = {
+    ...init.capabilities,
+    logger: init.capabilities?.logger ?? true,
+    trace: init.capabilities?.trace ?? trace !== undefined,
+  } as NonNullable<RuntimeContextInit["capabilities"]>;
+
+  return {
+    ...init,
+    requestId: init.requestId ?? fallbackRequestId,
+    logger: init.logger ?? logger,
+    trace,
+    capabilities,
+  } as RuntimeContextInit;
+}
+
+function resolveTrace(
+  currentTrace: RuntimeTraceContext | undefined,
+  traceContext: TraceParent | null,
+): RuntimeTraceContext | undefined {
+  if (!traceContext) {
+    return currentTrace;
+  }
+
+  return {
+    traceId: traceContext.traceId,
+    spanId: traceContext.spanId,
+    traceFlags: traceContext.traceFlags,
+  };
+}
+
+function inferRuntimeContext(c: HonoContext): RuntimeContextInit {
+  const executionContext = getExecutionContext(c);
+
+  if (executionContext) {
+    return {
+      platform: "cloudflare-workers",
+      abortSignal: c.req.raw.signal,
+      env: toRecord(c.env),
+      native: { executionContext },
+      waitUntil: (promise) => executionContext.waitUntil(promise),
+      capabilities: {
+        env: true,
+        filesystem: false,
+        waitUntil: true,
+        flush: false,
+        nodeApi: false,
+        requestLifecycle: true,
+        streamingResponse: true,
+        deadline: false,
+        abortSignal: true,
+        shutdown: false,
+      },
+    };
+  }
+
+  return {
+    platform: "node",
+    abortSignal: c.req.raw.signal,
+    env: process.env,
+    capabilities: {
+      env: true,
+      filesystem: true,
+      waitUntil: false,
+      flush: false,
+      nodeApi: true,
+      requestLifecycle: true,
+      streamingResponse: true,
+      deadline: false,
+      abortSignal: true,
+      shutdown: false,
+    },
+  };
+}
+
+function getExecutionContext(
+  c: HonoContext,
+): { waitUntil: (promise: Promise<unknown>) => void } | undefined {
+  const candidate = readExecutionContext(c);
+
+  if (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    "waitUntil" in candidate &&
+    typeof candidate.waitUntil === "function"
+  ) {
+    const waitUntil = candidate.waitUntil as (promise: Promise<unknown>) => void;
+
+    return {
+      waitUntil: (promise) => waitUntil.call(candidate, promise),
+    };
+  }
+
+  return undefined;
+}
+
+function readExecutionContext(c: HonoContext): unknown {
+  try {
+    return (c as HonoContext & { executionCtx?: unknown }).executionCtx;
+  } catch {
+    return undefined;
+  }
+}
+
+function toRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+
+  return value as Record<string, unknown>;
+}
+
 type MiddlewareShortCircuitRecord = {
   readonly middleware: MiddlewareFunction | undefined;
   readonly middlewareIndex: number;
@@ -639,6 +648,33 @@ export async function runMiddlewaresAroundResponse(
 
   await cancelUnsentBody(produced.response, response);
   return withContextResponseHeaders(ctx, response);
+}
+
+type ResponseOutsideRouteInRequestContext = {
+  readonly logger: ILogger;
+  readonly middlewares: readonly MiddlewareFunction[];
+  readonly respond: () => Promise<Response>;
+  readonly handleMiddlewareError: (error: unknown, ctx: HttpContext) => Response;
+};
+
+/**
+ * Runs middlewares around a response produced outside a compiled route inside the request context
+ * a compiled route gets. Middleware that reads the runtime, such as the rate-limit client identity
+ * that comes from the Lambda event or the Workers `cf-connecting-ip` header, then sees the same
+ * request the way a controller route does.
+ */
+export async function runMiddlewaresInRequestContext(
+  c: HonoContext,
+  { logger, middlewares, respond, handleMiddlewareError }: ResponseOutsideRouteInRequestContext,
+): Promise<Response> {
+  const ctx = new HttpContext(c);
+  const runtime = resolveRequestRuntimeContext(c, ctx, logger);
+  return Context.run({ ...runtime.trace, requestId: runtime.requestId, runtime }, () =>
+    runMiddlewaresAroundResponse(ctx, middlewares, {
+      respond,
+      handleMiddlewareError: (error) => handleMiddlewareError(error, ctx),
+    }),
+  );
 }
 
 // A streamed file keeps its descriptor open until the stream is read or cancelled, so a produced

@@ -1406,7 +1406,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 771,
+          "line": 807,
           "column": 10,
           "kind": "problem-factory"
         }
@@ -1436,7 +1436,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 676,
+          "line": 712,
           "column": 13,
           "kind": "problem-factory"
         }
@@ -1466,7 +1466,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoApp.ts",
-          "line": 337,
+          "line": 343,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -34073,7 +34073,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoApp.ts",
-          "line": 379,
+          "line": 385,
           "column": 11,
           "kind": "problem-factory"
         }
@@ -34313,7 +34313,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoApp.ts",
-          "line": 698,
+          "line": 739,
           "column": 13,
           "kind": "problem-factory"
         }
@@ -34343,7 +34343,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 40,
+          "line": 41,
           "column": 49,
           "kind": "problem-metadata"
         }
@@ -34588,7 +34588,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoApp.ts",
-          "line": 104,
+          "line": 110,
           "column": 55,
           "kind": "problem-metadata"
         }
@@ -34648,7 +34648,7 @@
       "sources": [
         {
           "file": "packages/transports-http/src/libs/CrocoRouteRegistrar.ts",
-          "line": 258,
+          "line": 256,
           "column": 15,
           "kind": "problem-factory"
         }

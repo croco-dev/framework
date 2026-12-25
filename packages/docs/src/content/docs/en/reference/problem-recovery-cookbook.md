@@ -2082,7 +2082,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:771:10` (problem-factory)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:807:10` (problem-factory)
 
 <a id="croco-http-middleware-002"></a>
 
@@ -2100,7 +2100,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:676:13` (problem-factory)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:712:13` (problem-factory)
 
 <a id="croco-http-security-001"></a>
 
@@ -2118,7 +2118,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoApp.ts:337:11` (problem-factory)
+- `packages/transports-http/src/libs/CrocoApp.ts:343:11` (problem-factory)
 
 <a id="croco-http-security-002"></a>
 
@@ -21894,7 +21894,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoApp.ts:379:11` (problem-factory)
+- `packages/transports-http/src/libs/CrocoApp.ts:385:11` (problem-factory)
 
 <a id="transports-http-diagnostics-invalid-configuration"></a>
 
@@ -22038,7 +22038,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoApp.ts:698:13` (problem-factory)
+- `packages/transports-http/src/libs/CrocoApp.ts:739:13` (problem-factory)
 
 <a id="transports-http-middleware-next-called-multiple-times"></a>
 
@@ -22056,7 +22056,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:40:49` (problem-metadata)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:41:49` (problem-metadata)
 
 <a id="transports-http-pipe-resolution-failed"></a>
 
@@ -22200,7 +22200,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoApp.ts:104:55` (problem-metadata)
+- `packages/transports-http/src/libs/CrocoApp.ts:110:55` (problem-metadata)
 
 <a id="transports-http-unsupported-media-type"></a>
 
@@ -22236,7 +22236,7 @@ Sources:
 
 Sources:
 
-- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:258:15` (problem-factory)
+- `packages/transports-http/src/libs/CrocoRouteRegistrar.ts:256:15` (problem-factory)
 
 <a id="triggers-core-duplicate-trigger-metadata"></a>
 
