@@ -1,7 +1,0 @@
----
-"@croco/transports-http": minor
----
-
-`createRuntimeAwareRateLimitClientIdentityPolicy` now counts trusted proxies from the right of `x-forwarded-for` instead of taking its leftmost entry. The leftmost entries are whatever the client sent, so a client could previously choose its own rate-limit key on every request and never reach the limit. The new `trustedProxyHops` option (default `1`) sets how many proxies append to the header, and the policy uses the entry that many positions from the right. The header is not used when it has an empty entry, fewer entries than `trustedProxyHops`, or a trusted entry that is not an IP address; the policy then falls back as before to the next configured header, the existing context identity, the Node socket peer, or the shared `unknown` key, so such requests are still limited. The selected address is normalized like the `AuditInterceptor` client IP (IPv6 lowercased and compressed). `x-real-ip` and `cf-connecting-ip` are read unchanged.
-
-Breaking migration: policies configured with `trustedProxyHeaders: ["x-forwarded-for"]` now key on the rightmost entry. With a single load balancer or reverse proxy no change is needed. With a CDN in front of a load balancer, pass `trustedProxyHops: 2`; with the default `1`, every client behind the same CDN edge shares the CDN address as its key. `trustedProxyHops` must be a positive safe integer, and other values throw `RateLimitPolicyProblem` when the policy is created.
